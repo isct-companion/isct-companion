@@ -1,9 +1,9 @@
 use app_infra::clock;
 use app_local::{
-    store::{assignments::*, DataError, WorkspaceChangeSource},
-    test_support::{data as store, school_row},
+    store::{assignments::*, WorkspaceChangeSource},
+    test_support::{data as store, seed},
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{collections::BTreeSet, sync::Arc};
 
 #[test]
@@ -35,7 +35,7 @@ fn seeing_a_recent_item_records_its_version_and_drops_entries_past_the_window() 
     let second = mark("assignment-2").unwrap();
     assert_eq!(seen(&second.workspace), ["grade:assignment-2"]);
     assert!(
-        app_rules::views::today::unseen_recent(&second.workspace, clock::now().fixed_offset())
+        app_rules::views::today::unseen_recent(&second.typed, clock::now().fixed_offset())
             .is_empty()
     );
     assert!(mark("missing").is_err());
@@ -73,30 +73,25 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     let (refreshed, _, refreshed_revision) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&workspace, &refreshed));
     assert_eq!(refreshed_revision, revision);
-    let (synced, _, _) = store.view(&freshness).unwrap();
-    assert!(synced["freshness"].get("kyomu.page/grades").is_some());
-    assert_eq!(synced["pageAvailability"]["kyomu:grades"]["state"], "available");
+    let (_, synced, _) = store.view(&freshness).unwrap();
+    assert!(synced.freshness.freshness.contains_key("kyomu.page/grades"));
+    assert_eq!(json!(synced.freshness.page_availability)["kyomu:grades"]["state"], "available");
 
-    let commit = |sql: String| {
-        store
-            .write::<_, DataError>(None, |transaction| Ok(transaction.execute_batch(&sql)?))
-            .unwrap();
-    };
-    commit(school_row("grades", "grade:1", r#"{"id":"grade:1"}"#));
+    seed(&store, "grades", &json!({"id":"grade:1"}));
     let (rebuilt, _, _) = store.view(&records).unwrap();
     assert!(!Arc::ptr_eq(&refreshed, &rebuilt));
-    assert_eq!(rebuilt["grades"].as_array().map(Vec::len), Some(1));
+    assert_eq!(rebuilt.grades.len(), 1);
 
-    commit(school_row("gpa_by_term", "gpa:1", r#"{"id":"gpa:1"}"#));
+    seed(&store, "gpa_by_term", &json!({"id":"gpa:1"}));
     let (kept, _, _) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&rebuilt, &kept));
     let with_exams: BTreeSet<&'static str> = ["grades", "exams"].into_iter().collect();
     let (_, school, _) = store.view(&with_exams).unwrap();
-    commit(school_row(
-        "exams",
-        "exam:1",
-        r#"{"id":"exam:1","academicYear":2026,"level":"undergraduate","quarter":"1Q","courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],"room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],"sourcePages":[1],"rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"kyomu"}"#,
-    ));
+    let exam = json!({"id":"exam:1","academicYear":2026,"level":"undergraduate","quarter":"1Q",
+        "courseCode":"CSC.T241","date":"2026-04-13","label":{"ja":"試験"},"periods":[3,4],
+        "room":{"ja":"W9-101"},"rooms":[],"status":"scheduled","sourceIds":["notice"],
+        "sourcePages":[1]});
+    seed(&store, "exams", &exam);
     let (after, _, _) = store.view(&records).unwrap();
     assert!(Arc::ptr_eq(&kept, &after));
     let (_, after_exam, _) = store.view(&with_exams).unwrap();
@@ -106,10 +101,10 @@ fn a_freshness_commit_refreshes_only_the_views_that_read_it() {
     crate::workspace::WorkspaceService::new(store.clone())
         .commit(crate::workspace::WorkspaceIntent::SelectTerm { term_id: "2099-3Q".into() })
         .unwrap();
-    assert_eq!(store.view(&records).unwrap().0["currentTerm"], "2099-3Q");
+    assert_eq!(store.view(&records).unwrap().0.current_term, "2099-3Q");
 
     // A reset drops every table, which no update hook reports.
     store.rebuild_cache().unwrap();
     let (reset, _, _) = store.view(&records).unwrap();
-    assert_eq!(reset["grades"].as_array().map(Vec::len), Some(0));
+    assert_eq!(reset.grades.len(), 0);
 }

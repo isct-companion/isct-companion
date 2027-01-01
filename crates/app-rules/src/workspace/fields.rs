@@ -5,23 +5,55 @@
 /// Fields that only mean something together: merged as one, and shown as one
 /// part of a restore preview. The names are the user document's keys:
 /// renaming one loses what is stored under it.
-pub(crate) const GROUPS: &[(&str, &str, &[&str])] = &[
+const GROUPS: &[(&str, &str, &[&str])] = &[
     ("schedule_overrides", "when", &["date", "periods", "startTime", "endTime"]),
     ("calendar_exceptions", "day", &["type", "replacementDay"]),
     ("personal_events", "when", &["days", "startTime", "endTime"]),
     ("intensive_schedules", "when", &["from", "to", "periods", "days"]),
     ("manual_courses", "credits", &["credits", "creditSplit"]),
 ];
-/// Lists merged item by item: the field, and what names an item (the item
-/// itself when empty; such a list is in its items' order, another in the order
-/// they were written).
-pub(crate) const LISTS: &[(&str, &str, &str)] = &[
-    ("course_overrides", "lessonLog", "occurrence"),
-    ("course_overrides", "extraClasses", ""),
-    ("course_overrides", "rooms", "slot"),
-    ("session_records", "placed", ""),
-    ("terms", "value", ""),
+/// A list merged item by item. An item is named by its `key`, or by itself where
+/// there is none; such a list is in its items' order, another in the order they
+/// were written.
+pub(crate) struct ItemList {
+    pub(crate) table: &'static str,
+    pub(crate) field: &'static str,
+    pub(crate) key: Option<&'static str>,
+}
+
+const LISTS: [ItemList; 5] = [
+    ItemList {
+        table: "course_overrides",
+        field: "extraClasses",
+        key: None,
+    },
+    ItemList {
+        table: "course_overrides",
+        field: "lessonLog",
+        key: Some("occurrence"),
+    },
+    ItemList {
+        table: "course_overrides",
+        field: "rooms",
+        key: Some("slot"),
+    },
+    ItemList {
+        table: "session_records",
+        field: "placed",
+        key: None,
+    },
+    ItemList {
+        table: "terms",
+        field: "value",
+        key: None,
+    },
 ];
+
+/// The lists of a record of `kind` that merge item by item.
+pub(crate) fn item_lists(kind: &str) -> impl Iterator<Item = &'static ItemList> + '_ {
+    LISTS.iter().filter(move |list| list.table == kind)
+}
+
 /// Switches that are off until someone turns them on: a new record writing
 /// `false` is no edit of them.
 pub(crate) const SWITCHES: &[(&str, &str)] = &[
@@ -29,6 +61,7 @@ pub(crate) const SWITCHES: &[(&str, &str)] = &[
     ("assignment_marks", "pinned"),
     ("schedule_overrides", "hidden"),
 ];
+
 /// The group `field` of a record of `kind` (its table, or a setting's key)
 /// belongs to.
 pub fn group(kind: &str, field: &str) -> Option<&'static str> {
@@ -36,6 +69,13 @@ pub fn group(kind: &str, field: &str) -> Option<&'static str> {
         .iter()
         .find(|(table, _, fields)| *table == kind && fields.contains(&field))
         .map(|(_, unit, _)| *unit)
+}
+
+/// Whether `unit` of a record of `kind` is a group of fields.
+pub(crate) fn is_group(kind: &str, unit: &str) -> bool {
+    GROUPS
+        .iter()
+        .any(|(table, name, _)| *table == kind && *name == unit)
 }
 
 /// Where a class-session record says when each of its fields was written, and
@@ -67,6 +107,12 @@ impl Stamp {
     pub(crate) fn by_conversion(&self) -> bool {
         self.2.ends_with(CONVERSION_MARK)
     }
+}
+
+/// When each field of a record was written, as its row says it (`HISTORY`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FieldTimes {
+    pub fields: std::collections::BTreeMap<String, Stamp>,
 }
 
 /// Per-field writes (including clears) and the deletion, if still in effect.

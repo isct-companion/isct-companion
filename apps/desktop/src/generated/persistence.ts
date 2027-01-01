@@ -66,6 +66,11 @@ grade?: string,
  */
 gradedAt?: string, 
 /**
+ * Whether a read of the assignment's state has landed: a later one
+ * compares the grade.
+ */
+stateRead?: boolean, 
+/**
  * Whether the LMS still takes work after the deadline, once it said so.
  */
 acceptsSubmission?: boolean, 
@@ -82,11 +87,23 @@ export type ForumPost = { id: string, title: string, sourceUrl: string, postedAt
 
 export type FolderFile = { name: string, url: string, };
 
-export type Material = { kind: "material", courseId: string, session: number, title: string, type: "pdf" | "link" | "video", sourceKey?: string, cmid?: number, lmsCourseId?: number, sectionId?: number, sectionNumber?: number, sectionTitle?: string, module?: string, visible?: boolean, bodyHtml?: string, resourceUrl?: string, forumPosts?: Array<ForumPost>, 
+export type Material = { kind: "material", courseId: string, session: number, title: string, type: "pdf" | "link" | "video", 
+/**
+ * The module's name as the LMS gives it; `title` is what is shown.
+ */
+name?: string, sourceKey?: string, cmid?: number, lmsCourseId?: number, sectionId?: number, sectionNumber?: number, sectionTitle?: string, module?: string, visible?: boolean, bodyHtml?: string, resourceUrl?: string, forumPosts?: Array<ForumPost>, 
 /**
  * A folder's files, kept from its last successful read.
  */
-folderFiles?: Array<FolderFile>, url?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
+folderFiles?: Array<FolderFile>, url?: string, 
+/**
+ * The time of its newest file, in Unix seconds, when the LMS gives one.
+ */
+modified?: number, 
+/**
+ * When a read of the LMS first saw it in a course read before.
+ */
+newAt?: string, source: SourceRef, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -114,13 +131,11 @@ export type PlanItem = { kind: "plan-item", termId: `${number}-${Quarter}`, offe
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type CalendarException = { date: string, type: "no-class" | "replacement" | "break", replacementDay?: number, label: string, 
+export type CalendarException = { date: string, type: "no-class" | "holiday" | "replacement" | "break", replacementDay?: number, label: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
-
-export type ScheduleEntry = { "kind": "weekly", day: number, periods: [number, number], room: Localized | null, } | { "kind": "intensive", room: Localized | null, } | { "kind": "seminar", room: Localized | null, } | { "kind": "internship", room: Localized | null, } | { "kind": "on-demand", room: Localized | null, } | { "kind": "tba", room: Localized | null, } | { "kind": "registration-only", room: Localized | null, };
 
 export type ClassFormat = { kinds: Array<string>, };
 
@@ -132,33 +147,63 @@ export type IntensiveSchedule = { courseId: string, from: string, to: string, pe
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
+export type Provenance = { source: Array<PublishedSource>, guidePdf?: string, dataUrl?: string, };
+
+export type PublishedSource = { id?: string, title: string, url: string, landingPageUrl?: string, publishedAt?: string, retrievedAt?: string, sha256?: string, };
+
 export type DateRange = { start: string, end: string, };
 
-export type AcademicCalendarDay = { sourceKey?: string, academicYear?: number, quarter?: Quarter, teachingRanges?: Array<DateRange>, examRanges?: Array<DateRange>, date: string, type: string, replacementDay?: number, label: Localized, lastSeenAt?: string, missingSince?: string, 
+export type AcademicCalendarDay = { academicYear?: number, quarter?: Quarter, teachingRanges?: Array<DateRange>, examRanges?: Array<DateRange>, date: string, type: string, replacementDay?: number, label: Localized, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type GpaSummary = { scope: string, gpa?: number, gpt?: number, earnedCredits: number, fetchedAt: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type GpaSummary = { scope: string, gpa?: number, gpt?: number, earnedCredits: number, 
+/**
+ * The share of credits passed, in percent.
+ */
+passRate?: number, fetchedAt: string, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type Department = { admissionYear: number, name: Localized, syllabusScope: string, unitCode: string, guidePdf: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type Department = { admissionYear: number, name: Localized, syllabusScope: string, unitCode: string, guidePdf: string, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type RecommendedCourse = { admissionYear: number, departmentId: string, category: Localized, level: number, code: string, group: string, mark?: "required" | "recommended", title: Localized, credits?: CreditSplit, sourcePages?: Array<number>, sourceKind?: string, note?: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type GuideCourse = { category: Localized, level: number, 
+/**
+ * The code the department's table prints.
+ */
+code: string, 
+/**
+ * Other codes the same subject is printed under.
+ */
+codeAlias?: Array<string>, group: string, mark?: "required" | "recommended", title: Localized, credits?: CreditSplit, competencies: Array<number>, content: Array<string>, note?: string, sourcePages?: Array<number>, sourceKind?: string, };
+
+export type RecommendedCourse = { admissionYear: number, departmentId: string, 
+/**
+ * Order within this department's published guide.
+ */
+position: number, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
-editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
+editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, category: Localized, level: number, 
+/**
+ * The code the department's table prints.
+ */
+code: string, 
+/**
+ * Other codes the same subject is printed under.
+ */
+codeAlias?: Array<string>, group: string, mark?: "required" | "recommended", title: Localized, credits?: CreditSplit, competencies: Array<number>, content: Array<string>, note?: string, sourcePages?: Array<number>, sourceKind?: string, };
 
-export type ImportantDate = { academicYear: number, startDate: string, endDate: string, label: Localized, category: string, sourceIds: Array<string>, labelEnglishSource?: string, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type ImportantDate = { academicYear: number, startDate: string, endDate: string, label: Localized, category: string, sourceIds: Array<string>, labelEnglishSource?: string, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -166,7 +211,7 @@ editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: str
 
 export type ClassSession = { date: string, kind: "orientation" | "exercise" | "lab" | "exam" | "no-class", group?: ClassGroup, number?: string, };
 
-export type ClassSchedule = { academicYear: number, courseCode: string, classLabel?: Localized, offeringIds: Array<string>, quarters: Array<Quarter>, sourceIds: Array<string>, sessions: Array<ClassSession>, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type ClassSchedule = { academicYear: number, courseCode: string, classLabel?: Localized, offeringIds: Array<string>, quarters: Array<Quarter>, sourceIds: Array<string>, sessions: Array<ClassSession>, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -221,13 +266,13 @@ export type ScheduledTask = { name: string, action: "school-refresh" | "lms-refr
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type AssignmentMark = { sourceKey: string, hidden: boolean, pinned?: boolean, completedAt?: string, 
+export type AssignmentMark = { sourceKey: string, assignmentId?: string, hidden: boolean, pinned?: boolean, completedAt?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type CourseOverride = { sourceKey: string, title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, extraClasses?: Array<string>, rooms?: Array<MeetingRoomOverride>, 
+export type CourseOverride = { sourceKey: string, courseId?: string, title?: string, instructor?: string, color?: string, lessonLog?: Array<LessonMark>, extraClasses?: Array<string>, rooms?: Array<MeetingRoomOverride>, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -241,7 +286,7 @@ lmsWrites?: boolean, };
 
 export type Notifications = { 
 /**
- * Resolved by Core (`schedule::notification_preferences`); every field is
+ * Resolved by Core (`workspace::notifications::resolve`); every field is
  * present in the workspace a shell reads.
  */
 classes: boolean, assignments: boolean, exams: boolean, 

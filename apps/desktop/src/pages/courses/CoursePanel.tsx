@@ -14,6 +14,7 @@ import { t } from '@app/i18n'
 import { creditText } from '@app/lib/academic'
 import { tokyoToday } from '@app/lib/clock'
 import type { Course } from '@app/lib/model'
+import { periodsLabel } from '@app/lib/periods'
 import { courseEditors } from '@app/stores/course-editors'
 import { attempt } from '@app/stores/notifications'
 import { workspaceActions } from '@app/stores/workspace'
@@ -269,6 +270,17 @@ function CourseActions({ course }: CourseActionsProps) {
   )
 }
 
+/** A meeting's clock, or its periods where the teaching periods end before
+ * them. */
+const meetingClock = ({
+  periods,
+  startTime,
+  endTime,
+}: CourseDetail['meetings'][number]) => {
+  if (startTime || !periods?.length) return `${startTime}–${endTime}`
+  return periodsLabel([Math.min(...periods), Math.max(...periods)]) ?? ''
+}
+
 interface ScheduleProps {
   detail: CourseDetail
 }
@@ -282,7 +294,7 @@ function Schedule({ detail }: ScheduleProps) {
   const times = meetings.flatMap((meeting) =>
     meeting.days.map((day) => ({
       day,
-      time: `${meeting.startTime}–${meeting.endTime}`,
+      time: meetingClock(meeting),
       room: roomLine(meeting.roomLabel),
     }))
   )

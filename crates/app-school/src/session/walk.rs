@@ -16,7 +16,7 @@ use app_infra::lock::Guarded;
 use app_infra::web_view::{bare_path, WebCookie};
 #[cfg(feature = "campus-vpn")]
 use reqwest::header::USER_AGENT;
-use reqwest::header::{ACCEPT, COOKIE, ORIGIN, REFERER};
+use reqwest::header::{HeaderName, ACCEPT, COOKIE, ORIGIN, REFERER};
 use reqwest::Method;
 use std::sync::Mutex;
 use url::Url;
@@ -39,32 +39,19 @@ pub(super) enum Step {
     Redirect(Url),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, thiserror::Error, Eq, PartialEq)]
 pub(super) enum WalkError {
     /// A status the step did not expect.
+    #[error("the school answered HTTP {0}")]
     Http(u16),
     /// The school sent the walk somewhere it does not go.
+    #[error("{0}")]
     Off(&'static str),
     /// HTTP 429, with its `Retry-After` as sent.
+    #[error("the school limits requests (HTTP 429)")]
     RateLimited(Option<String>),
-    Net(NetError),
-}
-
-impl From<NetError> for WalkError {
-    fn from(error: NetError) -> Self {
-        Self::Net(error)
-    }
-}
-
-impl std::fmt::Display for WalkError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Http(status) => write!(formatter, "the school answered HTTP {status}"),
-            Self::Off(what) => formatter.write_str(what),
-            Self::RateLimited(_) => formatter.write_str("the school limits requests (HTTP 429)"),
-            Self::Net(error) => write!(formatter, "{error}"),
-        }
-    }
+    #[error(transparent)]
+    Net(#[from] NetError),
 }
 
 pub(super) struct Walk<'a> {
@@ -87,6 +74,15 @@ fn rate_limited(response: &Response) -> WalkError {
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned),
     )
+}
+
+/// A maintenance page may come with an error status: it is the
+/// page, for the caller's maintenance check. Any other is the error.
+fn error_page(response: &Response, url: &Url) -> Result<Page, WalkError> {
+    match response.text() {
+        Ok(html) if maintenance_notice(url, &html).is_some() => Ok(Page { url: url.clone(), html }),
+        _ => Err(WalkError::Http(response.status)),
+    }
 }
 
 impl<'a> Walk<'a> {
@@ -138,16 +134,7 @@ impl<'a> Walk<'a> {
                     url = next;
                 }
                 429 => return Err(rate_limited(&response)),
-                // A maintenance page may come with an error status: it is the
-                // page, for the caller's maintenance check.
-                status => {
-                    return match response.text() {
-                        Ok(html) if maintenance_notice(&url, &html).is_some() => {
-                            Ok(Page { url, html })
-                        }
-                        _ => Err(WalkError::Http(status)),
-                    };
-                }
+                _ => return error_page(&response, &url),
             }
         }
         Err(WalkError::Off("too many redirects"))
@@ -171,12 +158,7 @@ impl<'a> Walk<'a> {
             })),
             300..=399 => Ok(Step::Redirect(next_hop(action, response.location().as_deref())?)),
             429 => Err(rate_limited(&response)),
-            status => match response.text() {
-                Ok(html) if maintenance_notice(action, &html).is_some() => {
-                    Ok(Step::Page(Page { url: action.clone(), html }))
-                }
-                _ => Err(WalkError::Http(status)),
-            },
+            _ => error_page(&response, action).map(Step::Page),
         }
     }
 
@@ -199,32 +181,6 @@ impl<'a> Walk<'a> {
         let host = Host::of(url)
             .filter(|host| *host != Host::IsctData)
             .ok_or(WalkError::Off("the walk left the school hosts"))?;
-        let mut headers = Vec::new();
-        if let Some(cookie) = self.cookies.header(url) {
-            headers.push((COOKIE, cookie));
-        }
-        if let Some(referer) = referer {
-            headers.push((REFERER, referer.to_string()));
-        }
-        #[cfg(feature = "campus-vpn")]
-        if let Some(agent) = self.agent {
-            headers.push((USER_AGENT, agent.to_owned()));
-        }
-        if method == Method::POST {
-            headers.push((
-                ORIGIN,
-                format!("{}://{}", url.scheme(), url.host_str().unwrap_or_default()),
-            ));
-        }
-        if xhr {
-            // Extic's sign-in forms answer through Rails' remote form path.
-            headers.push((
-                reqwest::header::HeaderName::from_static("x-requested-with"),
-                "XMLHttpRequest".to_owned(),
-            ));
-            headers
-                .push((ACCEPT, "text/javascript, application/javascript, */*; q=0.01".to_owned()));
-        }
         let body = match form {
             Some(fields) => Body::Form(fields.to_vec()),
             None => Body::None,
@@ -233,9 +189,9 @@ impl<'a> Walk<'a> {
             .transport
             .send(NetRequest {
                 host: host.name(),
+                headers: self.headers(&method, url, referer, xhr),
                 method: method.clone(),
                 url: url.clone(),
-                headers,
                 body,
                 limits: Limits::page(),
             })
@@ -251,21 +207,58 @@ impl<'a> Walk<'a> {
                 .map(|location| format!(" -> {}", loggable(&location)))
                 .unwrap_or_default()
         );
-        let set_cookies = response.set_cookies();
-        if !set_cookies.is_empty() {
-            self.cookies.store(url, &set_cookies);
-            if let Some((hosts, into)) = self.capture {
-                if hosts.contains(&host) {
-                    let mut captured = into.guard();
-                    captured.extend(
-                        storable(url, &set_cookies)
-                            .into_iter()
-                            .map(|set_cookie| WebCookie { url: url.to_string(), set_cookie }),
-                    );
-                }
-            }
-        }
+        self.keep_cookies(host, url, &response);
         Ok(response)
+    }
+
+    fn headers(
+        &self,
+        method: &Method,
+        url: &Url,
+        referer: Option<&Url>,
+        xhr: bool,
+    ) -> Vec<(HeaderName, String)> {
+        let mut headers = Vec::new();
+        if let Some(cookie) = self.cookies.header(url) {
+            headers.push((COOKIE, cookie));
+        }
+        if let Some(referer) = referer {
+            headers.push((REFERER, referer.to_string()));
+        }
+        #[cfg(feature = "campus-vpn")]
+        if let Some(agent) = self.agent {
+            headers.push((USER_AGENT, agent.to_owned()));
+        }
+        if *method == Method::POST {
+            headers.push((
+                ORIGIN,
+                format!("{}://{}", url.scheme(), url.host_str().unwrap_or_default()),
+            ));
+        }
+        if xhr {
+            // Extic's sign-in forms answer through Rails' remote form path.
+            headers
+                .push((HeaderName::from_static("x-requested-with"), "XMLHttpRequest".to_owned()));
+            headers
+                .push((ACCEPT, "text/javascript, application/javascript, */*; q=0.01".to_owned()));
+        }
+        headers
+    }
+
+    /// Keeps what the response set, an identity host's for the snapshot too.
+    fn keep_cookies(&self, host: Host, url: &Url, response: &Response) {
+        let set_cookies = response.set_cookies();
+        if set_cookies.is_empty() {
+            return;
+        }
+        self.cookies.store(url, &set_cookies);
+        let Some((_, into)) = self.capture.filter(|(hosts, _)| hosts.contains(&host)) else {
+            return;
+        };
+        let captured = storable(url, &set_cookies)
+            .into_iter()
+            .map(|set_cookie| WebCookie { url: url.to_string(), set_cookie });
+        into.guard().extend(captured);
     }
 }
 

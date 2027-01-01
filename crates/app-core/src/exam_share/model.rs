@@ -624,3 +624,46 @@ pub enum ExamAnswer {
     Uploaded(Option<String>),
     Done,
 }
+
+#[cfg(feature = "ts")]
+pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
+    use ts_rs::TS;
+    vec![
+        ExamSubject::decl(cfg),
+        ExamTeacher::decl(cfg),
+        ExamClass::decl(cfg),
+        ExamDocument::decl(cfg),
+        ExamSubjectPage::decl(cfg),
+        ExamSet::decl(cfg),
+        ExamRequest::decl(cfg),
+        ExamRequestCursor::decl(cfg),
+        ExamRequestPage::decl(cfg),
+        ExamRequestDraft::decl(cfg),
+        ExamLocalDocument::decl(cfg),
+        ExamLibrary::decl(cfg),
+        ExamAccountStatus::decl(cfg),
+        ExamAccount::decl(cfg),
+        ExamReportReason::decl(cfg),
+        ExamUploadFile::decl(cfg),
+        ExamNewTeacher::decl(cfg),
+        ExamUploadDraft::decl(cfg),
+        ExamRole::decl(cfg),
+        ExamOccasion::decl(cfg),
+        ExamFreshness::decl(cfg),
+        ExamProvenance::decl(cfg),
+        ExamAnswerSource::decl(cfg),
+        ExamRoleChoice::decl(cfg),
+        ExamChoices::decl(cfg),
+        ExamSitePages::decl(cfg),
+        ExamLimits::decl(cfg),
+        ExamUploadSubject::decl(cfg),
+        ExamUploadForm::decl(cfg),
+        ExamUploadReadiness::decl(cfg),
+        ExamUploadStart::decl(cfg),
+        ExamUploadEdit::decl(cfg),
+        ExamUploadPhase::decl(cfg),
+        ExamUploadStatus::decl(cfg),
+        ExamAction::decl(cfg),
+        ExamAnswer::decl(cfg),
+    ]
+}

@@ -120,19 +120,108 @@ fn job_attribute<'a>(reply: &'a IppRequestResponse, name: &str) -> Option<&'a Ip
         .map(IppAttribute::value)
 }
 
+const BOOLEAN: u8 = 0x22;
+const URI: u8 = 0x45;
+
+/// A queue whose Core has no account to bill: every send fails.
+fn queue(name: &str) -> CampusPrintQueue {
+    let store = crate::test_support::data(name);
+    let core = Arc::new(Core::new(store, Arc::new(SchoolAuthService::new(NoVault))));
+    CampusPrintQueue::new(
+        core,
+        "ipp://127.0.0.1:21000/ipp/test".into(),
+        "urn:uuid:test".into(),
+        Box::new(|message| message.key.to_string()),
+    )
+}
+
+/// What the queue answers to `operation`: its status, the jobs it describes
+/// by state, and whether the person is to be told of a failure.
+async fn asked(
+    queue: &CampusPrintQueue,
+    operation: u16,
+    attributes: &[(u8, &str, Vec<u8>)],
+) -> (i16, Vec<IppValue>, bool) {
+    let reply = queue
+        .handle(wire(operation, attributes, b"%PDF-1.7 body"))
+        .await
+        .unwrap();
+    let answer = IppParser::new(Cursor::new(reply.body)).parse().unwrap();
+    let jobs = answer
+        .attributes()
+        .groups_of(DelimiterTag::JobAttributes)
+        .map(|group| group.get("job-state").unwrap().value().clone())
+        .collect();
+    (answer.header().operation_or_status, jobs, reply.failed.is_some())
+}
+
+// A job made ahead of its document waits, can be cancelled only while it
+// waits, and takes one document that is also its last. Each kind of job list
+// holds the jobs it names, and what the queue does not know is refused under
+// IPP's own code.
+#[tokio::test]
+async fn a_job_waits_for_its_document_or_is_cancelled() {
+    let ok = StatusCode::SuccessfulOk as i16;
+    let state = |state: JobState| IppValue::Enum(state.code());
+    let queue = queue("campus-ipp-jobs");
+    let first = queue.jobs().unwrap().next;
+    let by_id = |id: i32| (INTEGER, "job-id", id.to_be_bytes().to_vec());
+    let last = |last: bool| (BOOLEAN, "last-document", vec![u8::from(last)]);
+
+    let (status, jobs, _) = asked(&queue, 5, &[]).await;
+    assert_eq!((status, jobs), (ok, vec![state(JobState::Pending)]));
+    let uri = format!("ipp://127.0.0.1:21000/ipp/test/jobs/{first}");
+    let (status, jobs, _) = asked(&queue, 9, &[(URI, "job-uri", uri.into())]).await;
+    assert_eq!((status, jobs), (ok, vec![state(JobState::Pending)]));
+
+    // Not the last document, then the one the job is sent with.
+    let refused = StatusCode::ClientErrorNotPossible as i16;
+    let more = asked(&queue, 6, &[by_id(first), last(false)]).await;
+    assert_eq!(more, (refused, vec![], false));
+    let sent = asked(&queue, 6, &[by_id(first), last(true)]).await;
+    assert_eq!(sent, (ok, vec![state(JobState::Aborted)], true));
+    let again = asked(&queue, 6, &[by_id(first), last(true)]).await;
+    assert_eq!(again, (refused, vec![], false));
+    assert_eq!(asked(&queue, 8, &[by_id(first)]).await.0, refused);
+
+    assert_eq!(asked(&queue, 5, &[]).await.0, ok);
+    let waiting = asked(&queue, 10, &[]).await;
+    assert_eq!(waiting, (ok, vec![state(JobState::Pending)], false));
+    assert_eq!(asked(&queue, 8, &[by_id(first + 1)]).await, (ok, vec![], false));
+    let ended = vec![state(JobState::Aborted), state(JobState::Canceled)];
+    let completed = asked(&queue, 10, &[keyword("which-jobs", "completed")]).await;
+    assert_eq!(completed, (ok, ended.clone(), false));
+    let all = asked(&queue, 10, &[keyword("which-jobs", "all")]).await;
+    assert_eq!(all, (ok, ended, false));
+    assert_eq!(asked(&queue, 10, &[]).await, (ok, vec![], false));
+
+    let unknown = StatusCode::ClientErrorNotFound as i16;
+    for operation in [6, 8, 9] {
+        assert_eq!(asked(&queue, operation, &[by_id(first + 2)]).await.0, unknown);
+        assert_eq!(asked(&queue, operation, &[]).await.0, unknown);
+    }
+    let format = |name: &str| (MIME, "document-format", name.as_bytes().to_vec());
+    let bad = StatusCode::ClientErrorDocumentFormatNotSupported as i16;
+    for operation in [2, 4, 5] {
+        assert_eq!(asked(&queue, operation, &[format("image/urf")]).await, (bad, vec![], false));
+    }
+    assert_eq!(asked(&queue, 4, &[format("application/pdf")]).await, (ok, vec![], false));
+    let unsupported = StatusCode::ServerErrorOperationNotSupported as i16;
+    assert_eq!(asked(&queue, 0x3c, &[]).await.0, unsupported);
+    let mut old = wire(11, &[], b"").to_vec();
+    old[0] = 3;
+    let reply = queue.handle(old.into()).await.unwrap();
+    let answer = IppParser::new(Cursor::new(reply.body)).parse().unwrap();
+    let version = StatusCode::ServerErrorVersionNotSupported as i16;
+    assert_eq!(answer.header().operation_or_status, version);
+}
+
 // Print-Job answers once the send has ended: a job that did not print is
 // aborted with Core's words for why, stays so for Windows' polls, and is
 // handed back for the person's notification.
 #[tokio::test]
 async fn a_failed_send_aborts_the_job_with_cores_message() {
-    let store = crate::test_support::data("campus-ipp");
-    let core = Arc::new(Core::new(store, Arc::new(SchoolAuthService::new(NoVault))));
-    let queue = CampusPrintQueue::new(
-        core,
-        "ipp://127.0.0.1:21000/ipp/test".into(),
-        "urn:uuid:test".into(),
-        Box::new(|message| message.key.to_string()),
-    );
+    let queue = queue("campus-ipp");
     let reply = queue
         .handle(wire(2, &[(NAME, "job-name", b"report".to_vec())], b"%PDF-1.7 body"))
         .await

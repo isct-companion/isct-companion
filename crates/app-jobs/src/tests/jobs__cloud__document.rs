@@ -206,3 +206,25 @@ async fn old_files_stay_and_one_of_them_stops_older_versions() {
     );
     assert_eq!(cloud.store.tags(OLD_FILE_NAME), ["b", "tag-1"]);
 }
+
+#[tokio::test]
+async fn an_unsupported_document_never_replaces_either_cloud_file() {
+    use automerge::{transaction::Transactable, ROOT};
+    for local_is_newer in [false, true] {
+        let mut local = document_with("laptop");
+        let mut remote = document_with("phone");
+        let newer = if local_is_newer {
+            &mut local
+        } else {
+            &mut remote
+        };
+        newer.put(ROOT, "format", "999").unwrap();
+        newer.commit();
+        let store = Objects::default();
+        store.put(CLOUD_FILE_NAME, remote.save(), "original");
+        let cloud = cloud(store);
+        assert!(cloud.push(DRIVE, local, "laptop").await.is_err());
+        assert_eq!(cloud.store.tags(CLOUD_FILE_NAME), ["original"]);
+        assert!(cloud.store.writes.lock().unwrap().is_empty());
+    }
+}

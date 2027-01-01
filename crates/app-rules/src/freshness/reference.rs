@@ -1,9 +1,13 @@
 //! The keys of Isct-Data's files, `{kind}/{year}` for a file chosen by a year
 //! and `{kind}/v{version}` for one the whole campus shares: which of them the person
 //! follows, and from which index.
+use crate::freshness::records::FreshnessRecords;
 use crate::freshness::{Dataset, Key, KeyState};
 use crate::rooms;
-use serde_json::{json, Value};
+use crate::workspace::contracts::Workspace;
+use crate::workspace::rows;
+use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// The campus map's file format, and its key's segment.
 #[cfg(feature = "campus-map")]
@@ -88,18 +92,14 @@ pub fn year_scope(kind: &str, year: i32) -> FileScope {
 /// A reference key's kind and scope; `None` for a key no reader knows.
 pub fn parse_key(key: &str) -> Option<(String, FileScope)> {
     let (kind, segment) = key.rsplit_once('/')?;
-    #[cfg(feature = "campus-map")]
-    if kind == CAMPUS_MAP_KIND {
-        return (segment == FileScope::Campus.segment())
-            .then(|| (kind.to_string(), FileScope::Campus));
-    }
-    if kind == ROOMS_KIND {
-        return (segment == FileScope::Rooms.segment())
-            .then(|| (kind.to_string(), FileScope::Rooms));
-    }
-    if kind == SUBJECTS_KIND {
-        return (segment == FileScope::Subjects.segment())
-            .then(|| (kind.to_string(), FileScope::Subjects));
+    let shared = [
+        #[cfg(feature = "campus-map")]
+        (CAMPUS_MAP_KIND, FileScope::Campus),
+        (ROOMS_KIND, FileScope::Rooms),
+        (SUBJECTS_KIND, FileScope::Subjects),
+    ];
+    if let Some((_, scope)) = shared.into_iter().find(|(name, _)| *name == kind) {
+        return (segment == scope.segment()).then(|| (kind.to_string(), scope));
     }
     let year = segment.parse::<i32>().ok()?;
     (REFERENCE_KINDS.contains(&kind) || kind == COURSES_KIND)
@@ -123,7 +123,7 @@ pub fn raised(key: &Key) -> bool {
 /// The reference files the person follows: every enabled kind for its
 /// year (`subscription_year`); and always the subject registry, the course
 /// catalog of the academic year being viewed and the campus map.
-pub fn followed(workspace: &Value) -> Vec<(String, FileScope)> {
+pub fn followed(workspace: &Workspace) -> Vec<(String, FileScope)> {
     let followed = subscriptions(workspace)
         .into_iter()
         .filter_map(|subscription| {
@@ -203,24 +203,18 @@ pub fn reference_key(kind: &str, scope: FileScope) -> Key {
 /// guide (`departments`), never falling back to another cohort's
 /// (`approach/subscription-polling`); the academic year of the term
 /// being viewed for everything else.
-pub(crate) fn subscription_year(workspace: &Value, kind: &str) -> Option<i32> {
+pub(crate) fn subscription_year(workspace: &Workspace, kind: &str) -> Option<i32> {
     if kind == "departments" {
-        return workspace
-            .pointer("/academicProfile/admissionYear")
-            .and_then(Value::as_i64)
-            .and_then(|year| i32::try_from(year).ok())
-            .filter(|year| *year > 0);
+        let year = workspace.academic_profile.admission_year;
+        return year.filter(|year| *year > 0);
     }
     academic_year(workspace)
 }
 
 /// The academic year of the term being viewed.
-pub(crate) fn academic_year(workspace: &Value) -> Option<i32> {
-    workspace["selectedTerm"]
-        .as_str()
-        .and_then(|term| term.get(..4))
-        .and_then(|year| year.parse::<i32>().ok())
-        .filter(|year| *year > 0)
+pub(crate) fn academic_year(workspace: &Workspace) -> Option<i32> {
+    let year = workspace.selected_term.get(..4)?.parse().ok();
+    year.filter(|year| *year > 0)
 }
 
 /// One official dataset the person can follow: its year by
@@ -242,42 +236,44 @@ impl Subscription {
 
 /// Every [`REFERENCE_KINDS`] entry, in order, as the settings and every
 /// reference refresh choose it.
-pub fn subscriptions(workspace: &Value) -> Vec<Subscription> {
+pub fn subscriptions(workspace: &Workspace) -> Vec<Subscription> {
     REFERENCE_KINDS
         .iter()
         .map(|kind| Subscription {
             kind,
             year: subscription_year(workspace, kind),
-            enabled: subscription_row(workspace, kind)
-                .and_then(|row| row["enabled"].as_bool())
-                .unwrap_or(true),
+            enabled: rows::visible(&workspace.subscriptions)
+                .find(|row| row.kind == *kind)
+                .is_none_or(|row| row.enabled),
         })
         .collect()
 }
 
-/// The settings view of each subscription: its year, switch and the address
-/// its file was last read from. How that read went is the sync snapshot's
-/// `references` status.
-pub fn subscription_views(workspace: &Value) -> Value {
-    let mut views = serde_json::Map::new();
-    for subscription in subscriptions(workspace) {
-        let kind = subscription.kind;
-        let fresh = subscription.year.and_then(|year| {
-            workspace["freshness"].get(format!("{}/{kind}/{year}", Dataset::Reference.name()))
-        });
-        let data_url = fresh.and_then(|fresh| fresh.get("source")).cloned();
-        views.insert(
-            kind.into(),
-            json!({"year":subscription.year,"enabled":subscription.enabled,"dataUrl":data_url}),
-        );
-    }
-    Value::Object(views)
+/// A subscription as the settings show it: its year, its switch and the address
+/// its file was last read from.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionView {
+    pub year: Option<i32>,
+    pub enabled: bool,
+    pub data_url: Option<String>,
 }
 
-fn subscription_row<'a>(workspace: &'a Value, kind: &str) -> Option<&'a Value> {
-    workspace["subscriptions"].as_array().and_then(|rows| {
-        rows.iter().find(|row| {
-            row["kind"].as_str() == Some(kind) && row.get("deletedAt").is_none_or(Value::is_null)
-        })
-    })
+/// Every subscription's view by its kind.
+pub type SubscriptionViews = BTreeMap<&'static str, SubscriptionView>;
+
+/// The settings view of each subscription by its kind. How its latest read went
+/// is the sync snapshot's `references` status.
+pub fn subscription_views(
+    workspace: &Workspace,
+    freshness: &FreshnessRecords,
+) -> SubscriptionViews {
+    let view = |subscription: Subscription| {
+        let Subscription { kind, year, enabled } = subscription;
+        let name = Dataset::Reference.name();
+        let read = year.and_then(|year| freshness.freshness.get(&format!("{name}/{kind}/{year}")));
+        let data_url = read.and_then(|read| read.source.clone());
+        (kind, SubscriptionView { year, enabled, data_url })
+    };
+    subscriptions(workspace).into_iter().map(view).collect()
 }

@@ -18,8 +18,8 @@
 //!   one of its views, except for their own Reload (`by_hand`).
 
 use super::*;
-use operation::signed_in_page;
 use std::time::Duration;
+use visit::signed_in_page;
 
 /// The longest a reopened view is waited for before the next one opens.
 const REOPEN_WAIT: Duration = Duration::from_secs(15);

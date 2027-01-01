@@ -6,6 +6,7 @@ use super::{
     SchoolCredentials,
 };
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// The credentials' status metadata, in the folder a shell keeps it in
 /// (`SchoolAuthService::with_status_cache`).
@@ -53,60 +54,83 @@ pub enum CredentialAvailability {
     AccessDenied,
 }
 
+impl SchoolCredentialStatus {
+    pub(super) fn summary(&self, profile: SchoolAuthProfile) -> &CredentialSummary {
+        match profile {
+            SchoolAuthProfile::Science => &self.science,
+            SchoolAuthProfile::TokyoTech => &self.tokyo_tech,
+        }
+    }
+
+    fn summary_mut(&mut self, profile: SchoolAuthProfile) -> &mut CredentialSummary {
+        match profile {
+            SchoolAuthProfile::Science => &mut self.science,
+            SchoolAuthProfile::TokyoTech => &mut self.tokyo_tech,
+        }
+    }
+}
+
+impl CredentialSummary {
+    fn saved(credentials: &SchoolCredentials, availability: CredentialAvailability) -> Self {
+        Self {
+            availability,
+            saved: true,
+            username: credentials.username.clone(),
+            has_otp: !credentials.otp_secret.is_empty(),
+            has_matrix: !credentials.matrix.is_empty(),
+        }
+    }
+
+    /// The cached summary as it stands before the vault is opened; `missing`
+    /// when this process looked for the credentials and did not find them.
+    fn refresh(&mut self, missing: bool) {
+        use CredentialAvailability::*;
+        // Saved but not found: Missing for the rest of this process,
+        // so sync does not sign in again at once, forever, and the
+        // form asks for every entry again (nothing is kept to fall
+        // back on) with the username filled in. The file keeps the
+        // saved metadata: a new process reads the vault again and
+        // finds an item that only looked absent.
+        if self.saved && missing {
+            *self = Self {
+                availability: Missing,
+                username: std::mem::take(&mut self.username),
+                ..Self::default()
+            };
+        } else if self.saved && self.availability != AccessDenied {
+            self.availability = SavedLocked;
+        } else if !matches!(self.availability, Missing | AccessDenied) {
+            self.availability = NotConfigured;
+        }
+    }
+}
+
 impl SchoolAuthService {
     pub fn status(&self) -> Result<SchoolCredentialStatus, SchoolAuthError> {
         // Metadata only: launch/session checks must not unlock Keychain merely to draw a badge.
         if let Some(mut status) = self.cached_status() {
             let missing = self.missing.lock().map(|m| m.clone()).unwrap_or_default();
-            for (profile, summary) in [
-                (SchoolAuthProfile::Science, &mut status.science),
-                (SchoolAuthProfile::TokyoTech, &mut status.tokyo_tech),
-            ] {
-                // Saved but not found: Missing for the rest of this process,
-                // so sync does not sign in again at once, forever, and the
-                // form asks for every entry again (nothing is kept to fall
-                // back on) with the username filled in. The file keeps the
-                // saved metadata: a new process reads the vault again and
-                // finds an item that only looked absent.
-                if summary.saved && missing.contains(&profile) {
-                    *summary = CredentialSummary {
-                        availability: CredentialAvailability::Missing,
-                        username: std::mem::take(&mut summary.username),
-                        ..CredentialSummary::default()
-                    };
-                } else if summary.saved
-                    && summary.availability != CredentialAvailability::AccessDenied
-                {
-                    summary.availability = CredentialAvailability::SavedLocked;
-                } else if summary.availability != CredentialAvailability::Missing
-                    && summary.availability != CredentialAvailability::AccessDenied
-                {
-                    summary.availability = CredentialAvailability::NotConfigured;
-                }
+            for profile in [SchoolAuthProfile::Science, SchoolAuthProfile::TokyoTech] {
+                let missing = missing.contains(&profile);
+                status.summary_mut(profile).refresh(missing);
             }
             status.suggested_admission_year = student_admission_year(&status.tokyo_tech.username);
             return Ok(status);
         }
-        let summary = |credentials: Option<SchoolCredentials>| match credentials {
-            Some(credentials) => CredentialSummary {
-                availability: CredentialAvailability::Available,
-                saved: true,
-                username: credentials.username,
-                has_otp: !credentials.otp_secret.is_empty(),
-                has_matrix: !credentials.matrix.is_empty(),
-            },
-            None => CredentialSummary::default(),
+
+        let available = |credentials: SchoolCredentials| {
+            CredentialSummary::saved(&credentials, CredentialAvailability::Available)
         };
-        let science = summary(self.load(SchoolAuthProfile::Science)?);
-        let science = match science {
-            summary if summary.saved => summary,
-            summary => self
+        let science = match self.load(SchoolAuthProfile::Science)? {
+            Some(credentials) => Some(available(credentials)),
+            None => self
                 .enrolled_otp()?
-                .map_or(summary, |(owner, _)| Self::enrollment_summary(owner)),
+                .map(|otp| Self::enrollment_summary(otp.username)),
         };
+        let tokyo_tech = self.load(SchoolAuthProfile::TokyoTech)?.map(available);
         let mut status = SchoolCredentialStatus {
-            science,
-            tokyo_tech: summary(self.load(SchoolAuthProfile::TokyoTech)?),
+            science: science.unwrap_or_default(),
+            tokyo_tech: tokyo_tech.unwrap_or_default(),
             ..Default::default()
         };
         status.suggested_admission_year = student_admission_year(&status.tokyo_tech.username);
@@ -120,15 +144,18 @@ impl SchoolAuthService {
         let Ok(status) = self.status() else {
             return false;
         };
-        let summary = match profile {
-            SchoolAuthProfile::Science => status.science,
-            SchoolAuthProfile::TokyoTech => status.tokyo_tech,
-        };
+        let summary = status.summary(profile);
         summary.saved
             && !matches!(
                 summary.availability,
                 CredentialAvailability::NotConfigured | CredentialAvailability::Missing
             )
+    }
+
+    /// Whether the metadata says the profile's credentials are in the vault.
+    pub(super) fn expects_saved(&self, profile: SchoolAuthProfile) -> bool {
+        self.cached_status()
+            .is_some_and(|status| status.summary(profile).saved)
     }
 
     pub(super) fn cached_status(&self) -> Option<SchoolCredentialStatus> {
@@ -146,16 +173,10 @@ impl SchoolAuthService {
         credentials: Option<&SchoolCredentials>,
         availability: CredentialAvailability,
     ) {
-        if self.status_path.is_none() {
-            return;
-        }
         let Some(mut status) = self.cached_status() else {
             return;
         };
-        let previous = match profile {
-            SchoolAuthProfile::Science => status.science.clone(),
-            SchoolAuthProfile::TokyoTech => status.tokyo_tech.clone(),
-        };
+        let previous = status.summary(profile).clone();
         // A denied or empty read keeps what was saved: only a sign-out or a
         // save replaces it (see `missing`).
         let preserve_previous = matches!(
@@ -167,28 +188,14 @@ impl SchoolAuthService {
                 && availability == CredentialAvailability::NotConfigured
                 && previous.has_otp
                 && !previous.saved);
-        let summary = credentials
-            .map(|c| CredentialSummary {
+        *status.summary_mut(profile) = match credentials {
+            Some(credentials) => CredentialSummary::saved(credentials, availability),
+            None if preserve_previous => CredentialSummary { availability, ..previous },
+            None => CredentialSummary {
                 availability,
-                saved: true,
-                username: c.username.clone(),
-                has_otp: !c.otp_secret.is_empty(),
-                has_matrix: !c.matrix.is_empty(),
-            })
-            .unwrap_or_else(|| {
-                if preserve_previous {
-                    CredentialSummary { availability, ..previous }
-                } else {
-                    CredentialSummary {
-                        availability,
-                        ..CredentialSummary::default()
-                    }
-                }
-            });
-        match profile {
-            SchoolAuthProfile::Science => status.science = summary,
-            SchoolAuthProfile::TokyoTech => status.tokyo_tech = summary,
-        }
+                ..CredentialSummary::default()
+            },
+        };
         self.write_status(&status);
     }
 
@@ -196,18 +203,18 @@ impl SchoolAuthService {
         let Some(path) = &self.status_path else {
             return;
         };
-        let result = (|| -> Result<(), String> {
-            if let Some(parent) = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-            {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
-            let bytes = serde_json::to_vec(&status).map_err(|error| error.to_string())?;
-            app_infra::files::durable_replace(path, &bytes).map_err(|error| error.to_string())
-        })();
-        if result.is_err() {
+        if write_status_file(path, status).is_err() {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+fn write_status_file(path: &Path, status: &SchoolCredentialStatus) -> std::io::Result<()> {
+    let folder = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty());
+    if let Some(folder) = folder {
+        std::fs::create_dir_all(folder)?;
+    }
+    app_infra::files::durable_replace(path, &serde_json::to_vec(status)?)
 }

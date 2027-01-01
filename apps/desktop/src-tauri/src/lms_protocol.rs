@@ -1,14 +1,17 @@
+//! The `lmsfile` protocol: a course file for the app's own page, from this
+//! device or downloaded (`approach/lms-file-scheme`).
 use crate::lms_files::{self, Material};
 use app_core::files::{MaterialError, MaterialFailure};
 use serde_json::json;
 use std::{
+    collections::HashMap,
     fs,
     io::{Read, Seek, SeekFrom},
     ops::RangeInclusive,
     path::Path,
     time::UNIX_EPOCH,
 };
-use tauri::{http, AppHandle};
+use tauri::{http, AppHandle, UriSchemeContext, UriSchemeResponder, Wry};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reason {
@@ -189,58 +192,81 @@ fn serve(path: &Path, range: Option<&http::HeaderValue>, digest: &str) -> http::
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |value| value.as_secs());
     let etag = format!("\"{digest}-{size}-{modified}\"");
-    let (status, body, content_range) = match requested {
-        Some(range) => {
-            let start = *range.start();
-            let end = *range.end();
-            (
-                http::StatusCode::PARTIAL_CONTENT,
-                bytes,
-                Some(format!("bytes {start}-{end}/{size}")),
-            )
-        }
-        None => (http::StatusCode::OK, bytes, None),
+    let status = match requested {
+        Some(_) => http::StatusCode::PARTIAL_CONTENT,
+        None => http::StatusCode::OK,
     };
     let mut builder = response(status, mime(path))
-        .header(http::header::CONTENT_LENGTH, body.len().to_string())
+        .header(http::header::CONTENT_LENGTH, length.to_string())
         .header(http::header::ACCEPT_RANGES, "bytes")
         .header(http::header::ETAG, etag);
-    if let Some(value) = content_range {
-        builder = builder.header(http::header::CONTENT_RANGE, value);
+    if let Some(range) = requested {
+        let sent = format!("bytes {}-{}/{size}", range.start(), range.end());
+        builder = builder.header(http::header::CONTENT_RANGE, sent);
     }
     builder
-        .body(body)
+        .body(bytes)
         .unwrap_or_else(|_| http::Response::new(Vec::new()))
 }
 
 /// `/get?u=<source>&course=<course id>`, with `download=1` for an explicit
 /// request and `foreground=1` for the visible lane.
-fn request_input(request: &http::Request<Vec<u8>>) -> Result<(String, String, bool, bool), Reason> {
-    if request.method() != http::Method::GET || request.uri().path() != "/get" {
-        return Err(Reason::Invalid);
+struct FileRequest {
+    source: String,
+    course: String,
+    download: bool,
+    foreground: bool,
+}
+
+impl FileRequest {
+    fn read(request: &http::Request<Vec<u8>>) -> Option<Self> {
+        if request.method() != http::Method::GET || request.uri().path() != "/get" {
+            return None;
+        }
+        let query = request.uri().query()?;
+        let values = url::form_urlencoded::parse(query.as_bytes()).collect::<HashMap<_, _>>();
+        let value = |key: &str| values.get(key).map(|value| value.to_string());
+        let is_on = |key: &str| values.get(key).is_some_and(|value| value == "1");
+        Some(Self {
+            source: value("u")?,
+            course: value("course")?,
+            download: is_on("download"),
+            foreground: is_on("foreground"),
+        })
     }
-    let query = request.uri().query().ok_or(Reason::Invalid)?;
-    let values =
-        url::form_urlencoded::parse(query.as_bytes()).collect::<std::collections::HashMap<_, _>>();
-    let value = |key: &str| values.get(key).map(|value| value.to_string());
-    Ok((
-        value("u").ok_or(Reason::Invalid)?,
-        value("course").ok_or(Reason::Invalid)?,
-        values.get("download").is_some_and(|value| value == "1"),
-        values.get("foreground").is_some_and(|value| value == "1"),
-    ))
+}
+
+/// Answers an `lmsfile` request, which only the app's own page makes.
+pub(crate) fn respond(
+    context: UriSchemeContext<'_, Wry>,
+    request: http::Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    log::info!(target: "isct_companion_lib", "[lms-file] protocol {} from {}", request.method(), context.webview_label());
+    if context.webview_label() != "main" {
+        responder.respond(
+            http::Response::builder()
+                .status(http::StatusCode::BAD_REQUEST)
+                .header(http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header("X-Isct-Reason", "invalid")
+                .body(br#"{"reason":"invalid"}"#.to_vec())
+                .unwrap_or_else(|_| http::Response::new(Vec::new())),
+        );
+        return;
+    }
+    let app = context.app_handle().clone();
+    tauri::async_runtime::spawn(async move {
+        responder.respond(handle(app, request).await);
+    });
 }
 
 /// Serves a course file to the page (`<img>`, media): only a file Core has
 /// on disk is an answer; anything else is the reason it is not.
-pub(crate) async fn handle(
-    app: AppHandle,
-    request: http::Request<Vec<u8>>,
-) -> http::Response<Vec<u8>> {
+async fn handle(app: AppHandle, request: http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
     if let Some(response) = preflight(&request) {
         return response;
     }
-    let Ok((source, course, explicit, foreground)) = request_input(&request) else {
+    let Some(wanted) = FileRequest::read(&request) else {
         return error(Reason::Invalid, None);
     };
     let materials = match lms_files::materials(&app) {
@@ -250,7 +276,7 @@ pub(crate) async fn handle(
     let result = crate::core_ports::runtime(&app)
         .run(async move {
             materials
-                .preview(course, source, explicit, foreground)
+                .preview(wanted.course, wanted.source, wanted.download, wanted.foreground)
                 .await
         })
         .await;

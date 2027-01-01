@@ -1,3 +1,4 @@
+//! Page dialogs and file panels for the WebKit host, as sheets on the window.
 use super::{dialog_window, SchoolUiDelegate};
 use app_core::ports::BrowserId;
 use block2::RcBlock;

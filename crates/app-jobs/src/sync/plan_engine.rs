@@ -347,8 +347,7 @@ impl PlanEngine {
                 && state.last_evaluated.is_some_and(|at| at >= since)
                 && state.leases.is_empty()
                 && !state.plan.iter().any(|candidate| {
-                    candidate.held.is_none()
-                        && SyncJob::hold(candidate, &state.job, &live, now).is_none()
+                    candidate.held.is_none() && state.job.hold(candidate, &live, now).is_none()
                 });
             if !reads_quiet || state.duties.iter().any(|slot| slot.running) {
                 return false;

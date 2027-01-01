@@ -1,91 +1,58 @@
 //! A stored session record (`session_records`, slotledger `ftq4h5`) as the
-//! person's layer reads it, and the content a write stores. The store keeps
+//! person's layer reads it, and the record a write stores. The store keeps
 //! each row's identity, revision and per-field write history beside it.
 use super::*;
-use serde_json::{Map, Value};
+use crate::workspace::contracts::{SessionRecord, SyncMeta};
+use crate::workspace::fields::FieldTimes;
 
-/// The course, id and record a stored row holds, or why this build cannot
-/// read it. A field a later version added is left out of the difference
-/// rather than refusing the row.
-pub fn record_from_row(row: &Value) -> Checked<(String, String, Record)> {
-    let unreadable = |why: &str| RuleError::InvalidInput(format!("session record: {why}"));
-    let course = row
-        .get("courseId")
-        .and_then(Value::as_str)
-        .filter(|course| !course.trim().is_empty())
-        .ok_or_else(|| unreadable("it names no course"))?
-        .to_owned();
-    let id = row
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| unreadable("it has no id"))?
-        .to_owned();
+/// The course, id and difference a stored record holds, or why this build
+/// cannot read it. A field a later version added is left out of the difference
+/// rather than refusing the record.
+pub fn record_from_row(row: &SessionRecord) -> Checked<(String, String, Record)> {
+    if row.course_id.trim().is_empty() {
+        return Err(unreadable("it names no course"));
+    }
     let (target, delta) = record_parts(row)?;
-    let written: BTreeMap<String, Stamp> = row
-        .get("history")
-        .and_then(|history| history.get("fields"))
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-        .filter_map(|(unit, at)| Some((unit.clone(), stamp(at)?)))
-        .collect();
-    let at = written.values().max().cloned().unwrap_or_else(|| {
-        let ms = row
-            .get("updatedAt")
-            .and_then(Value::as_str)
-            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-            .map_or(0, |at| at.timestamp_millis());
-        let rev = row.get("rev").and_then(Value::as_u64).unwrap_or_default();
-        let device = row
-            .get("updatedBy")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        Stamp(ms, rev, device.into())
-    });
-    Ok((
-        course,
-        id,
-        Record {
-            target,
-            delta,
-            at,
-            written,
-            placed: placed(row),
-        },
-    ))
+    let written = row.history.as_ref();
+    let written = written.map_or_else(BTreeMap::new, |history| history.fields.clone());
+    let at = written.values().max().cloned();
+    let record = Record {
+        target,
+        delta,
+        at: at.unwrap_or_else(|| stamp_of(&row.meta)),
+        written,
+        placed: placed(row),
+    };
+    Ok((row.course_id.clone(), row.meta.id.clone(), record))
 }
 
-/// The lessons the conversion of the old format placed a stored row on.
-fn placed(row: &Value) -> BTreeSet<Target> {
-    let listed = row.get("placed").and_then(Value::as_array);
+fn unreadable(why: impl std::fmt::Display) -> RuleError {
+    RuleError::InvalidInput(format!("session record: {why}"))
+}
+
+/// When a record without a write history was last written.
+fn stamp_of(meta: &SyncMeta) -> Stamp {
+    let ms = chrono::DateTime::parse_from_rfc3339(&meta.updated_at)
+        .map_or(0, |at| at.timestamp_millis());
+    Stamp(ms, meta.rev, meta.updated_by.clone())
+}
+
+/// The lessons the conversion of the old format placed a stored record on.
+fn placed(row: &SessionRecord) -> BTreeSet<Target> {
+    let listed = row.placed.iter().flatten();
     listed
-        .into_iter()
-        .flatten()
-        .filter_map(|lesson| serde_json::from_str(lesson.as_str()?).ok())
+        .filter_map(|lesson| serde_json::from_str(lesson).ok())
         .collect()
 }
 
-/// The lesson a stored row changes and its difference: the target's slot
+/// The lesson a stored record changes and its difference: the target's slot
 /// readable, every value in its type, the times in order, and an added lesson
 /// only on a target the person added.
-fn record_parts(row: &Value) -> Checked<(Target, Delta)> {
-    let unreadable = |why: String| RuleError::InvalidInput(format!("session record: {why}"));
-    let target: Target = row
-        .get("target")
-        .cloned()
-        .ok_or_else(|| unreadable("it names no lesson".into()))
-        .and_then(|target| {
-            serde_json::from_value(target).map_err(|error| unreadable(error.to_string()))
-        })?;
+fn record_parts(row: &SessionRecord) -> Checked<(Target, Delta)> {
+    let target = Target::deserialize(&row.target).map_err(unreadable)?;
     target.slot.validate()?;
-    let mut fields = Map::new();
-    for unit in Delta::units() {
-        if let Some(value) = row.get(unit) {
-            fields.insert(unit.into(), value.clone());
-        }
-    }
-    let delta: Delta = serde_json::from_value(Value::Object(fields))
-        .map_err(|error| unreadable(error.to_string()))?;
+    let delta = serde_json::to_value(&row.change)?;
+    let delta = Delta::deserialize(delta).map_err(unreadable)?;
     if let Some(when) = &delta.when {
         when.base.validate()?;
         when.mine.validate()?;
@@ -103,22 +70,24 @@ fn record_parts(row: &Value) -> Checked<(Target, Delta)> {
         (None, _) => false,
     };
     if wrong_presence {
-        return Err(unreadable("its presence does not fit its lesson".into()));
+        return Err(unreadable("its presence does not fit its lesson"));
     }
     Ok((target, delta))
 }
 
 /// Refuses a record a write would store that the person's layer could not
 /// read (slotledger `ftq4h5`).
-pub fn check_record(row: &Value) -> Checked<()> {
+pub fn check_record(row: &SessionRecord) -> Checked<()> {
     record_parts(row).map(|_| ())
 }
 
-/// The person's layer of every course the stored rows name.
-pub fn layers<'a>(rows: impl IntoIterator<Item = &'a Value>) -> BTreeMap<String, UserEdits> {
+/// The person's layer of every course the stored records name.
+pub fn layers<'a>(
+    rows: impl IntoIterator<Item = &'a SessionRecord>,
+) -> BTreeMap<String, UserEdits> {
     let mut by_course = BTreeMap::<String, BTreeMap<String, Record>>::new();
     for row in rows {
-        // A row this build cannot read is left out; `schedule_problems`
+        // A record this build cannot read is left out; `schedule_problems`
         // names it.
         if let Ok((course, id, record)) = record_from_row(row) {
             by_course.entry(course).or_default().insert(id, record);
@@ -135,36 +104,26 @@ pub fn layers<'a>(rows: impl IntoIterator<Item = &'a Value>) -> BTreeMap<String,
 
 /// What a record stores: its course, the lesson it changes and its
 /// difference. The store gives it its id, revision and history.
-pub fn record_content(course: &str, record: &Record) -> Checked<Value> {
-    let mut row = serde_json::to_value(&record.delta)?;
-    row["courseId"] = course.into();
-    row["target"] = serde_json::to_value(record.target)?;
-    if !record.placed.is_empty() {
-        let placed: Checked<Vec<String>> = record
-            .placed
-            .iter()
-            .map(|lesson| Ok(serde_json::to_string(lesson)?))
-            .collect();
-        row["placed"] = serde_json::to_value(placed?)?;
-    }
-    Ok(row)
+pub fn record_content(course: &str, record: &Record) -> Checked<SessionRecord> {
+    let delta = serde_json::to_value(&record.delta)?;
+    let placed = record.placed.iter().map(serde_json::to_string);
+    let placed = placed.collect::<Result<Vec<_>, _>>()?;
+    Ok(SessionRecord {
+        meta: SyncMeta::default(),
+        course_id: course.to_owned(),
+        target: serde_json::to_value(record.target)?,
+        change: serde_json::from_value(delta)?,
+        placed: (!placed.is_empty()).then_some(placed),
+        history: None,
+    })
 }
 
-/// A session row with its id, revision and field clocks. The migration
-/// adds sync metadata to the same representation used by previews.
-pub fn record_row(course: &str, id: &str, record: &Record) -> Checked<Value> {
+/// A session record with its id, revision and field clocks. The migration
+/// adds sync metadata to the same record previews use.
+pub fn record_row(course: &str, id: &str, record: &Record) -> Checked<SessionRecord> {
     let mut row = record_content(course, record)?;
-    row["id"] = id.into();
-    row["history"] = serde_json::json!({ "fields": record.written });
-    row["rev"] = record.at.1.max(1).into();
+    row.meta.id = id.to_owned();
+    row.meta.rev = record.at.1.max(1);
+    row.history = Some(FieldTimes { fields: record.written.clone() });
     Ok(row)
-}
-
-fn stamp(value: &Value) -> Option<Stamp> {
-    let parts = value.as_array()?;
-    Some(Stamp(
-        parts.first()?.as_i64()?,
-        parts.get(1)?.as_u64()?,
-        parts.get(2)?.as_str()?.into(),
-    ))
 }

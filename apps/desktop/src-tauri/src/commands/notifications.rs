@@ -1,8 +1,23 @@
+//! System notifications: the permission, the reminders Core sends and the
+//! shell's own.
 use crate::require_local_main;
 use crate::{failed, CommandError};
 use app_core::{error::ErrorCode, ports::NotificationContent};
+use serde::Serialize;
 #[cfg(target_os = "windows")]
 use tauri::Manager;
+
+/// Whether the system shows this app's notifications.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum NotificationPermission {
+    Granted,
+    #[cfg(target_os = "macos")]
+    Denied,
+    /// The person was never asked.
+    #[cfg(target_os = "macos")]
+    Default,
+}
 
 pub(crate) struct DesktopNotifications(pub(crate) tauri::AppHandle);
 
@@ -20,7 +35,7 @@ pub(crate) fn unavailable_reason() -> Option<&'static str> {
 #[tauri::command]
 pub(crate) async fn notification_permission(
     webview: tauri::Webview,
-) -> Result<&'static str, CommandError> {
+) -> Result<NotificationPermission, CommandError> {
     require_local_main(&webview)?;
     #[cfg(target_os = "macos")]
     {
@@ -30,7 +45,7 @@ pub(crate) async fn notification_permission(
     }
     #[cfg(target_os = "windows")]
     {
-        Ok("granted")
+        Ok(NotificationPermission::Granted)
     }
 }
 
@@ -138,7 +153,7 @@ pub(crate) async fn notify(
 #[tauri::command]
 pub(crate) async fn request_notification_permission(
     webview: tauri::Webview,
-) -> Result<&'static str, CommandError> {
+) -> Result<NotificationPermission, CommandError> {
     require_local_main(&webview)?;
     crate::notifications_macos::request_permission()
         .await
@@ -149,10 +164,10 @@ pub(crate) async fn request_notification_permission(
 #[tauri::command]
 pub(crate) fn request_notification_permission(
     webview: tauri::Webview,
-) -> Result<&'static str, CommandError> {
+) -> Result<NotificationPermission, CommandError> {
     require_local_main(&webview)?;
     // Windows desktop has no per-call consent prompt. Native delivery below
     // returns the actual WinRT error instead of reporting a detached attempt as
     // success; global notification and Focus Assist policy remain user-owned.
-    Ok("granted")
+    Ok(NotificationPermission::Granted)
 }

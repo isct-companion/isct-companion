@@ -1,3 +1,5 @@
+//! Isct-Data over HTTPS: the index, and the files it lists, each checked
+//! against the hash the index declares for it.
 use app_local::{
     ingest::subscriptions::{
         AcademicCalendar, ClassSchedules, CourseManifest, CourseManifestFile, Departments,
@@ -6,6 +8,11 @@ use app_local::{
     store::{versioned::content_hash, KnownCourseFiles},
 };
 use app_rules::rooms::RoomTableFile;
+#[cfg(feature = "campus-map")]
+use app_rules::{
+    campus_map::{CampusMapFile, MAX_COMPRESSED_BYTES},
+    freshness::reference::CAMPUS_MAP_FORMAT,
+};
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -80,19 +87,29 @@ impl SubscriptionIndex {
     }
 }
 
+/// What an index lists under a key: the file, or `None` in `value` when it
+/// still has the hash the caller knows.
 #[derive(Clone, Debug)]
-pub(crate) struct ReferenceFetch<T> {
+pub(crate) struct Fetched<T> {
     pub value: Option<T>,
     pub(crate) data_url: String,
     pub(crate) remote_hash: String,
 }
 
-impl<T> ReferenceFetch<T> {
-    fn from_source(url: Url, source: &IndexedSource, value: Option<T>) -> Self {
+impl<T> Fetched<T> {
+    fn of(source: &IndexedSource, url: Url, value: Option<T>) -> Self {
         Self {
             value,
-            data_url: url.to_string(),
+            data_url: url.into(),
             remote_hash: source.hash.clone(),
+        }
+    }
+
+    pub(crate) fn map<U>(self, convert: impl FnOnce(T) -> U) -> Fetched<U> {
+        Fetched {
+            value: self.value.map(convert),
+            data_url: self.data_url,
+            remote_hash: self.remote_hash,
         }
     }
 }
@@ -111,14 +128,17 @@ fn source_url(base: &Url, source: &IndexedSource) -> Result<Url, SubscriptionErr
 
 /// One hash for a list of files (a year's exams, its course files): it
 /// changes when a file is added, removed or changed.
-fn manifest_hash(sources: &[IndexedSource]) -> Result<String, SubscriptionError> {
-    content_hash(&Value::Array(
-        sources
-            .iter()
-            .map(|source| json!({ "source": source.source, "hash": source.hash }))
-            .collect(),
-    ))
-    .map_err(SubscriptionError::from)
+fn manifest_hash<'a>(
+    sources: impl IntoIterator<Item = &'a IndexedSource>,
+) -> Result<String, SubscriptionError> {
+    let sources = sources
+        .into_iter()
+        .map(|source| json!({ "source": source.source, "hash": source.hash }));
+    Ok(content_hash(&Value::Array(sources.collect()))?)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    data_encoding::HEXLOWER.encode(&Sha256::digest(bytes))
 }
 
 fn verified_json(raw: &str, expected: &str) -> Result<Value, SubscriptionError> {
@@ -172,15 +192,13 @@ impl SubscriptionClient {
             .map_err(network_error)?;
         Ok(Self { client })
     }
+
     /// Reads the single repository entry point. Its raw hash is
     /// used to skip dataset requests when no metadata changed.
-    pub(crate) async fn probe_index_source(
-        &self,
-        index_url: &str,
-    ) -> Result<String, SubscriptionError> {
-        let (_, _, hash) = self.fetch_index(index_url, None).await?;
-        Ok(hash)
+    pub(crate) async fn index_hash(&self, index_url: &str) -> Result<String, SubscriptionError> {
+        Ok(self.open_index(index_url, None).await?.hash)
     }
+
     async fn get(&self, url: Url, limit: usize) -> Result<String, SubscriptionError> {
         let bytes = self.get_bytes(url, limit, "application/json").await?;
         String::from_utf8(bytes).map_err(|_| "subscription response is not UTF-8".into())
@@ -224,25 +242,31 @@ impl SubscriptionClient {
         Ok(bytes)
     }
 
-    async fn fetch_index(
-        &self,
-        index_url: &str,
+    /// Reads the index at `index_url`. One other than `expected_hash` was
+    /// published while the refresh ran, and is refused.
+    pub(crate) async fn open_index<'a>(
+        &'a self,
+        index_url: &'a str,
         expected_hash: Option<&str>,
-    ) -> Result<(Url, SubscriptionIndex, String), SubscriptionError> {
+    ) -> Result<OpenIndex<'a>, SubscriptionError> {
         let base = https_url(index_url)?;
         let raw = self.get(base.clone(), MAX_INDEX_BYTES).await?;
-        let actual = data_encoding::HEXLOWER.encode(&Sha256::digest(raw.as_bytes()));
-        if let Some(expected) = expected_hash {
-            if actual != expected.to_ascii_lowercase() {
-                return Err("index.json changed while the refresh was running".into());
-            }
+        let hash = sha256_hex(raw.as_bytes());
+        if expected_hash.is_some_and(|expected| hash != expected.to_ascii_lowercase()) {
+            return Err("index.json changed while the refresh was running".into());
         }
-        let index = serde_json::from_str(&raw)
+        let entries = serde_json::from_str(&raw)
             .map_err(|error| format!("invalid subscription index: {error}"))?;
-        Ok((base, index, actual))
+        Ok(OpenIndex {
+            client: self,
+            index_url,
+            base,
+            hash,
+            entries,
+        })
     }
 
-    async fn download_indexed<T: serde::de::DeserializeOwned>(
+    async fn download<T: serde::de::DeserializeOwned>(
         &self,
         url: Url,
         source: &IndexedSource,
@@ -251,172 +275,9 @@ impl SubscriptionClient {
         Ok(serde_json::from_value(verified_json(&raw, &source.hash)?)?)
     }
 
-    async fn fetch_indexed<T: serde::de::DeserializeOwned>(
-        &self,
-        base: &Url,
-        source: &IndexedSource,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<T>, SubscriptionError> {
-        let url = source_url(base, source)?;
-        let value = if known_hash == Some(source.hash.as_str()) {
-            None
-        } else {
-            Some(self.download_indexed(url.clone(), source).await?)
-        };
-        Ok(ReferenceFetch::from_source(url, source, value))
-    }
-
-    pub(crate) async fn fetch_calendar(
-        &self,
-        index_url: &str,
-        year: i32,
-        expected_index_hash: Option<&str>,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<AcademicCalendar>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = &index.academic_year(year)?.academic_calendar;
-        self.fetch_indexed(&base, source, known_hash).await
-    }
-    pub(crate) async fn fetch_departments(
-        &self,
-        index_url: &str,
-        year: i32,
-        expected_index_hash: Option<&str>,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<Departments>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = index
-            .admission_years
-            .get(&year.to_string())
-            .and_then(|entry| entry.departments_v2.as_ref())
-            .ok_or(SubscriptionError::NotPublished("the study guide"))?;
-        self.fetch_indexed(&base, source, known_hash).await
-    }
-    pub(crate) async fn fetch_important_dates(
-        &self,
-        index_url: &str,
-        year: i32,
-        expected_index_hash: Option<&str>,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<ImportantDates>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = index
-            .academic_year(year)?
-            .important_dates
-            .as_ref()
-            .ok_or(SubscriptionError::NotPublished("the important dates file"))?;
-        self.fetch_indexed(&base, source, known_hash).await
-    }
-
-    /// A year without published class schedules yields an empty feed, so
-    /// rows of a withdrawn file are marked missing instead of lingering.
-    pub(crate) async fn fetch_class_schedules(
-        &self,
-        index_url: &str,
-        year: i32,
-        expected_index_hash: Option<&str>,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<ClassSchedules>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let Some(source) = index.academic_year(year)?.class_schedules.as_ref() else {
-            let remote_hash = content_hash(&json!({"classSchedules": null, "year": year}))?;
-            return Ok(ReferenceFetch {
-                value: (known_hash != Some(remote_hash.as_str())).then(|| ClassSchedules {
-                    schema_version: 1,
-                    academic_year: year,
-                    timezone: "Asia/Tokyo".into(),
-                    source: Vec::new(),
-                    entries: Vec::new(),
-                }),
-                data_url: index_url.to_string(),
-                remote_hash,
-            });
-        };
-        self.fetch_indexed(&base, source, known_hash).await
-    }
-
-    /// The campus map of format 3: its `.gz` bytes, checked against the
-    /// index hash (which covers those bytes) and unpacked and parsed before
-    /// anything is stored. An index without format 3, a bad hash or a file
-    /// of another format fails the read and keeps the stored copy.
-    #[cfg(feature = "campus-map")]
-    pub(crate) async fn fetch_campus_map(
-        &self,
-        index_url: &str,
-        expected_index_hash: Option<&str>,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<app_rules::campus_map::CampusMapFile>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = index
-            .campus_map
-            .get(&app_rules::freshness::reference::CAMPUS_MAP_FORMAT.to_string())
-            .ok_or("the required campus map format is not published in this index")?;
-        let url = source_url(&base, source)?;
-        if known_hash == Some(source.hash.as_str()) {
-            return Ok(ReferenceFetch::from_source(url, source, None));
-        }
-        let bytes = self
-            .get_bytes(url.clone(), app_rules::campus_map::MAX_COMPRESSED_BYTES, "application/gzip")
-            .await?;
-        let actual = data_encoding::HEXLOWER.encode(&Sha256::digest(&bytes));
-        if actual != source.hash.to_ascii_lowercase() {
-            return Err("the campus map does not match the hash declared by index.json".into());
-        }
-        let file = app_rules::campus_map::CampusMapFile::read(bytes, source.hash.clone())
-            .map_err(|error| SubscriptionError::Validation(error.to_string()))?;
-        Ok(ReferenceFetch::from_source(url, source, Some(file)))
-    }
-
-    /// The subject registry of format 1.
-    pub(crate) async fn fetch_subjects(
-        &self,
-        index_url: &str,
-        expected_index_hash: Option<&str>,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<SubjectRegistry>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = index
-            .subjects
-            .get("1")
-            .ok_or("the subject registry of format 1 is not published in this index")?;
-        self.fetch_indexed(&base, source, known_hash).await
-    }
-    pub(crate) async fn fetch_rooms(
-        &self,
-        index_url: &str,
-        expected_index_hash: Option<&str>,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<RoomTableFile>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let source = index
-            .rooms
-            .get(&app_rules::rooms::FORMAT_VERSION.to_string())
-            .ok_or("room table unavailable")?;
-        self.fetch_indexed(&base, source, known_hash).await
-    }
-
-    /// The list of a year's syllabus files (`syllabus/{year}/files.json`),
-    /// each with its hash.
-    pub(crate) async fn fetch_syllabus_list(
-        &self,
-        index_url: &str,
-        year: i32,
-        known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<Value>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, None).await?;
-        let list = format!("syllabus/{year}/files.json");
-        let source = index
-            .academic_year(year)?
-            .syllabus
-            .iter()
-            .find(|source| source.source == list)
-            .ok_or(SubscriptionError::NotPublished("the syllabus list"))?;
-        self.fetch_indexed(&base, source, known_hash).await
-    }
-
     /// One syllabus file, by its path beside the index and the hash the list
     /// gives it.
-    pub(crate) async fn fetch_syllabus_file(
+    pub(crate) async fn syllabus_file(
         &self,
         index_url: &str,
         source: &str,
@@ -427,35 +288,195 @@ impl SubscriptionClient {
             hash: hash.into(),
         };
         let url = source_url(&https_url(index_url)?, &source)?;
-        self.download_indexed(url, &source).await
+        self.download(url, &source).await
+    }
+}
+
+/// An index as one read found it, and the files it lists. Each file is read
+/// unless it still has the hash the caller knows.
+pub(crate) struct OpenIndex<'a> {
+    client: &'a SubscriptionClient,
+    index_url: &'a str,
+    base: Url,
+    hash: String,
+    entries: SubscriptionIndex,
+}
+
+impl OpenIndex<'_> {
+    async fn file<T: serde::de::DeserializeOwned>(
+        &self,
+        source: &IndexedSource,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<T>, SubscriptionError> {
+        let url = source_url(&self.base, source)?;
+        let value = if known_hash == Some(source.hash.as_str()) {
+            None
+        } else {
+            Some(self.client.download(url.clone(), source).await?)
+        };
+        Ok(Fetched::of(source, url, value))
+    }
+
+    /// What several files, or none, make together, under a hash of its own.
+    fn joined<T>(&self, remote_hash: String, value: Option<T>) -> Fetched<T> {
+        Fetched {
+            value,
+            data_url: self.index_url.to_string(),
+            remote_hash,
+        }
+    }
+
+    pub(crate) async fn calendar(
+        &self,
+        year: i32,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<AcademicCalendar>, SubscriptionError> {
+        let source = &self.entries.academic_year(year)?.academic_calendar;
+        self.file(source, known_hash).await
+    }
+
+    pub(crate) async fn departments(
+        &self,
+        year: i32,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<Departments>, SubscriptionError> {
+        let source = self
+            .entries
+            .admission_years
+            .get(&year.to_string())
+            .and_then(|entry| entry.departments_v2.as_ref())
+            .ok_or(SubscriptionError::NotPublished("the study guide"))?;
+        self.file(source, known_hash).await
+    }
+
+    pub(crate) async fn important_dates(
+        &self,
+        year: i32,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<ImportantDates>, SubscriptionError> {
+        let source = self
+            .entries
+            .academic_year(year)?
+            .important_dates
+            .as_ref()
+            .ok_or(SubscriptionError::NotPublished("the important dates file"))?;
+        self.file(source, known_hash).await
+    }
+
+    /// A year without published class schedules yields an empty feed, so
+    /// rows of a withdrawn file are marked missing instead of lingering.
+    pub(crate) async fn class_schedules(
+        &self,
+        year: i32,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<ClassSchedules>, SubscriptionError> {
+        if let Some(source) = &self.entries.academic_year(year)?.class_schedules {
+            return self.file(source, known_hash).await;
+        }
+        let remote_hash = content_hash(&json!({"classSchedules": null, "year": year}))?;
+        let nothing = ClassSchedules {
+            schema_version: 1,
+            academic_year: year,
+            timezone: "Asia/Tokyo".into(),
+            source: Vec::new(),
+            entries: Vec::new(),
+        };
+        let changed = known_hash != Some(remote_hash.as_str());
+        Ok(self.joined(remote_hash, changed.then_some(nothing)))
+    }
+
+    /// The campus map of format 3: its `.gz` bytes, checked against the
+    /// index hash (which covers those bytes) and unpacked and parsed before
+    /// anything is stored. An index without format 3, a bad hash or a file
+    /// of another format fails the read and keeps the stored copy.
+    #[cfg(feature = "campus-map")]
+    pub(crate) async fn campus_map(
+        &self,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<CampusMapFile>, SubscriptionError> {
+        let source = self
+            .entries
+            .campus_map
+            .get(&CAMPUS_MAP_FORMAT.to_string())
+            .ok_or("the required campus map format is not published in this index")?;
+        let url = source_url(&self.base, source)?;
+        if known_hash == Some(source.hash.as_str()) {
+            return Ok(Fetched::of(source, url, None));
+        }
+        let bytes = self
+            .client
+            .get_bytes(url.clone(), MAX_COMPRESSED_BYTES, "application/gzip")
+            .await?;
+        if sha256_hex(&bytes) != source.hash.to_ascii_lowercase() {
+            return Err("the campus map does not match the hash declared by index.json".into());
+        }
+        let file = CampusMapFile::read(bytes, source.hash.clone())
+            .map_err(|error| SubscriptionError::Validation(error.to_string()))?;
+        Ok(Fetched::of(source, url, Some(file)))
+    }
+
+    /// The subject registry of format 1.
+    pub(crate) async fn subjects(
+        &self,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<SubjectRegistry>, SubscriptionError> {
+        let source = self
+            .entries
+            .subjects
+            .get("1")
+            .ok_or("the subject registry of format 1 is not published in this index")?;
+        self.file(source, known_hash).await
+    }
+
+    pub(crate) async fn rooms(
+        &self,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<RoomTableFile>, SubscriptionError> {
+        let source = self
+            .entries
+            .rooms
+            .get(&app_rules::rooms::FORMAT_VERSION.to_string())
+            .ok_or("room table unavailable")?;
+        self.file(source, known_hash).await
+    }
+
+    /// The list of a year's syllabus files (`syllabus/{year}/files.json`),
+    /// each with its hash.
+    pub(crate) async fn syllabus_list(
+        &self,
+        year: i32,
+        known_hash: Option<&str>,
+    ) -> Result<Fetched<Value>, SubscriptionError> {
+        let list = format!("syllabus/{year}/files.json");
+        let source = self
+            .entries
+            .academic_year(year)?
+            .syllabus
+            .iter()
+            .find(|source| source.source == list)
+            .ok_or(SubscriptionError::NotPublished("the syllabus list"))?;
+        self.file(source, known_hash).await
     }
 
     /// The year's course catalog. Its hash covers the list of files and
     /// their hashes; when that changed, only files whose hash differs from
     /// the stored copy (`known_files`) are downloaded. A year without
     /// courses in the index has none to read.
-    pub(crate) async fn fetch_courses(
+    pub(crate) async fn courses(
         &self,
-        index_url: &str,
         year: i32,
-        expected_index_hash: Option<&str>,
         known_hash: Option<&str>,
         known_files: &KnownCourseFiles,
-    ) -> Result<ReferenceFetch<CourseManifest>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let sources = &index.academic_year(year)?.courses;
+    ) -> Result<Fetched<CourseManifest>, SubscriptionError> {
+        let sources = &self.entries.academic_year(year)?.courses;
         if sources.is_empty() {
             return Err(SubscriptionError::NotPublished("the course catalog"));
         }
         let remote_hash = manifest_hash(sources)?;
-        let fetch = |value| ReferenceFetch {
-            value,
-            data_url: index_url.to_string(),
-            remote_hash: remote_hash.clone(),
-        };
         if known_hash == Some(remote_hash.as_str()) {
-            return Ok(fetch(None));
+            return Ok(self.joined(remote_hash, None));
         }
+
         let mut files = Vec::new();
         for source in sources {
             let stored = known_files
@@ -464,8 +485,8 @@ impl SubscriptionClient {
             let file = match stored {
                 Some(_) => None,
                 None => {
-                    let url = source_url(&base, source)?;
-                    Some(self.download_indexed(url, source).await?)
+                    let url = source_url(&self.base, source)?;
+                    Some(self.client.download(url, source).await?)
                 }
             };
             files.push(CourseManifestFile {
@@ -475,62 +496,52 @@ impl SubscriptionClient {
                 file,
             });
         }
-        Ok(fetch(Some(CourseManifest { academic_year: year, files })))
+        let manifest = CourseManifest { academic_year: year, files };
+        Ok(self.joined(remote_hash, Some(manifest)))
     }
 
-    pub(crate) async fn fetch_exams(
+    /// The year's exam feeds. Class rows share the exam subscription; with
+    /// none published the combined hash equals the exams-only hash older apps
+    /// stored.
+    pub(crate) async fn exams(
         &self,
-        index_url: &str,
         year: i32,
-        expected_index_hash: Option<&str>,
         known_hash: Option<&str>,
-    ) -> Result<ReferenceFetch<Vec<PublishedExamFeed>>, SubscriptionError> {
-        let (base, index, _) = self.fetch_index(index_url, expected_index_hash).await?;
-        let entry = index.academic_year(year)?;
-        // Class rows share the exam subscription; with none published the
-        // combined hash equals the exams-only hash older apps stored.
-        let selected: Vec<_> = entry
-            .exams
-            .iter()
-            .map(|source| (ExamFeedKind::Exams, source))
-            .chain(
-                entry
-                    .exam_week_classes
-                    .iter()
-                    .map(|source| (ExamFeedKind::ExamWeekClasses, source)),
-            )
-            .collect();
-        let sources: Vec<_> = selected
-            .iter()
-            .map(|(_, source)| (*source).clone())
-            .collect();
-        let remote_hash = manifest_hash(&sources)?;
+    ) -> Result<Fetched<Vec<PublishedExamFeed>>, SubscriptionError> {
+        let entry = self.entries.academic_year(year)?;
+        let remote_hash = manifest_hash(entry.exams.iter().chain(&entry.exam_week_classes))?;
         if known_hash == Some(remote_hash.as_str()) {
-            return Ok(ReferenceFetch {
-                value: None,
-                data_url: index_url.to_string(),
-                remote_hash,
-            });
+            return Ok(self.joined(remote_hash, None));
         }
+
         let mut feeds = Vec::new();
-        for (kind, source) in selected {
-            let (level, quarter) = exam_scope(&source.source, year, kind).ok_or_else(|| {
-                format!("invalid exam path in subscription index: {}", source.source)
-            })?;
-            let url = source_url(&base, source)?;
-            let feed = self.download_indexed(url.clone(), source).await?;
-            feeds.push(PublishedExamFeed {
-                kind,
-                level,
-                quarter,
-                url: url.to_string(),
-                feed,
-            });
+        for (kind, sources) in [
+            (ExamFeedKind::Exams, &entry.exams),
+            (ExamFeedKind::ExamWeekClasses, &entry.exam_week_classes),
+        ] {
+            for source in sources {
+                feeds.push(self.exam_feed(year, kind, source).await?);
+            }
         }
-        Ok(ReferenceFetch {
-            value: Some(feeds),
-            data_url: index_url.to_string(),
-            remote_hash,
+        Ok(self.joined(remote_hash, Some(feeds)))
+    }
+
+    async fn exam_feed(
+        &self,
+        year: i32,
+        kind: ExamFeedKind,
+        source: &IndexedSource,
+    ) -> Result<PublishedExamFeed, SubscriptionError> {
+        let (level, quarter) = exam_scope(&source.source, year, kind)
+            .ok_or_else(|| format!("invalid exam path in subscription index: {}", source.source))?;
+        let url = source_url(&self.base, source)?;
+        let feed = self.client.download(url.clone(), source).await?;
+        Ok(PublishedExamFeed {
+            kind,
+            level,
+            quarter,
+            url: url.into(),
+            feed,
         })
     }
 }

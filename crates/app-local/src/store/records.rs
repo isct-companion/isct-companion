@@ -1,66 +1,9 @@
 use super::*;
+use app_rules::merge::document;
 use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::course_ids;
 use app_rules::workspace::records::string_field;
-use app_rules::workspace::versions::{row_version, setting_version};
-
-pub(super) fn read_rows(connection: &Connection, table: &str) -> Result<Vec<Value>, DataError> {
-    let sql = format!("SELECT value FROM {table} ORDER BY id");
-    read_json_rows(connection, table, &sql, [])
-}
-
-/// Form baselines come from persisted columns in the same read as the
-/// displayed row. They never enter a stored record or a backup.
-pub(super) fn editable_rows(
-    connection: &Connection,
-    table: &str,
-    filter: &str,
-    params: impl rusqlite::Params,
-) -> Result<Vec<Value>, DataError> {
-    // Concatenation makes the JSON array an opaque text token inside the row.
-    let sql = format!(
-        "SELECT json_set(value, '$.editVersion',
-             json_array(id, rev, updated_at, updated_by, deleted_at, hash) || '')
-         FROM {table} {filter} ORDER BY id"
-    );
-    read_json_rows(connection, table, &sql, params)
-}
-
-pub(super) fn read_visible_rows(
-    connection: &Connection,
-    table: &str,
-) -> Result<Vec<Value>, DataError> {
-    if matches!(
-        table,
-        "calendar_exceptions" | "personal_events" | "intensive_schedules" | "schedule_overrides"
-    ) {
-        return editable_rows(connection, table, "", []);
-    }
-    if !SCHOOL_CACHE_TABLES.contains(&table) {
-        return read_rows(connection, table);
-    }
-    let sql = format!("SELECT value FROM {table} WHERE missing_since IS NULL ORDER BY id");
-    read_json_rows(connection, table, &sql, [])
-}
-
-pub(super) fn read_json_rows(
-    connection: &Connection,
-    table: &str,
-    sql: &str,
-    params: impl rusqlite::Params,
-) -> Result<Vec<Value>, DataError> {
-    let mut statement = connection.prepare(sql).map_err(DataError::from)?;
-    let rows = statement
-        .query_map(params, |row| row.get::<_, String>(0))
-        .map_err(DataError::from)?
-        .map(|row| {
-            let raw = row.map_err(DataError::from)?;
-            serde_json::from_str(&raw)
-                .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))
-        })
-        .collect();
-    rows
-}
+use app_rules::workspace::versions::setting_version;
 
 /// The internal course id of a school-facing source (`course_keys`): the
 /// formal course of its offering when the registry names the subject of the
@@ -103,134 +46,91 @@ pub(crate) fn offering_course_id(
     course_keys::resolve(transaction, &[key])
 }
 
-type StoredRow = (String, u64, String, String, Option<String>, Option<String>);
-
-pub(super) fn read_stored_row(
-    transaction: &Transaction<'_>,
-    table: &str,
-    id: &str,
-) -> Result<Option<StoredRow>, DataError> {
-    let sql = format!(
-        "SELECT hash, rev, updated_at, updated_by, source, deleted_at FROM {table} WHERE id=?1"
-    );
-    transaction
-        .query_row(&sql, [id], |row| {
-            Ok((
-                row.get(0)?,
-                row.get::<_, i64>(1)? as u64,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-            ))
-        })
-        .optional()
-        .map_err(DataError::from)
-}
-
-pub(crate) fn upsert_row(
-    transaction: &Transaction<'_>,
-    table: &str,
-    value: &Value,
-    force: bool,
-) -> Result<bool, DataError> {
-    let id = string_field(value, "id")?;
-    let version = row_version(value)?;
-    if let Some((stored_hash, stored_rev, _, _, _, stored_deleted)) =
-        read_stored_row(transaction, table, id)?
-    {
-        if !force && stored_rev == version.rev {
-            return Ok(false);
-        }
-        // A stale in-memory copy never rolls back a newer stored version
-        // (school imports bump rev behind the open window's back).
-        if !force && version.rev < stored_rev {
-            return Ok(false);
-        }
-        if !force && stored_hash == version.hash && stored_deleted == version.deleted_at {
-            return Ok(false);
-        }
+/// Physical ownership is local. Replicas always use the wire name `settings`.
+pub(super) fn setting_table_name(key: &str) -> &'static str {
+    if is_backup_setting(key) {
+        "synced_settings"
+    } else if key == "kyomuAcademicIdentity" || key.starts_with("kyomuSearchOptions:") {
+        "school_identity"
+    } else {
+        "local_settings"
     }
-    let raw = serde_json::to_string(value).map_err(DataError::from)?;
-    let sql = format!(
-        "INSERT INTO {table}
-         (id, value, hash, updated_at, updated_by, rev, source, deleted_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(id) DO UPDATE SET
-           value=excluded.value, hash=excluded.hash, updated_at=excluded.updated_at,
-           updated_by=excluded.updated_by, rev=excluded.rev, source=excluded.source,
-           deleted_at=excluded.deleted_at"
-    );
-    transaction
-        .execute(
-            &sql,
-            params![
-                id,
-                raw,
-                version.hash,
-                version.updated_at,
-                version.updated_by,
-                version.rev as i64,
-                version.source,
-                version.deleted_at
-            ],
-        )
-        .map_err(DataError::from)?;
-    Ok(true)
 }
 
 pub(super) fn read_setting(connection: &Connection, key: &str) -> Result<Option<Value>, DataError> {
+    let table = setting_table_name(key);
     let raw: Option<String> = connection
-        .query_row("SELECT value FROM settings WHERE key=?1 AND deleted_at IS NULL", [key], |row| {
-            row.get(0)
-        })
-        .optional()
-        .map_err(DataError::from)?;
+        .prepare_cached(&format!("SELECT value FROM {table} WHERE key=?1 AND deleted_at IS NULL"))?
+        .query_row([key], |row| row.get(0))
+        .optional()?;
     raw.map(|raw| {
         serde_json::from_str(&raw).map_err(|_| DataError::storage("settings contain invalid JSON"))
     })
     .transpose()
 }
 
+const SETTING_FIELDS: &str = "key, value, hash, updated_at, updated_by, rev, source, deleted_at";
+
+fn setting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let raw: String = row.get(1)?;
+    let value: Value = serde_json::from_str(&raw).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, error.into())
+    })?;
+    Ok(json!({
+        "key": row.get::<_, String>(0)?,
+        "value": value,
+        "hash": row.get::<_, String>(2)?,
+        "updatedAt": row.get::<_, String>(3)?,
+        "updatedBy": row.get::<_, String>(4)?,
+        "rev": row.get::<_, i64>(5)?,
+        "source": row.get::<_, Option<String>>(6)?,
+        "deletedAt": row.get::<_, Option<String>>(7)?
+    }))
+}
+
+/// Includes a cleared row, whose revision a subsequent write must advance.
+pub(super) fn stored_setting(
+    connection: &Connection,
+    key: &str,
+) -> Result<Option<Value>, DataError> {
+    let table = setting_table_name(key);
+    let sql = format!("SELECT {SETTING_FIELDS} FROM {table} WHERE key=?1");
+    Ok(connection
+        .prepare_cached(&sql)?
+        .query_row([key], setting_row)
+        .optional()?)
+}
+
 pub(super) fn read_settings_export(connection: &Connection) -> Result<Vec<Value>, DataError> {
-    let mut statement = connection.prepare(
-        "SELECT key, value, hash, updated_at, updated_by, rev, source, deleted_at
-         FROM settings WHERE key NOT LIKE 'history:%' ORDER BY key",
-    )?;
-    let rows = statement
-        .query_map([], |row| {
-            let raw: String = row.get(1)?;
-            Ok(json!({
-                "key": row.get::<_, String>(0)?,
-                "value": serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null),
-                "hash": row.get::<_, String>(2)?,
-                "updatedAt": row.get::<_, String>(3)?,
-                "updatedBy": row.get::<_, String>(4)?,
-                "rev": row.get::<_, i64>(5)?,
-                "source": row.get::<_, Option<String>>(6)?,
-                "deletedAt": row.get::<_, Option<String>>(7)?
-            }))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows)
+    let sql = format!("SELECT {SETTING_FIELDS} FROM synced_settings ORDER BY key");
+    let mut statement = connection.prepare(&sql)?;
+    let records = statement
+        .query_map([], setting_row)?
+        .collect::<Result<_, _>>()?;
+    Ok(records)
 }
 
 pub(super) fn write_setting(transaction: &Transaction<'_>, row: &Value) -> Result<(), DataError> {
     let incoming = setting_version(row)?;
+    let key = string_field(row, "key")?;
+    let table = setting_table_name(key);
     transaction.execute(
-        "INSERT INTO settings
+        &format!(
+            "INSERT INTO {table}
          (key, value, hash, updated_at, updated_by, rev, source, deleted_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(key) DO UPDATE SET value=excluded.value, hash=excluded.hash,
          updated_at=excluded.updated_at, updated_by=excluded.updated_by,
-         rev=excluded.rev, source=excluded.source, deleted_at=excluded.deleted_at",
+         rev=excluded.rev, source=excluded.source, deleted_at=excluded.deleted_at"
+        ),
         params![
-            string_field(row, "key")?,
+            key,
             serde_json::to_string(&incoming.value)?,
             incoming.hash,
             incoming.updated_at,
             incoming.updated_by,
-            incoming.rev as i64,
+            i64::try_from(incoming.rev)
+                .map_err(|_| DataError::storage("invalid setting revision"))?,
             incoming.source,
             incoming.deleted_at
         ],
@@ -255,9 +155,7 @@ pub(super) fn save_with_cache(
     device_id: &str,
     cache: &user_document::Cache,
 ) -> Result<(), DataError> {
-    let previous = read_settings_export(transaction)?
-        .into_iter()
-        .find(|row| row["key"] == key);
+    let previous = stored_setting(transaction, key)?;
     if is_backup_setting(key) {
         let mut next = user_document::setting_units(key, value);
         if let Some(previous) = &previous {
@@ -267,7 +165,18 @@ pub(super) fn save_with_cache(
         if edits.is_empty() {
             return Ok(());
         }
-        return cache.write(transaction, cache.take(transaction)?, edits, device_id);
+        // An unsupported preference leaves the last readable value on screen.
+        // Editing that fallback must not overwrite the other device's value.
+        let mut doc = cache.take(transaction)?;
+        let held =
+            document::select(&mut doc, document::SETTINGS, Some(key), app_infra::clock::now())?;
+        if let Some(record) = held.get(key) {
+            if validate_setting(key, record.row(key).get("value").unwrap_or(&Value::Null)).is_err()
+            {
+                return Err(DataError::Compatibility(format!("cannot edit setting {key}")));
+            }
+        }
+        return cache.write(transaction, doc, edits, device_id);
     }
     let live = |row: &Value| row["deletedAt"].is_null() && row["value"] == *value;
     if previous.as_ref().is_some_and(live) {

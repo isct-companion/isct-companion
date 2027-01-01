@@ -57,52 +57,46 @@ pub fn gpa_summaries(data: &Value, now: DateTime<Utc>) -> Vec<Value> {
             .unwrap_or_default()
     };
     let (labels, values) = (row(1), row(2));
-    if labels.is_empty() || labels.len() != values.len() {
+    if labels.len() != values.len() {
         return Vec::new();
     }
-    let fetched = now.to_rfc3339();
-    let mut scopes: Vec<Value> = Vec::new();
-    let mut current: Option<serde_json::Map<String, Value>> = None;
-    let order = ["all", "liberal-arts", "major"];
-    for (label, value) in labels.iter().zip(values.iter()) {
-        // Every group starts with its GPA column.
-        if label.eq_ignore_ascii_case("GPA") {
-            if let Some(done) = current.take() {
-                scopes.push(Value::Object(done));
-            }
-            let scope = order.get(scopes.len()).copied().unwrap_or("other");
-            let mut entry = serde_json::Map::new();
-            entry.insert("id".into(), format!("kyomu-gpa:{scope}").into());
-            entry.insert("scope".into(), scope.into());
-            entry.insert("earnedCredits".into(), 0.into());
-            entry.insert("fetchedAt".into(), fetched.clone().into());
-            current = Some(entry);
+    // Every group starts with its GPA column.
+    let mut groups: Vec<Vec<(String, String)>> = Vec::new();
+    for column in labels.into_iter().zip(values) {
+        if column.0.eq_ignore_ascii_case("GPA") {
+            groups.push(Vec::new());
         }
-        let Some(entry) = current.as_mut() else {
-            continue;
-        };
-        let key = if label.eq_ignore_ascii_case("GPA") {
-            "gpa"
-        } else if label.eq_ignore_ascii_case("GPT") {
-            "gpt"
-        } else if label.contains("単位") {
-            "earnedCredits"
-        } else if label.contains("合格率") {
-            "passRate"
-        } else {
-            continue;
+        if let Some(group) = groups.last_mut() {
+            group.push(column);
+        }
+    }
+    let scopes = ["all", "liberal-arts", "major"].into_iter();
+    scopes
+        .zip(groups)
+        .map(|(scope, columns)| gpa_summary(scope, &columns, now))
+        .collect()
+}
+
+fn gpa_summary(scope: &str, columns: &[(String, String)], now: DateTime<Utc>) -> Value {
+    let mut summary = json!({
+        "id": format!("kyomu-gpa:{scope}"),
+        "scope": scope,
+        "earnedCredits": 0,
+        "fetchedAt": now.to_rfc3339(),
+    });
+    for (label, value) in columns {
+        let field = match label {
+            label if label.eq_ignore_ascii_case("GPA") => "gpa",
+            label if label.eq_ignore_ascii_case("GPT") => "gpt",
+            label if label.contains("単位") => "earnedCredits",
+            label if label.contains("合格率") => "passRate",
+            _ => continue,
         };
         if let Some(number) = number(value) {
-            entry.insert(key.into(), number.into());
+            summary[field] = number.into();
         }
     }
-    if let Some(done) = current.take() {
-        scopes.push(Value::Object(done));
-    }
-    scopes
-        .into_iter()
-        .filter(|scope| scope["scope"] != "other")
-        .collect()
+    summary
 }
 
 /// One row per declared course with the credits 教務Web counts: the row's
@@ -193,41 +187,24 @@ pub fn registration_scope(payload: &KyomuPayload) -> Option<RegistrationScope> {
     (!quarters.is_empty()).then_some(RegistrationScope { year, quarters })
 }
 
+/// The array under `key`; empty where there is none.
+fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    let items = value.get(key).and_then(Value::as_array);
+    items.map_or(&[], Vec::as_slice)
+}
+
 /// One requirement per cell, identified by its row label and category.
 pub fn requirements(data: &Value) -> Vec<(String, Value)> {
     let mut records = Vec::new();
-    for (table_index, table) in data
-        .get("tables")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-    {
-        let headers = table
-            .get("headers")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for row in table
-            .get("rows")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
+    for (index, table) in list(data, "tables").iter().enumerate() {
+        let headers = list(table, "headers");
+        for row in list(table, "rows") {
             let label = row.get("label").and_then(Value::as_str).unwrap_or("");
-            for (column, value) in row
-                .get("values")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .enumerate()
-            {
-                let category = headers
-                    .get(column + 1)
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let id = format!("kyomu-requirement:{table_index}:{column}:{category}:{label}");
-                let record = json!({"id":id,"table":table_index,"category":category,"label":label,"value":value});
+            for (column, value) in list(row, "values").iter().enumerate() {
+                let category = headers.get(column + 1).and_then(Value::as_str);
+                let category = category.unwrap_or("");
+                let id = format!("kyomu-requirement:{index}:{column}:{category}:{label}");
+                let record = json!({"id": id, "table": index, "category": category, "label": label, "value": value});
                 records.push((id, record));
             }
         }

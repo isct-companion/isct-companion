@@ -1,7 +1,10 @@
 //! Runs: the keys of one group that became due together, counted as they
 //! finish, for the progress the shells show.
 use super::{
-    super::{school::planner::Candidate, status::snapshot::Batch},
+    super::{
+        school::{planner::Candidate, Held},
+        status::snapshot::Batch,
+    },
     plan_engine::State,
 };
 use app_rules::freshness::Key;
@@ -48,74 +51,80 @@ pub(super) fn update_batches(state: &mut State, instant: Instant, now: DateTime<
     for batch in state.batches.iter_mut().filter(|batch| batch.open()) {
         batch.pending.retain(|key| planned.contains_key(key));
     }
+
     for candidate in &state.plan {
-        let open = state
-            .batches
-            .iter()
-            .position(|batch| batch.open() && batch.group == candidate.group);
-        let index = match open {
-            Some(index) => index,
-            None => {
-                state
-                    .batches
-                    .retain(|batch| batch.group != candidate.group || batch.open());
-                state.batches.push(Batch {
-                    run: uuid::Uuid::new_v4().to_string(),
-                    group: candidate.group.clone(),
-                    priority: candidate.priority,
-                    pending: BTreeSet::new(),
-                    running: BTreeMap::new(),
-                    done: BTreeSet::new(),
-                    failed: BTreeMap::new(),
-                    held: None,
-                    shown: candidate.shown,
-                    finished_at: None,
-                });
-                state.batches.len() - 1
-            }
-        };
-        let batch = &mut state.batches[index];
-        batch.done.remove(&candidate.key);
-        batch.failed.remove(&candidate.key);
-        batch.pending.insert(candidate.key.clone());
-        batch.priority = batch.priority.max(candidate.priority);
+        open_batch(&mut state.batches, candidate).join(candidate);
     }
+
     for batch in state.batches.iter_mut().filter(|batch| batch.open()) {
-        let ready = batch.pending.iter().any(|key| {
-            planned
-                .get(key)
-                .is_some_and(|candidate| candidate.held.is_none())
-        });
-        batch.held = if !batch.running.is_empty() || ready {
-            None
-        } else {
-            batch.pending.iter().find_map(|key| {
-                planned
-                    .get(key)
-                    .and_then(|candidate| candidate.held.clone())
-            })
-        };
+        batch.held = batch.waits_for(&planned);
         if batch.idle() {
             batch.finished_at = Some(instant);
         }
     }
-    state.batches.retain(|batch| {
-        if !batch.idle() {
-            return true;
+    state
+        .batches
+        .retain(|batch| !batch.idle() || batch.shows_failure(instant, now));
+}
+
+/// The open run of `candidate`'s group; a new one takes the place of the
+/// group's finished run.
+fn open_batch<'a>(batches: &'a mut Vec<Batch>, candidate: &Candidate) -> &'a mut Batch {
+    let open = batches
+        .iter()
+        .position(|batch| batch.open() && batch.group == candidate.group);
+    let index = open.unwrap_or_else(|| {
+        batches.retain(|batch| batch.group != candidate.group || batch.open());
+        batches.push(Batch::new(candidate));
+        batches.len() - 1
+    });
+    &mut batches[index]
+}
+
+impl Batch {
+    fn new(candidate: &Candidate) -> Self {
+        Self {
+            run: uuid::Uuid::new_v4().to_string(),
+            group: candidate.group.clone(),
+            priority: candidate.priority,
+            pending: BTreeSet::new(),
+            running: BTreeMap::new(),
+            done: BTreeSet::new(),
+            failed: BTreeMap::new(),
+            held: None,
+            shown: candidate.shown,
+            finished_at: None,
         }
-        if batch.failed.is_empty() {
+    }
+
+    fn join(&mut self, candidate: &Candidate) {
+        self.done.remove(&candidate.key);
+        self.failed.remove(&candidate.key);
+        self.pending.insert(candidate.key.clone());
+        self.priority = self.priority.max(candidate.priority);
+    }
+
+    /// Why the run waits; `None` while a key runs or is ready to.
+    fn waits_for(&self, planned: &HashMap<&Key, &Candidate>) -> Option<Held> {
+        let pending = || self.pending.iter().filter_map(|key| planned.get(key));
+        if !self.running.is_empty() || pending().any(|candidate| candidate.held.is_none()) {
+            return None;
+        }
+        pending().find_map(|candidate| candidate.held.clone())
+    }
+
+    /// Whether a finished run stays for its failures: until the first retry,
+    /// or for a while when there is none.
+    fn shows_failure(&self, instant: Instant, now: DateTime<Utc>) -> bool {
+        if self.failed.is_empty() {
             return false;
         }
-        let retry = batch
-            .failed
-            .values()
-            .filter_map(|failed| failed.retry)
-            .min();
-        match retry {
+        let retries = self.failed.values().filter_map(|failed| failed.retry);
+        match retries.min() {
             Some(retry) => retry > now,
-            None => batch
+            None => self
                 .finished_at
                 .is_some_and(|at| instant.saturating_duration_since(at) < FAILURE_SHOWN),
         }
-    });
+    }
 }

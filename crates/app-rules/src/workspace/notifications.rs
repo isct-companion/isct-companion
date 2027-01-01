@@ -1,6 +1,7 @@
 //! The reminder switches and times in `settings.notifications`: their defaults,
 //! what may be chosen, and the one resolved value of each.
 use crate::error::RuleError;
+use crate::workspace::contracts::Notifications;
 use serde::Serialize;
 use serde_json::{json, Value};
 #[cfg(feature = "ts")]
@@ -40,23 +41,18 @@ pub struct AssignmentLeadOptions {
     pub max_selected: u32,
 }
 
-pub fn reminder_lead_options(settings: &Value) -> Result<ReminderLeadOptions, RuleError> {
-    let preferences = notification_preferences(settings);
+pub fn reminder_lead_options(chosen: &Notifications) -> ReminderLeadOptions {
     let mut exams = EXAM_LEAD_PRESETS.to_vec();
-    exams.push(preferences.exam_lead_minutes as u32);
+    exams.push(chosen.exam_lead_minutes);
     exams.sort_unstable();
     exams.dedup();
 
     let mut assignments = ASSIGNMENT_LEAD_PRESETS.to_vec();
-    assignments.extend(
-        assignment_lead_minutes(settings)?
-            .into_iter()
-            .map(|lead| lead as u32),
-    );
+    assignments.extend(&chosen.assignment_lead_minutes);
     assignments.sort_unstable_by(|a, b| b.cmp(a));
     assignments.dedup();
 
-    Ok(ReminderLeadOptions {
+    ReminderLeadOptions {
         classes: CLASS_LEAD_PRESETS.to_vec(),
         exams,
         assignments: AssignmentLeadOptions {
@@ -64,36 +60,10 @@ pub fn reminder_lead_options(settings: &Value) -> Result<ReminderLeadOptions, Ru
             min_selected: MIN_ASSIGNMENT_LEADS,
             max_selected: MAX_ASSIGNMENT_LEADS,
         },
-    })
-}
-
-/// The reminder switches and times in `settings.notifications`, each with its
-/// one default. The workspace projection writes these back, so every shell
-/// reads plain values.
-pub(crate) struct NotificationPreferences {
-    pub classes: bool,
-    pub class_lead_minutes: i64,
-    pub exams: bool,
-    pub exam_lead_minutes: i64,
-    /// Quizzes count as exams on Today and in exam reminders.
-    pub quizzes: bool,
-    pub assignments: bool,
-}
-
-pub(crate) fn notification_preferences(notifications: &Value) -> NotificationPreferences {
-    let flag = |name: &str| notifications.get(name).and_then(Value::as_bool);
-    let minutes = |name: &str| notifications.get(name).and_then(Value::as_i64);
-    // Every reminder is on by default (`workspace::initial`).
-    NotificationPreferences {
-        classes: flag("classes").unwrap_or(true),
-        class_lead_minutes: minutes("classLeadMinutes").unwrap_or(DEFAULT_CLASS_LEAD_MINUTES),
-        exams: flag("exams").unwrap_or(true),
-        exam_lead_minutes: minutes("examLeadMinutes").unwrap_or(DEFAULT_EXAM_LEAD_MINUTES),
-        quizzes: flag("quizzes").unwrap_or(true),
-        assignments: flag("assignments").unwrap_or(true),
     }
 }
 
+/// The stored assignment reminder times, or the default ones.
 pub(crate) fn assignment_lead_minutes(settings: &Value) -> Result<Vec<i64>, RuleError> {
     let Some(value) = settings
         .get("assignmentLeadMinutes")
@@ -124,20 +94,24 @@ pub(crate) fn assignment_lead_minutes(settings: &Value) -> Result<Vec<i64>, Rule
     Ok(leads)
 }
 
-/// Writes the resolved value of each preference into `notifications`, so shells
-/// and reminders read one.
+/// Writes the value each stored preference stands for into `notifications`, so
+/// shells and reminders read one: every reminder is on by default
+/// (`workspace::initial`).
 pub fn resolve(notifications: &mut Value) -> Result<(), RuleError> {
-    let resolved = notification_preferences(notifications);
-    let assignment_leads = assignment_lead_minutes(notifications)?;
-    for (name, value) in [
-        ("classes", json!(resolved.classes)),
-        ("classLeadMinutes", json!(resolved.class_lead_minutes)),
-        ("exams", json!(resolved.exams)),
-        ("examLeadMinutes", json!(resolved.exam_lead_minutes)),
-        ("quizzes", json!(resolved.quizzes)),
-        ("assignments", json!(resolved.assignments)),
-        ("assignmentLeadMinutes", json!(assignment_leads)),
-    ] {
+    let flag = |name: &str| notifications.get(name).and_then(Value::as_bool);
+    let minutes = |name: &str| notifications.get(name).and_then(Value::as_i64);
+    let class_lead = minutes("classLeadMinutes").unwrap_or(DEFAULT_CLASS_LEAD_MINUTES);
+    let exam_lead = minutes("examLeadMinutes").unwrap_or(DEFAULT_EXAM_LEAD_MINUTES);
+    let resolved = [
+        ("classes", json!(flag("classes").unwrap_or(true))),
+        ("classLeadMinutes", json!(class_lead)),
+        ("exams", json!(flag("exams").unwrap_or(true))),
+        ("examLeadMinutes", json!(exam_lead)),
+        ("quizzes", json!(flag("quizzes").unwrap_or(true))),
+        ("assignments", json!(flag("assignments").unwrap_or(true))),
+        ("assignmentLeadMinutes", json!(assignment_lead_minutes(notifications)?)),
+    ];
+    for (name, value) in resolved {
         notifications[name] = value;
     }
     Ok(())

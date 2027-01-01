@@ -10,6 +10,7 @@ use app_rules::merge::document::DELETED;
 use app_rules::merge::old_copy::{edits, OldEdit};
 use app_rules::schedule::occurrence::{convert_legacy_sessions, LegacyRows};
 use app_rules::workspace::changes::WorkspaceChange;
+use app_rules::workspace::contracts::{CourseOverride, ScheduleOverride};
 use app_rules::workspace::fields::Stamp;
 
 const RECORDS: &str = "session_records";
@@ -27,6 +28,17 @@ impl DataStore {
         source: WorkspaceChangeSource,
         restored: bool,
     ) -> Result<(), DataError> {
+        // Most stores have no legacy inputs. A deleted row can still carry
+        // a withdrawal, so only skip an entirely empty pair of tables.
+        let pending: bool = self.open()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM schedule_overrides)
+                 OR EXISTS(SELECT 1 FROM course_overrides)",
+            [],
+            |row| row.get(0),
+        )?;
+        if !pending {
+            return Ok(());
+        }
         // Everything the agenda reads to place a course's lessons: its
         // placements in plans and registrations, and the terms' dates in
         // the settings, besides the calendar, courses and exams.
@@ -40,8 +52,8 @@ impl DataStore {
         ];
         self.workspace_write(source, &reads, |write, current, school| {
             let stored = LegacyRows {
-                schedule_overrides: write.written_rows("schedule_overrides")?,
-                course_overrides: write.written_rows("course_overrides")?,
+                schedule_overrides: write.written_rows::<ScheduleOverride>()?,
+                course_overrides: write.written_rows::<CourseOverride>()?,
             };
             let conversion = convert_legacy_sessions(current, school, &stored)?;
             if conversion.is_empty() {

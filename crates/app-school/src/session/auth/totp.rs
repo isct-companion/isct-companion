@@ -165,10 +165,10 @@ pub(super) fn current_otp_at(raw: &str, now: u64) -> Result<SchoolOtpCode, Schoo
 
 impl SchoolAuthService {
     pub fn current_otp(&self) -> Result<Option<SchoolOtpCode>, SchoolAuthError> {
-        let Some((_, secret)) = self.saved_otp()?.filter(|(_, secret)| !secret.is_empty()) else {
+        let Some(saved) = self.saved_otp()?.filter(|otp| !otp.secret.is_empty()) else {
             return Ok(None);
         };
-        current_otp_at(&secret, unix_seconds()?).map(Some)
+        current_otp_at(&saved.secret, unix_seconds()?).map(Some)
     }
 }
 

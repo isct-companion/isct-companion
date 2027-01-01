@@ -58,24 +58,25 @@ pub(crate) fn file_name(disposition: Option<&[u8]>, url: &Url, mime_type: Option
         .and_then(|mut segments| segments.next_back())
         .unwrap_or("");
     let decoded = percent_decode(segment.as_bytes()).decode_utf8_lossy();
-    let name = match extensions(&mime) {
-        Some(known) => {
-            let (stem, extension) = split_extension(&decoded);
-            let extension = extension.trim_start_matches('.');
-            if known
-                .iter()
-                .any(|known| extension.eq_ignore_ascii_case(known))
-            {
-                decoded.into_owned()
-            } else if stem.is_empty() {
-                format!("download.{}", known[0])
-            } else {
-                format!("{stem}.{}", known[0])
-            }
-        }
-        None => decoded.into_owned(),
-    };
+    let name = with_extension(&decoded, &mime);
     safe_name(&name, &mime)
+}
+
+/// `name` with an extension its type `mime` calls for, when that is known.
+fn with_extension(name: &str, mime: &str) -> String {
+    let Some(known) = extensions(mime) else {
+        return name.to_owned();
+    };
+    let (stem, extension) = split_extension(name);
+    let extension = extension.trim_start_matches('.');
+    if known
+        .iter()
+        .any(|known| extension.eq_ignore_ascii_case(known))
+    {
+        return name.to_owned();
+    }
+    let stem = if stem.is_empty() { "download" } else { stem };
+    format!("{stem}.{}", known[0])
 }
 
 /// The filename a `Content-Disposition` value gives, if any. Header bytes
@@ -117,30 +118,14 @@ fn parameters(text: &str) -> Vec<(String, String)> {
         };
         let name = name.trim().to_ascii_lowercase();
         let after = after.trim_start();
-        let (value, next) = if let Some(quoted) = after.strip_prefix('"') {
-            let mut value = String::new();
-            let mut characters = quoted.char_indices();
-            let mut end = quoted.len();
-            while let Some((index, character)) = characters.next() {
-                match character {
-                    '\\' => {
-                        if let Some((_, escaped)) = characters.next() {
-                            value.push(escaped);
-                        }
-                    }
-                    '"' => {
-                        end = index + 1;
-                        break;
-                    }
-                    character => value.push(character),
-                }
+        let (value, next) = match after.strip_prefix('"') {
+            Some(quoted) => {
+                let (value, tail) = unquoted(quoted);
+                (value, tail.split_once(';').map_or("", |(_, next)| next))
             }
-            let tail = &quoted[end..];
-            (value, tail.split_once(';').map_or("", |(_, next)| next))
-        } else {
-            match after.split_once(';') {
-                Some((value, next)) => (value.trim().to_owned(), next),
-                None => (after.trim().to_owned(), ""),
+            None => {
+                let (value, next) = after.split_once(';').unwrap_or((after, ""));
+                (value.trim().to_owned(), next)
             }
         };
         found.push((name, value));
@@ -149,6 +134,21 @@ fn parameters(text: &str) -> Vec<(String, String)> {
         }
         rest = next;
     }
+}
+
+/// A quoted string from after its opening quote, unescaped, and what follows
+/// the closing one.
+fn unquoted(text: &str) -> (String, &str) {
+    let mut value = String::new();
+    let mut characters = text.char_indices();
+    while let Some((index, character)) = characters.next() {
+        match character {
+            '\\' => value.extend(characters.next().map(|(_, escaped)| escaped)),
+            '"' => return (value, &text[index + 1..]),
+            character => value.push(character),
+        }
+    }
+    (value, "")
 }
 
 /// An RFC 8187 `charset'language'value`, in UTF-8 or Latin-1.

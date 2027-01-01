@@ -6,6 +6,7 @@ use super::{
     ProviderState, SyncState, Task,
 };
 use app_local::store::record_file;
+use app_rules::merge::document::{ahead, FORMAT};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
 
@@ -16,6 +17,41 @@ pub(super) struct Job {
     pub(super) task: Task,
     #[serde(default)]
     pub(super) manual: bool,
+}
+
+impl Job {
+    fn is_for(&self, version: &str, direction: Direction) -> bool {
+        self.task.direction == direction && self.task.version == version
+    }
+
+    fn is_waiting_upload(&self) -> bool {
+        self.task.direction == Direction::Upload
+            && !self.task.has(DeliveryStatus::Running)
+            && self.task.has(DeliveryStatus::Pending)
+    }
+
+    /// Takes over the waiting deliveries of a later upload, with the larger
+    /// part of each provider's retry budget used up.
+    fn absorb(&mut self, later: &Job) {
+        self.manual |= later.manual;
+        later.task.version.clone_into(&mut self.task.version);
+        for delivery in &later.task.deliveries {
+            if delivery.status != DeliveryStatus::Pending {
+                continue;
+            }
+            let own = &mut self.task.deliveries;
+            match own.iter_mut().find(|d| d.provider == delivery.provider) {
+                None => own.push(delivery.clone()),
+                Some(saved) => {
+                    saved.attempts = saved.attempts.max(delivery.attempts);
+                    if delivery.retry_at > saved.retry_at {
+                        saved.retry_at = delivery.retry_at;
+                        saved.failure = delivery.failure.clone();
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -61,21 +97,14 @@ impl Journal {
             })
             .filter(|provider| {
                 !self.jobs.iter().any(|job| {
-                    job.task.direction == direction
-                        && job.task.version == version
+                    job.is_for(version, direction)
                         && job.task.deliveries.iter().any(|delivery| {
                             delivery.provider == provider.provider
                                 && delivery.status != DeliveryStatus::Completed
                         })
                 })
             })
-            .map(|provider| Delivery {
-                provider: provider.provider,
-                status: DeliveryStatus::Pending,
-                attempts: 0,
-                retry_at: 0,
-                failure: None,
-            })
+            .map(|provider| Delivery::new(provider.provider))
             .collect::<Vec<_>>();
         if !deliveries.is_empty() {
             self.jobs.push(Job {
@@ -94,7 +123,7 @@ impl Journal {
     pub(super) fn request(&mut self, version: &str, direction: Direction) {
         self.enqueue(version, direction);
         for job in &mut self.jobs {
-            if job.task.direction == direction && job.task.version == version {
+            if job.is_for(version, direction) {
                 job.manual = true;
             }
         }
@@ -103,78 +132,82 @@ impl Journal {
     /// Several waiting uploads are one: whenever it runs, it sends what the
     /// document holds then. It keeps each provider's retry budget. Only the
     /// serial worker calls this, before taking its execution snapshot.
-    pub(super) fn coalesce_uploads(&mut self) -> Result<(), CloudSyncError> {
-        let pending = self
+    pub(super) fn coalesce_uploads(&mut self) {
+        let waiting = self
             .jobs
             .iter()
-            .enumerate()
-            .filter(|(_, job)| {
-                job.task.direction == Direction::Upload
-                    && !job
-                        .task
-                        .deliveries
-                        .iter()
-                        .any(|d| d.status == DeliveryStatus::Running)
-                    && job
-                        .task
-                        .deliveries
-                        .iter()
-                        .any(|d| d.status == DeliveryStatus::Pending)
-            })
-            .map(|(index, _)| index)
+            .filter(|job| job.is_waiting_upload())
             .collect::<Vec<_>>();
-        if pending.len() < 2 {
-            return Ok(());
-        }
-        let mut combined = self.jobs[*pending
-            .first()
-            .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))?]
-        .clone();
+        let [first, _, ..] = waiting.as_slice() else {
+            return;
+        };
+
+        let mut combined = Job::clone(first);
         combined.task.deliveries.clear();
-        for index in &pending {
-            let job = &self.jobs[*index];
-            combined.manual |= job.manual;
-            job.task.version.clone_into(&mut combined.task.version);
-            for delivery in &job.task.deliveries {
-                if delivery.status != DeliveryStatus::Pending {
-                    continue;
-                }
-                if let Some(saved) = combined
-                    .task
-                    .deliveries
-                    .iter_mut()
-                    .find(|d| d.provider == delivery.provider)
-                {
-                    saved.attempts = saved.attempts.max(delivery.attempts);
-                    if delivery.retry_at > saved.retry_at {
-                        saved.retry_at = delivery.retry_at;
-                        saved.failure = delivery.failure.clone();
-                    }
-                } else {
-                    combined.task.deliveries.push(delivery.clone());
-                }
-            }
+        for job in &waiting {
+            combined.absorb(job);
         }
         // Keep completed receipts tied to their original snapshot and identifier.
-        if self.jobs.iter().any(|job| {
-            job.task.id == combined.task.id
-                && job
-                    .task
-                    .deliveries
-                    .iter()
-                    .any(|d| d.status == DeliveryStatus::Completed)
-        }) {
+        if first.task.has(DeliveryStatus::Completed) {
             combined.task.id = uuid::Uuid::now_v7().to_string();
         }
-        for index in pending {
-            self.jobs[index]
-                .task
-                .deliveries
-                .retain(|d| d.status != DeliveryStatus::Pending);
+
+        for job in &mut self.jobs {
+            if job.is_waiting_upload() {
+                job.task
+                    .deliveries
+                    .retain(|d| d.status != DeliveryStatus::Pending);
+            }
         }
         self.jobs.retain(|job| !job.task.deliveries.is_empty());
         self.jobs.push(combined);
-        Ok(())
+    }
+
+    /// Keeps the receipts of the last 10 finished tasks, and the versions
+    /// newest first.
+    pub(super) fn prune(&mut self) {
+        let mut finished = 0;
+        self.jobs.reverse();
+        self.jobs.retain(|job| {
+            if job.task.is_unfinished() {
+                return true;
+            }
+            finished += 1;
+            finished <= 10
+        });
+        self.jobs.reverse();
+        self.state
+            .versions
+            .sort_by(|left, right| right.saved_at.cmp(&left.saved_at));
+    }
+
+    /// Forgets what was exchanged with `provider`, and what waited for it.
+    pub(super) fn forget(&mut self, provider: CloudProvider) {
+        self.state
+            .versions
+            .retain(|version| version.provider != provider);
+        for job in &mut self.jobs {
+            job.task
+                .deliveries
+                .retain(|delivery| delivery.provider != provider);
+        }
+    }
+
+    pub(super) fn delivery_mut(
+        &mut self,
+        task: &str,
+        provider: CloudProvider,
+    ) -> Result<&mut Delivery, CloudSyncError> {
+        self.jobs
+            .iter_mut()
+            .find(|job| job.task.id == task)
+            .and_then(|job| {
+                job.task
+                    .deliveries
+                    .iter_mut()
+                    .find(|delivery| delivery.provider == provider)
+            })
+            .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))
     }
 
     pub(super) fn recover(&mut self) {
@@ -187,6 +220,44 @@ impl Journal {
                 }
             }
         }
+    }
+
+    /// Brings a journal another build may have saved to what this one runs:
+    /// the providers `supported`, those newly here on when `authorized`.
+    fn adopt(&mut self, supported: &[CloudProvider], authorized: &[CloudProvider]) {
+        self.recover();
+        self.park(supported);
+        for provider in &mut self.state.providers {
+            if provider
+                .blocked
+                .is_some_and(|mismatch| mismatch.found <= FORMAT)
+            {
+                provider.blocked = None;
+                provider.failure = None;
+            }
+        }
+        // Versions listed before the clouds kept the document itself named
+        // whole copies, which are listed no more.
+        for listed in [&mut self.state.versions, &mut self.parked_versions] {
+            listed.retain(|version| recovery_point(&version.id).is_some());
+        }
+        // A provider absent from this binary cannot execute. Drop only its
+        // transport deliveries, preserving other receipts.
+        for job in &mut self.jobs {
+            job.task
+                .deliveries
+                .retain(|delivery| supported.contains(&delivery.provider));
+        }
+        self.jobs.retain(|job| !job.task.deliveries.is_empty());
+
+        let rows = &mut self.state.providers;
+        for provider in supported {
+            if !rows.iter().any(|row| row.provider == *provider) {
+                let enabled = authorized.contains(provider) || *provider == CloudProvider::Icloud;
+                rows.push(ProviderState::new(*provider, enabled));
+            }
+        }
+        rows.sort_by_key(|row| row.provider != CloudProvider::GoogleDrive);
     }
 
     /// Moves rows and history between the live state and the parked lists, so
@@ -228,15 +299,10 @@ impl Journal {
 
     pub(super) fn public_state(&self) -> SyncState {
         let mut state = self.state.clone();
-        state.clock_skew =
-            app_rules::merge::document::ahead(self.latest_ms, app_infra::clock::now());
+        state.clock_skew = ahead(self.latest_ms, app_infra::clock::now());
         state.tasks = self.jobs.iter().map(|job| job.task.clone()).collect();
         state.history = history(&state.versions);
-        let pending = state.tasks.iter().any(|task| {
-            task.deliveries
-                .iter()
-                .any(|delivery| delivery.status != super::DeliveryStatus::Completed)
-        });
+        let pending = state.tasks.iter().any(Task::is_unfinished);
         let mut on = state.providers.iter().filter(|row| row.enabled).peekable();
         state.uploaded = on.peek().is_some()
             && !pending
@@ -257,77 +323,13 @@ impl JournalStore {
         supported: &[CloudProvider],
         authorized: &[CloudProvider],
     ) -> Result<Self, CloudSyncError> {
-        let saved = record_file::open(&path).map_err(storage)?;
-        let mut journal = if let Some(saved) = saved {
-            serde_json::from_str(&saved).map_err(|error| {
+        let mut journal = match record_file::open(&path).map_err(storage)? {
+            Some(saved) => serde_json::from_str(&saved).map_err(|error| {
                 CloudSyncError::Compatibility(format!("Invalid sync journal: {error}"))
-            })?
-        } else {
-            Journal {
-                state: SyncState {
-                    providers: supported
-                        .iter()
-                        .copied()
-                        .map(|provider| ProviderState {
-                            provider,
-                            enabled: authorized.contains(&provider)
-                                || provider == CloudProvider::Icloud,
-                            last_synced_at: None,
-                            failure: None,
-                            synced_version: None,
-                            blocked: None,
-                        })
-                        .collect(),
-                    ..SyncState::default()
-                },
-                ..Journal::default()
-            }
+            })?,
+            None => Journal::default(),
         };
-        journal.recover();
-        journal.park(supported);
-        for provider in &mut journal.state.providers {
-            if provider.blocked.is_some_and(|mismatch| {
-                mismatch.found <= app_rules::workspace::backup::BACKUP_SCHEMA_VERSION
-            }) {
-                provider.blocked = None;
-                provider.failure = None;
-            }
-        }
-        // Versions listed before the clouds kept the document itself named
-        // whole copies, which are listed no more.
-        let states = &mut journal.state.versions;
-        for listed in [states, &mut journal.parked_versions] {
-            listed.retain(|version| recovery_point(&version.id).is_some());
-        }
-        // A provider absent from this binary cannot execute. Drop only its
-        // transport deliveries, preserving other receipts.
-        for job in &mut journal.jobs {
-            job.task
-                .deliveries
-                .retain(|delivery| supported.contains(&delivery.provider));
-        }
-        journal.jobs.retain(|job| !job.task.deliveries.is_empty());
-        for provider in supported {
-            if !journal
-                .state
-                .providers
-                .iter()
-                .any(|row| row.provider == *provider)
-            {
-                journal.state.providers.push(ProviderState {
-                    provider: *provider,
-                    enabled: authorized.contains(provider) || *provider == CloudProvider::Icloud,
-                    last_synced_at: None,
-                    failure: None,
-                    synced_version: None,
-                    blocked: None,
-                });
-            }
-        }
-        journal
-            .state
-            .providers
-            .sort_by_key(|provider| provider.provider != CloudProvider::GoogleDrive);
+        journal.adopt(supported, authorized);
         persist(&path, &journal)?;
         Ok(Self { path, value: Mutex::new(journal) })
     }
@@ -350,6 +352,14 @@ impl JournalStore {
         Ok(result)
     }
 
+    /// [`Self::change`] for an update that cannot fail.
+    pub(super) fn edit(&self, update: impl FnOnce(&mut Journal)) -> Result<(), CloudSyncError> {
+        self.change(|journal| {
+            update(journal);
+            Ok(())
+        })
+    }
+
     pub(super) fn read<T>(&self, read: impl FnOnce(&Journal) -> T) -> Result<T, CloudSyncError> {
         self.value
             .lock()
@@ -361,24 +371,6 @@ impl JournalStore {
 fn persist(path: &std::path::Path, journal: &Journal) -> Result<(), CloudSyncError> {
     let serialized = serde_json::to_string(journal).map_err(storage)?;
     record_file::replace(path, &serialized).map_err(storage)
-}
-
-pub(super) fn delivery_mut<'a>(
-    journal: &'a mut Journal,
-    task: &str,
-    provider: CloudProvider,
-) -> Result<&'a mut Delivery, CloudSyncError> {
-    journal
-        .jobs
-        .iter_mut()
-        .find(|job| job.task.id == task)
-        .and_then(|job| {
-            job.task
-                .deliveries
-                .iter_mut()
-                .find(|delivery| delivery.provider == provider)
-        })
-        .ok_or_else(|| CloudSyncError::Storage("Sync task missing".into()))
 }
 
 fn storage(error: impl ToString) -> CloudSyncError {

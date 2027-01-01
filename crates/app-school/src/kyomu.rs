@@ -9,7 +9,7 @@
 
 use crate::hosts::{Host, NetError, NetRequest};
 use crate::pages::{
-    kyomu::{extract_page, is_login_page, parse_payload, KyomuStage, Menu},
+    kyomu::{accept_page, extract_page, is_login_page, Menu},
     maintenance_notice,
 };
 use crate::session::Attempt;
@@ -24,6 +24,7 @@ const GETACCESS_HOST: &str = "portal.nap.gsic.titech.ac.jp";
 /// The menu every student page is opened from in the browser. Sent as the
 /// Referer only; the page itself is never requested.
 const MENU: &str = "https://kyomu0.gakumu.titech.ac.jp/Titech/Default.aspx";
+
 /// How the school answered a request, from its status and `Location` alone.
 #[derive(Debug, Eq, PartialEq)]
 pub enum Reply {
@@ -88,14 +89,16 @@ fn invalid(error: impl std::fmt::Display) -> NetError {
     NetError::Invalid(error.to_string())
 }
 
-/// The student menu of the 教務Web site instance it was read with: the
-/// instance id and the menu. A rebuilt session reads it again; clones
-/// share it.
+/// The student menu of the 教務Web site instance it was read with. A
+/// rebuilt session reads it again; clones share it.
 #[derive(Clone, Default)]
 pub struct MenuCache(Arc<tokio::sync::Mutex<Option<ReadMenu>>>);
 
-/// A student menu and the site instance it was read with.
-type ReadMenu = (u64, Arc<Menu>);
+struct ReadMenu {
+    /// The site instance it was read with.
+    instance: u64,
+    menu: Arc<Menu>,
+}
 
 /// This instance's student menu: the cached one, or the student top's,
 /// read now.
@@ -103,22 +106,21 @@ async fn menu(attempt: &Attempt, cache: &MenuCache) -> Result<Arc<Menu>, NetErro
     let instance = attempt.instance().await?;
     // Held across the read: 教務Web runs one operation per instance anyway.
     let mut slot = cache.0.lock().await;
-    if let Some((id, menu)) = slot.as_ref() {
-        if *id == instance {
-            return Ok(menu.clone());
-        }
+    if let Some(read) = slot.as_ref().filter(|read| read.instance == instance) {
+        return Ok(read.menu.clone());
     }
+
     let url = Url::parse(STUDENT_TOP).map_err(invalid)?;
-    let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
+    let html = get(attempt, &url).await?;
     let menu = Arc::new(Menu::read(url.as_str(), &html).map_err(invalid)?);
-    *slot = Some((instance, menu.clone()));
+    *slot = Some(ReadMenu { instance, menu: menu.clone() });
     Ok(menu)
 }
 
 /// One of the six pages in `app_rules::school::kyomu::PAGES`, at the address
 /// the account's student menu links.
 ///
-/// The payload `parse_payload` accepted: status `"ok"` (persist with
+/// The payload `accept_page` accepted: status `"ok"` (persist with
 /// `apply_kyomu_payload`) or `"unavailable"`, the school saying in words that
 /// the page is not offered to this account (record with
 /// `record_kyomu_unavailable`). An incomplete or unfamiliar page is
@@ -131,40 +133,30 @@ pub async fn page(
 ) -> Result<KyomuPayload, NetError> {
     let address = menu(attempt, cache).await?.url(kind).map_err(invalid)?;
     let url = Url::parse(&address).map_err(invalid)?;
-    let html = send(attempt, Method::GET, &url, MENU, Body::None, Limits::page()).await?;
-    let payload = extract_page(url.as_str(), &html);
+    let html = get(attempt, &url).await?;
+
     // The same trust boundary every 教務 payload has always passed:
     // source identity, completeness, size and record caps.
-    let raw = serde_json::to_string(&payload).map_err(invalid)?;
-    match parse_payload(&raw).map_err(invalid)? {
-        (KyomuStage::Ready | KyomuStage::Unavailable, Some(payload)) => Ok(payload),
-        _ => Err(NetError::Invalid("kyomu extraction was incomplete".into())),
-    }
+    accept_page(extract_page(url.as_str(), &html)).map_err(invalid)
 }
 
-/// One request with the site instance's cookies; never follows redirects.
+/// One page with the site instance's cookies; never follows redirects.
 /// The one place a 教務 answer is classified (`approach/kyomu-maintenance-handling`): the page, or the
 /// session gone (a redirect to the sign-in, or a sign-in form served with
 /// 200), the site in maintenance (the host pauses), or an unexpected
 /// redirect or status. Every 教務 read starts from what this returns.
-async fn send(
-    attempt: &Attempt,
-    method: Method,
-    url: &Url,
-    referer: &str,
-    body: Body,
-    limits: Limits,
-) -> Result<String, NetError> {
+async fn get(attempt: &Attempt, url: &Url) -> Result<String, NetError> {
     let response = attempt
         .send(NetRequest {
             host: Host::Kyomu.name(),
-            method,
+            method: Method::GET,
             url: url.clone(),
-            headers: vec![(REFERER, referer.into())],
-            body,
-            limits,
+            headers: vec![(REFERER, MENU.into())],
+            body: Body::None,
+            limits: Limits::page(),
         })
         .await?;
+
     let html = match classify(response.status, response.location().as_deref()) {
         Reply::Page => response.text()?,
         Reply::SessionExpired => return Err(NetError::SignInRequired),
@@ -183,6 +175,7 @@ async fn send(
             _ => return Err(NetError::Http(status)),
         },
     };
+
     if let Some(notice) = maintenance_notice(url, &html) {
         return Err(attempt.maintenance(Some(notice)));
     }

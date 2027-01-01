@@ -132,10 +132,9 @@ impl CloudSync {
         let backup = services.backup.clone();
         blocking(move || restore(&backup)).await?;
         let restored = local_version(&services.backup).await?;
-        self.0.journal.change(|journal| {
-            journal.request(&restored, Direction::Upload);
-            Ok(())
-        })?;
+        self.0
+            .journal
+            .edit(|journal| journal.request(&restored, Direction::Upload))?;
         self.capture_inner(services, false).await?;
         self.publish(services)?;
         drop(_run);

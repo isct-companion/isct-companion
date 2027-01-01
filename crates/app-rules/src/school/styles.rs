@@ -5,6 +5,7 @@
 
 use crate::school::site::SchoolSite;
 use crate::text::merge::{lf, merge_text, MergedText};
+use serde::{Deserialize, Serialize};
 
 /// A site's look as the person can read and change it.
 pub struct Preset {
@@ -76,15 +77,14 @@ pub fn settings_key(site: SchoolSite) -> Option<&'static str> {
 /// with what the app changed since they wrote it merged in line by line.
 /// `text` is empty when that leaves the app's own; `conflicts` counts the
 /// places both changed, which stay the person's.
-pub fn updated(own: &serde_json::Value, preset: &str) -> MergedText {
-    let part = |name: &str| own[name].as_str().unwrap_or_default();
-    let mut merged = if part("text").is_empty() {
+pub fn updated(text: &str, base: &str, preset: &str) -> MergedText {
+    let mut merged = if text.is_empty() {
         MergedText {
             text: String::new(),
             conflicts: 0,
         }
     } else {
-        merge_text(part("base"), part("text"), preset)
+        merge_text(base, text, preset)
     };
     if merged.text == lf(preset) {
         merged.text.clear();
@@ -92,7 +92,6 @@ pub fn updated(own: &serde_json::Value, preset: &str) -> MergedText {
     merged
 }
 
-use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SchoolPageCustomization {

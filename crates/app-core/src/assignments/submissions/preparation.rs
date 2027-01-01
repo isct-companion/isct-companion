@@ -1,9 +1,10 @@
 use super::{
-    refusal, snapshots, Purpose, SubmissionAction, SubmissionError, SubmissionService, Unsupported,
+    refusal, snapshots::Capture, writing::Purpose, SubmissionAction, SubmissionError,
+    SubmissionService, Unsupported,
 };
 use app_local::files::workspaces::{HandInError, SubmitFile};
 use app_school::moodle::submission::{
-    Breach, LmsIdentity, LmsModule, RemoteState, SubmissionRules,
+    Breach, LmsIdentity, LmsModule, RemoteState, RemoteSubmission, SubmissionRules,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -153,30 +154,18 @@ impl SubmissionService {
         let permit = Arc::new(self.transport.permit()?);
         let account_generation = permit.generation();
         let remote = self.read(Purpose::Prepare, module, permit, false).await?;
-        // An earlier write still decides what the LMS holds; an unknown one
-        // is read on its schedule, and soon.
-        if let Some(operation) = self
-            .ledger
-            .unsettled(&remote.identity, remote.assign_id)?
-            .into_iter()
-            .next()
-        {
-            self.ensure_checked(&operation)?;
-            return Err(refusal(&operation));
-        }
+        self.check_settled(&remote)?;
         supported(&remote.rules)?;
+
         let capture = match action {
             SubmissionAction::Save => Some(self.capture(assignment).await?),
             SubmissionAction::Remove => None,
         };
-        let files = capture
-            .as_ref()
-            .map(snapshots::Capture::files)
-            .unwrap_or_default();
+        let files = capture.as_ref().map(Capture::files).unwrap_or_default();
         if action == SubmissionAction::Save {
             within_limits(&files, &remote.rules)?;
         }
-        let reversibility = reversibility(action, &remote.rules);
+
         let mut preparation = Preparation {
             id: String::new(),
             assignment_id: assignment.into(),
@@ -189,20 +178,19 @@ impl SubmissionService {
             files,
             baseline: remote.state,
             effect: Effect::default(),
-            reversibility,
+            reversibility: reversibility(action, &remote.rules),
             expires_at: 0,
         };
-        let receipt = self
-            .ledger
-            .receipt(&preparation.key(), &preparation.baseline)?;
+        let key = preparation.key();
+        let receipt = self.ledger.receipt(&key, &preparation.baseline)?;
         preparation.effect = effect(&preparation, receipt.is_some())?;
         // Content-addressed: the same snapshot, account, LMS state and
         // effect give the same id.
         preparation.id = hex_digest(&serde_json::to_vec(&preparation)?);
         let now = self.now();
         preparation.expires_at = now + PREPARATION_TTL;
-        let snapshots = self.snapshots.clone();
-        let ledger = self.ledger.clone();
+
+        let (snapshots, ledger) = (self.snapshots.clone(), self.ledger.clone());
         tokio::task::spawn_blocking(move || {
             snapshots.publish(capture, || ledger.publish_preparation(&preparation, now))
         })
@@ -210,7 +198,18 @@ impl SubmissionService {
         .map_err(|_| SubmissionError::Storage("The snapshot was interrupted".into()))?
     }
 
-    async fn capture(&self, assignment: &str) -> Result<snapshots::Capture, SubmissionError> {
+    /// An earlier write still decides what the LMS holds; an unknown one is
+    /// read on its schedule, and soon.
+    fn check_settled(&self, remote: &RemoteSubmission) -> Result<(), SubmissionError> {
+        let earlier = self.ledger.unsettled(&remote.identity, remote.assign_id)?;
+        let Some(operation) = earlier.first() else {
+            return Ok(());
+        };
+        self.ensure_checked(operation)?;
+        Err(refusal(operation))
+    }
+
+    async fn capture(&self, assignment: &str) -> Result<Capture, SubmissionError> {
         let workspace = self
             .workspaces
             .find(assignment)?
@@ -291,10 +290,8 @@ pub(super) fn within_limits(
     files: &[SnapshotFile],
     rules: &SubmissionRules,
 ) -> Result<(), SubmissionError> {
-    let files: Vec<(&str, u64)> = files
-        .iter()
-        .map(|file| (file.name.as_str(), file.bytes))
-        .collect();
+    let files = files.iter().map(|file| (file.name.as_str(), file.bytes));
+    let files: Vec<(&str, u64)> = files.collect();
     app_school::moodle::submission::within_limits(&files, rules).map_err(|breach| match breach {
         Breach::Limit(limit) => SubmissionError::Limit(limit),
         Breach::TypeGroups => Unsupported::FileTypeGroups.into(),
@@ -311,35 +308,22 @@ fn effect(preparation: &Preparation, receipt: bool) -> Result<Effect, Submission
         });
     }
     let baseline = &preparation.baseline;
-    let remote: BTreeSet<&str> = baseline
-        .files
-        .iter()
-        .map(|file| file.name.as_str())
-        .collect();
-    let local: BTreeSet<&str> = preparation
-        .files
-        .iter()
-        .map(|file| file.name.as_str())
-        .collect();
-    let names = |set: BTreeSet<&&str>| {
-        set.into_iter()
-            .map(|name| (*name).to_owned())
-            .collect::<Vec<_>>()
-    };
+    let there: BTreeSet<_> = baseline.files.iter().map(|file| &file.name).collect();
+    let here: BTreeSet<_> = preparation.files.iter().map(|file| &file.name).collect();
     match preparation.action {
         SubmissionAction::Save if baseline.holds_content() => {
             Err(SubmissionError::RemoteNotEmpty {
-                added: names(local.difference(&remote).collect()),
-                replaced: names(local.intersection(&remote).collect()),
-                removed: names(remote.difference(&local).collect()),
+                added: here.difference(&there).copied().cloned().collect(),
+                replaced: here.intersection(&there).copied().cloned().collect(),
+                removed: there.difference(&here).copied().cloned().collect(),
             })
         }
         SubmissionAction::Save => Ok(Effect {
-            added: names(local.iter().collect()),
+            added: here.into_iter().cloned().collect(),
             ..Effect::default()
         }),
         SubmissionAction::Remove if baseline.holds_content() => Ok(Effect {
-            removed: names(remote.iter().collect()),
+            removed: there.into_iter().cloned().collect(),
             ..Effect::default()
         }),
         SubmissionAction::Remove => Err(SubmissionError::NothingToRemove),
@@ -378,7 +362,5 @@ fn same_files(current: &[SubmitFile], snapshot: &[SnapshotFile]) -> bool {
 }
 
 pub(super) fn hex_digest(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    data_encoding::HEXLOWER.encode(&hasher.finalize())
+    data_encoding::HEXLOWER.encode(&Sha256::digest(bytes))
 }

@@ -16,7 +16,6 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     campus_map as export,
     error::{Coded, ErrorCode},
-    text::locale::ContentLanguage,
 };
 mod geometry;
 mod map;

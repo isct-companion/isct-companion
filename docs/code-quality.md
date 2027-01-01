@@ -2,7 +2,7 @@
 
 What a change, and a code quality review, checks beyond "does it work".
 [AGENTS.md](../AGENTS.md) states the project rules; this page spells out how
-to apply them to design tokens, shared UI, where logic lives and how Rust
+to apply them to design tokens, shared UI, where logic lives and how code
 reads.
 
 ## 1. Design tokens
@@ -114,21 +114,88 @@ caller is a finding too; inline it back.
 7. Is each merge of duplicates the same concept (§4)?
 8. A UI change made in one shell only, without a decision that keeps the
    feature there (AGENTS.md §2)?
-
 9. Does a default build register a listener, retain state, run a script or
    format a log only for developer tooling? Trace both ends of the boundary,
    including the frontend build and native callbacks.
-10. Does desktop code follow §6: data read where it is used, named actions,
-    data shaped before the JSX, one order inside?
-11. Can a reader who does not know Rust tell what a new main function does (§7)?
+10. Can someone who knows the product but not the language tell what a new main
+    function does (§6)?
+11. Data without its type past the edge, or the same arguments handed along in
+    more than three files (§6)?
+12. Does desktop code follow §7: data read where it is used, named actions, one
+    order inside?
+13. Does Rust follow §8: methods with their type, a table as its struct, unknown
+    fields left alone?
 
 A finding names the place, the rule above it breaks and the owner it should
 move to.
 
-## 6. How the desktop frontend is written
+## 6. How code reads, in every language
 
-A page reads top to bottom: what it knows, what it derives, what it does, what
-it shows.
+Someone who knows the product but not the language should get the gist of a
+main function: what it does, in what order, and when it fails. These rules hold
+for TypeScript, Rust, Swift and Kotlin; what only one language needs is in its
+own section below.
+
+### Flow
+
+- **A main function reads top to bottom**: get the data, check it, work out
+  the result, write it, answer. A blank line stands between the steps. Read
+  late only what depends on an earlier step or costs a request.
+- **It says what, its helpers say how.** Picking fields, converting and SQL go
+  into named functions. A function whose name says no more than its one line
+  stays where it was.
+- **Leave early.** Guard clauses instead of nested branches.
+- **Shape the data before the result.** Look up, filter and join into named
+  values first; the returned object or the markup only puts them together.
+- **A failure that only stops the function is passed on. One that changes the
+  flow is a branch** with a name of its own (a refused password, a result
+  nobody knows). None is swallowed or hidden behind a default value.
+
+### Data
+
+- **Data has its type from the edge in.** What a file, a database, a page or
+  the network gives is parsed into its type where it enters. Nothing further in
+  reads fields by name out of JSON.
+- **Values with a meaning have named fields.** Three or more values that travel
+  together, or several switches in a row, are a type, not a tuple or a list of
+  arguments. A call shows what each value means.
+- **A fixed set of values is an enum** (a union in TypeScript), and the value an
+  outside source may add later has a case of its own.
+- **The same arguments handed along together in more than three files are a type
+  of their own,** with the functions that take them as its methods. It names a
+  boundary the code already has.
+
+### Names, files and comments
+
+- **Names say what is done to what.** A free function is a verb and its object
+  (`build_manual_course`, not `build`); a method can be short, since its type
+  names the object. A yes or no starts with `is`, `has`, `can` or `should`.
+- **One concept has one name, the same in every language.** `course_id` is never
+  also the LMS's own number.
+- **A file has one subject and is named for it.** No `utils`, `helpers` or
+  `common`.
+- **Comments say why,** in a sentence or two: a reason the code cannot show and
+  someone would otherwise undo, such as a password that may be sent only once.
+  What a line does is said by names. A rewrite keeps every reason it finds.
+
+### Splitting
+
+- **Split where a part has a name of its own**: a rule of the product, an
+  algorithm that can be understood alone, a conversion that hides the flow, a
+  step with its own way to fail.
+- **Keep the simple in place**: an assignment, a two-line check, the same call
+  written twice. §4 says when two pieces are one.
+- **An abstraction needs a use that exists today.** That goes for a trait or
+  protocol, a generic, a macro, a builder, and one more manager or provider.
+- **Size is a reason to look, never a finding**: a function past about 60 lines,
+  a file past about 300, more than five arguments, conditions more than two
+  deep. A flat list of cases that each call one function is fine at any length.
+
+A change applies this to new code and to the functions it rewrites anyway. A
+rewrite of a whole module applies all of it, and changes no behaviour in the
+same commit.
+
+## 7. TypeScript: the desktop frontend
 
 ### Data
 
@@ -153,9 +220,8 @@ it shows.
 - **A component for one kind of record takes the record**
   (`<AssignmentCard assignment={…} />`). A component several kinds share takes
   the fields it shows (`<CourseRow title={…} meta={…} />`).
-- **Data is shaped before the JSX.** Build the rows, options or groups the
-  screen shows as plain values with named fields, then map over them. JSX does
-  not filter, sort, look up or join.
+- **JSX only maps over rows, options or groups built before it.** It does not
+  filter, sort, look up or join.
 
 ### Components
 
@@ -166,15 +232,14 @@ it shows.
 - **One order inside**: stores and context, queries, state, derived values,
   effects, actions, then the result. What a dependency needs earlier comes
   earlier.
-- **Past about 150 lines, look for a part with a name of its own** and give it
-  its own component. Do not cut one thought in two to meet the number.
+- **A component is looked at from about 150 lines.** Do not cut one thought in
+  two to meet the number.
 - **Repeated rows are a list of data** and one `map`. Rows that differ in what
   they contain stay written out; a table that grows a flag for each row is
   worse (§4).
 - **Fixed tables live outside the component**: options, icons by kind, label
   keys by status. A lookup replaces a chain of conditions on one value.
-- **Leave early.** Guard clauses instead of nested branches, and no conditional
-  inside another (ESLint checks).
+- **No conditional expression inside another** (ESLint checks).
 - **Handlers have names** (`save`, `openCourse`). JSX refers to them, or calls
   one in a single line.
 - **Props are a named `interface`** above the component
@@ -185,52 +250,91 @@ it shows.
 - Components and hooks are `function` declarations; helpers and handlers are
   arrow functions (`const showPeriod = (…) => …`). A generic, an overload, an
   assertion, or a helper used above its own definition stays a `function`.
-- Comments say why, in a sentence or two. What a line does is said by names.
 - Imports come in three groups: packages, `@app` and `@repo`, then `./`.
 - Layout is Prettier's (`apps/desktop/.prettierrc.json`); `yarn format` applies
   it.
 
-## 7. How Rust reads
+## 8. Rust: Core and the native side
 
-Someone who does not know Rust should get the gist of a main function: what
-it does and in what order. The gist is enough. Ordinary Rust such as an
-iterator chain or `?` is no finding, and neither is length alone.
+Ordinary Rust such as an iterator chain or `?` is no finding.
 
-- **Write the happy path first.** Get the data, decide, then write the
-  result, with a blank line between the three. A failure that only stops the
-  function is a `?`. A failure that changes the flow (a refused password, a
-  result nobody knows) is a branch: plan it from the start and give it a name.
-  Read late only what depends on an earlier step or costs a request.
-- **A main function says what, its helpers say how.** Building JSON, picking
-  fields and SQL go into named functions, one per kind of record. Do not
-  split off a function whose name says no more than its one line.
-- **Names say what is done to what.** A free function is a verb and its
-  object (`build_manual_course`, not `build`); a method can be short, since
-  its type names the object. A function that answers yes or no starts with
-  `is_`, `has_` or `can_`. One concept has one name: `course_id` is never
-  also the LMS's own number.
-- **At most one comment line on a function,** and none where the name says
-  it. None inside the flow. The exception is one line for a reason the code
-  cannot show and someone would otherwise undo, such as a password that may
-  be sent only once. The opening `//!` sentence of a module stays.
-- **JSON stays at the edges.** Rules read rows as their types, and a fixed
-  set of values is an enum. Merging, and writing back to a stored row, keep
-  the raw JSON so unknown fields survive.
+### Types and methods
 
-The shape, on a function that saves a course the person edited:
+- **What a record can tell or change from its own fields is its method**
+  (`assignment.is_finished()`). Such methods stand in the crate that defines the
+  type, spread over the modules whose subject they are; no trait is made only
+  to add one from another crate. In `app-rules` the time is an argument.
+- **Operations that share a transaction or another dependency are methods of one
+  struct** that holds it (`courses.save(draft)`), split over files by subject.
+  What it read before the write is called `before`, since it does not follow
+  the write.
+- **An algorithm over several objects stays a free function.** One function
+  without state gets no struct.
+
+### Stored records
+
+- **A table is its struct**: one column per field, and no second copy as JSON. A
+  column holds JSON only for a list or group that is always read and written
+  with its row (a course's meetings), a downloaded file kept whole, or the value
+  of a setting. The store parses that too: a caller gets `Vec<Meeting>`.
+- **`serde_json::Value` stays with what has no fixed shape**: the units of the
+  user document, copies in older formats, a school's payload before it is
+  parsed.
+- **An unknown field is ignored, never removed.** A write compares the struct
+  before and after and puts only the changed fields into the user document, so
+  what a later version stored survives an older one.
+- **A new column raises the schema version,** and the user tables are generated
+  from the document again; otherwise what the document already holds would not
+  show. A new field inside a value that merges whole (`GROUPS` and the items of
+  `LISTS` in `workspace/fields.rs`) gets a unit of its own, or raises the
+  document's format.
+- **A synced record this version cannot read stays in the document only.** Its
+  table has no row for it, the log names the table, and an edit of it is an
+  error, not a new record.
+- **An enum lists every value ever stored.** Read them from the code that writes
+  the field, older releases included; a type comment can miss one. A synced
+  record holds it as `OrNewer<T>`, which keeps the name of a value that a newer
+  version added: a record that cannot be read for it would be missing from the
+  lists and backups, and be made a second time.
+- **Tables are `STRICT`, and constraints only say what every merge keeps true**
+  (`NOT NULL`, a key). A user table has no foreign key and no `CHECK` on an enum:
+  two devices can merge into a record whose course is gone, or whose value is
+  newer than this version. A child table is for items that are queried on their
+  own or have their own id.
+
+### Flow
+
+- **`match` for states, `if` for a plain check, `let … else` to leave early.**
+- **A chain is for one pass that reads in one go.** Several results, side
+  effects or long conditions are a `for` loop. Building a value step by step
+  with a local `mut` is fine.
+- **Errors keep their type** up to the boundary that turns them into a code.
+  No `.map_err(|error| error.to_string())` on the way.
+
+### Style
+
+- A file runs: the `//!` sentence that states its scope, imports, constants,
+  types, what others call, then its own helpers. `mod.rs` declares modules and
+  what they offer.
+- Layout is `rustfmt`'s.
+
+The shape, on the course editor:
 
 ```rust
-/// Saves what the course editor left.
-fn save_course(…) -> Result<(), DataError> {
-    let term = Term::parse(term_id)?;
-    let existing = find_edited_course(current, editing)?;
+impl CourseEditor<'_> {
+    /// Saves what the person left in the form.
+    fn save(&self, id: &str, draft: CourseDraft) -> Result<(), DataError> {
+        let mut course = self.before.find_course(id)?;
 
-    let course = build_manual_course(existing, draft, &term);
+        if !course.is_manual() {
+            return self.save_overrides(&course, draft);
+        }
 
-    save_manual_course(write, &course)?;
-    place_on_timetable(write, &course, draft.on_timetable)
+        let on_timetable = draft.on_timetable;
+        course.apply(draft);
+
+        self.write.save(&course)?;
+        self.set_on_timetable(&course, on_timetable)
+    }
 }
 ```
-
-Apply this to new code and to functions a change already rewrites; do not
-rename or restyle the rest for its own sake.

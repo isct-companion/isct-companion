@@ -6,9 +6,10 @@ use crate::error::RuleError;
 use crate::school::site::SchoolSite;
 use crate::school::styles;
 use crate::text::merge::{lf, MergedText};
-use crate::workspace::notifications::{
-    assignment_lead_minutes, notification_preferences, reminder_lead_options, ReminderLeadOptions,
+use crate::workspace::contracts::{
+    Settings, SiteConsents, SiteCustomization, SiteCustomizations, SiteText, Workspace,
 };
+use crate::workspace::notifications::{reminder_lead_options, ReminderLeadOptions};
 use crate::workspace::study_profile::StudyEnrollment;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -236,92 +237,109 @@ pub struct StudyProfileView {
     pub study_enrollments: Vec<StudyEnrollment>,
 }
 
-pub fn preferences(workspace: &Value) -> Result<Preferences, RuleError> {
-    let settings = &workspace["settings"];
-    let text = |name: &str, fallback: &str| {
-        settings[name]
-            .as_str()
-            .filter(|value| !value.is_empty())
-            .unwrap_or(fallback)
-            .to_owned()
+pub fn preferences(workspace: &Workspace) -> Preferences {
+    let settings = &workspace.settings;
+    let chosen = |value: Option<&String>, fallback: &str| {
+        let value = value.filter(|value| !value.is_empty());
+        value.map_or_else(|| fallback.to_owned(), String::clone)
     };
-    let notifications = &settings["notifications"];
-    let resolved = notification_preferences(notifications);
-    let minutes = |value: i64| u32::try_from(value).unwrap_or_default();
-    Ok(Preferences {
-        locale: text("locale", "en"),
-        content_language: text("contentLanguage", "auto"),
-        theme: text("theme", "warm"),
-        maps_app: text("mapsApp", "apple"),
-        campus_map_room_view: text("campusMapRoomView", "flat"),
-        lms_bilingual_filter: settings["lmsBilingualFilter"].as_bool() == Some(true),
-        app_update_checks: settings["appUpdateChecks"].as_bool() != Some(false),
-        department_id: settings["departmentId"]
-            .as_str()
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned),
-        allow_cellular: settings
-            .pointer("/subscriptionRefresh/allowCellular")
-            .and_then(Value::as_bool)
-            == Some(true),
+    let notifications = &settings.notifications;
+    let department = settings.department_id.clone();
+    Preferences {
+        locale: chosen(Some(&settings.locale), "en"),
+        content_language: chosen(settings.content_language.as_ref(), "auto"),
+        theme: chosen(settings.theme.as_ref(), "warm"),
+        maps_app: chosen(settings.maps_app.as_ref(), "apple"),
+        campus_map_room_view: chosen(settings.campus_map_room_view.as_ref(), "flat"),
+        lms_bilingual_filter: settings.lms_bilingual_filter == Some(true),
+        app_update_checks: settings.app_update_checks != Some(false),
+        department_id: department.filter(|id| !id.is_empty()),
+        allow_cellular: settings.subscription_refresh.allow_cellular,
         notifications: NotificationChoices {
-            classes: resolved.classes,
-            class_lead_minutes: minutes(resolved.class_lead_minutes),
-            exams: resolved.exams,
-            exam_lead_minutes: minutes(resolved.exam_lead_minutes),
-            quizzes: resolved.quizzes,
-            assignments: resolved.assignments,
-            assignment_lead_minutes: assignment_lead_minutes(notifications)?
-                .into_iter()
-                .map(minutes)
-                .collect(),
-            local_permission: notifications["localPermission"]
-                .as_str()
-                .unwrap_or("default")
-                .to_owned(),
+            classes: notifications.classes,
+            class_lead_minutes: notifications.class_lead_minutes,
+            exams: notifications.exams,
+            exam_lead_minutes: notifications.exam_lead_minutes,
+            quizzes: notifications.quizzes,
+            assignments: notifications.assignments,
+            assignment_lead_minutes: notifications.assignment_lead_minutes.clone(),
+            local_permission: notifications.local_permission.clone(),
         },
-        reminder_lead_options: reminder_lead_options(notifications)?,
+        reminder_lead_options: reminder_lead_options(notifications),
         site_styles: styles::SITES
             .into_iter()
-            .map(|site| SiteStyle {
-                site,
-                on: styles::settings_key(site)
-                    .and_then(|key| settings.pointer(&format!("/siteConsents/{key}"))?.as_bool())
-                    == Some(true),
-                edited: ["css", "js"]
-                    .iter()
-                    .any(|field| !own_site_text(settings, site, field).text.is_empty()),
+            .map(|site| {
+                let (css, js) = own_site_texts(settings, site);
+                SiteStyle {
+                    site,
+                    on: settings
+                        .site_consents
+                        .as_ref()
+                        .is_some_and(|on| on.of(site)),
+                    edited: !css.text.is_empty() || !js.text.is_empty(),
+                }
             })
             .collect(),
-    })
+    }
 }
 
-/// The person's `css` or `js` for `site`, brought up to the app's.
-fn own_site_text(settings: &Value, site: SchoolSite, field: &str) -> MergedText {
-    let own = styles::settings_key(site)
-        .and_then(|key| settings.pointer(&format!("/customization/sites/{key}/{field}")))
-        .unwrap_or(&Value::Null);
-    let preset = styles::of_site(site).map_or("", |preset| match field {
-        "css" => preset.css,
-        _ => preset.js,
-    });
-    styles::updated(own, preset)
+impl SiteConsents {
+    fn of(&self, site: SchoolSite) -> bool {
+        match site {
+            SchoolSite::ScienceLms => self.lms,
+            SchoolSite::Kyomu => self.kyomu,
+            SchoolSite::SciencePortal => self.science_portal,
+            SchoolSite::TokyoPortal => self.tokyo_portal,
+            SchoolSite::Tsubame => self.tsubame,
+            SchoolSite::Syllabus => self.syllabus,
+            SchoolSite::TokyoMail | SchoolSite::Library | SchoolSite::StudyGuide => false,
+        }
+    }
+}
+
+impl SiteCustomizations {
+    fn of(&self, site: SchoolSite) -> Option<&SiteCustomization> {
+        match site {
+            SchoolSite::ScienceLms => Some(&self.lms),
+            SchoolSite::Kyomu => Some(&self.kyomu),
+            SchoolSite::SciencePortal => Some(&self.science_portal),
+            SchoolSite::TokyoPortal => Some(&self.tokyo_portal),
+            SchoolSite::Tsubame => Some(&self.tsubame),
+            SchoolSite::Syllabus => Some(&self.syllabus),
+            SchoolSite::TokyoMail | SchoolSite::Library | SchoolSite::StudyGuide => None,
+        }
+    }
+}
+
+/// The person's CSS and script for `site`, brought up to the app's.
+fn own_site_texts(settings: &Settings, site: SchoolSite) -> (MergedText, MergedText) {
+    let own = settings.customization.as_ref();
+    let own = own.and_then(|own| own.sites.of(site));
+    let preset = styles::of_site(site);
+    let updated = |own: Option<&SiteText>, preset: Option<&'static str>| {
+        let (text, base) = own.map_or(("", ""), |own| (&own.text, &own.base));
+        styles::updated(text, base, preset.unwrap_or_default())
+    };
+    (
+        updated(own.map(|own| &own.css), preset.map(|preset| preset.css)),
+        updated(own.map(|own| &own.js), preset.map(|preset| preset.js)),
+    )
 }
 
 pub fn site_style_source(
-    workspace: &Value,
+    workspace: &Workspace,
     site: SchoolSite,
 ) -> Result<SiteStyleSource, RuleError> {
     let preset = styles::of_site(site)
         .ok_or_else(|| RuleError::InvalidInput("the app has no look for this site".into()))?;
-    let part = |field: &str, preset: &str| {
-        let mut own = own_site_text(&workspace["settings"], site, field);
+    let shown = |mut own: MergedText, preset: &str| {
         if own.text.is_empty() {
             own.text = preset.to_owned();
         }
         own
     };
-    let (css, js) = (part("css", preset.css), part("js", preset.js));
+    let (css, js) = own_site_texts(&workspace.settings, site);
+    let (css, js) = (shown(css, preset.css), shown(js, preset.js));
     Ok(SiteStyleSource {
         kept: u32::try_from(css.conflicts + js.conflicts).unwrap_or(u32::MAX),
         css: css.text,
@@ -329,18 +347,10 @@ pub fn site_style_source(
     })
 }
 
-pub(crate) fn study_profile(workspace: &Value) -> Result<StudyProfileView, RuleError> {
-    let profile = &workspace["academicProfile"];
-    Ok(StudyProfileView {
-        admission_year: profile["admissionYear"]
-            .as_i64()
-            .and_then(|year| i32::try_from(year).ok()),
-        study_enrollments: serde_json::from_value(
-            profile
-                .get("studyEnrollments")
-                .cloned()
-                .unwrap_or_else(|| json!([])),
-        )
-        .map_err(|error| RuleError::InvalidInput(format!("study stages are invalid: {error}")))?,
-    })
+pub(crate) fn study_profile(workspace: &Workspace) -> StudyProfileView {
+    let profile = &workspace.academic_profile;
+    StudyProfileView {
+        admission_year: profile.admission_year,
+        study_enrollments: profile.study_enrollments.clone().unwrap_or_default(),
+    }
 }

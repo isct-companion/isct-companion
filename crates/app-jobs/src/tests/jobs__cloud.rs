@@ -4,8 +4,7 @@ use super::queue::queue_due;
 use super::*;
 use app_infra::tasks::RuntimeTaskError;
 use app_local::{store::WorkspaceChangeSource, test_support::backup::Fixture as Backup};
-use app_rules::merge::document::records_at;
-use app_rules::workspace::backup::BACKUP_SCHEMA_VERSION;
+use app_rules::merge::document::{records_at, FORMAT};
 use automerge::{transaction::Transactable, ROOT};
 use serde_json::{json, Value};
 use std::{
@@ -146,7 +145,7 @@ fn pull_deliveries_remain_explicit_and_provider_acknowledgements_independent() {
     let receipt = journal.jobs[0].clone();
     journal.enqueue("2", Direction::Upload);
     journal.enqueue("3", Direction::Upload);
-    journal.coalesce_uploads().unwrap();
+    journal.coalesce_uploads();
     assert!(
         journal.jobs[0] == receipt,
         "completed provider acknowledgements must not be rewritten by coalescing"
@@ -1013,9 +1012,7 @@ async fn an_unreadable_old_file_gives_nothing_and_a_newer_copy_waits_for_an_upda
     assert_eq!(state.providers[0].blocked, None);
 
     let mut newer = clouds.document(Drive);
-    newer
-        .put(ROOT, "format", (BACKUP_SCHEMA_VERSION + 1).to_string())
-        .unwrap();
+    newer.put(ROOT, "format", (FORMAT + 1).to_string()).unwrap();
     let newer = newer.save();
     clouds.put(Drive, DOCUMENT, newer.clone(), 9);
     device.local.add_event("edited here");
@@ -1023,8 +1020,8 @@ async fn an_unreadable_old_file_gives_nothing_and_a_newer_copy_waits_for_an_upda
     assert_eq!(
         state.providers[0].blocked,
         Some(FormatMismatch {
-            found: BACKUP_SCHEMA_VERSION + 1,
-            supported: BACKUP_SCHEMA_VERSION
+            found: FORMAT + 1,
+            supported: FORMAT
         })
     );
     // Answered, not cooling down: nothing is due until an update, and the

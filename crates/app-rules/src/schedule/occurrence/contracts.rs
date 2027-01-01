@@ -1,46 +1,22 @@
 //! What an occurrence is as the shells see it: one class, exam or weekly event
 //! on one date.
 use crate::schedule::alternation::Alternation;
+use crate::workspace::session_mark::SessionMark;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub enum OccurrenceKind {
+    #[default]
     Course,
     Event,
     Exam,
 }
 
-/// What one session is, as `MarkSession` sets it: a normal class, an exam, a
-/// quiz (小テスト) or cancelled (休講).
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum SessionMark {
-    Class,
-    Exam,
-    Quiz,
-    Cancelled,
-}
-
-impl std::str::FromStr for SessionMark {
-    type Err = crate::error::RuleError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        use serde::de::value::{Error, StrDeserializer};
-        Self::deserialize(StrDeserializer::<Error>::new(value)).map_err(|_| {
-            crate::error::RuleError::InvalidInput(
-                "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
-            )
-        })
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Occurrence {

@@ -189,74 +189,32 @@ impl UserEdits {
     /// choice, the later. A decided unit no record holds is written cleared.
     fn put_deciding(&self, target: Target, delta: Delta, decided: &BTreeSet<&str>) -> Self {
         let mut next = self.clone();
-        let mine: Vec<String> = self
-            .records
-            .iter()
-            .filter(|(_, record)| record.target == target)
-            .map(|(id, _)| id.clone())
-            .collect();
         if !delta.active() {
-            for id in &mine {
-                next.records.remove(id);
-            }
+            next.records.retain(|_, record| record.target != target);
             next.settle();
             return next;
         }
         let shown = self.changes.get(&target).cloned().unwrap_or_default();
-        let now = Stamp(
-            self.records
-                .values()
-                .flat_map(|record| record.written.values().chain([&record.at]))
-                .map(|stamp| stamp.0)
-                .max()
-                .unwrap_or_default()
-                + 1,
-            0,
-            String::new(),
-        );
-        let home = mine
-            .iter()
-            .max_by_key(|id| (&self.records[*id].at, *id))
-            .cloned()
-            .unwrap_or_else(|| {
-                let drafts = self.records.keys().filter(|id| id.starts_with(DRAFT_ID));
-                format!("{DRAFT_ID}{}", drafts.count())
-            });
+        let now = self.next_stamp();
+        let records = self.records.iter();
+        let of_lesson = records.filter(|(_, record)| record.target == target);
+        let mine: Vec<&String> = of_lesson.map(|(id, _)| id).collect();
+        let latest = mine.iter().max_by_key(|id| (&self.records[**id].at, **id));
+        let home = latest.map(|id| (*id).clone()).unwrap_or_else(|| {
+            let drafts = self.records.keys().filter(|id| id.starts_with(DRAFT_ID));
+            format!("{DRAFT_ID}{}", drafts.count())
+        });
+
         let mut touched = BTreeSet::new();
         for unit in Delta::units() {
-            let mut wanted = Delta::default();
-            wanted.copy_unit(unit, &delta);
-            let mut was = Delta::default();
-            was.copy_unit(unit, &shown);
-            if wanted == was && !decided.contains(unit) {
+            let decided = decided.contains(unit);
+            if delta.agrees_on(unit, &shown) && !decided {
                 continue;
             }
-            // Whether the lesson is the person's own decides whether each
-            // of its records can be read with its target: a choice writes it
-            // to every record it moves, so no record is left holding the
-            // other choice's.
-            let writers: Vec<String> = if unit == "presence" && decided.contains(unit) {
-                if mine.is_empty() {
-                    vec![home.clone()]
-                } else {
-                    mine.clone()
-                }
-            } else if delta.has_unit(unit) {
-                let showing = winner(mine.iter().map(|id| (id, &self.records[id])), unit)
-                    .map(|(id, _)| id.clone());
-                vec![showing.unwrap_or_else(|| home.clone())]
-            } else {
-                let holders: Vec<String> = mine
-                    .iter()
-                    .filter(|id| self.records[*id].delta.has_unit(unit))
-                    .cloned()
-                    .collect();
-                if holders.is_empty() && decided.contains(unit) {
-                    vec![home.clone()]
-                } else {
-                    holders
-                }
-            };
+            let mut writers = self.writers(&mine, unit, &delta, decided);
+            if writers.is_empty() && (decided || delta.has_unit(unit)) {
+                writers.push(&home);
+            }
             for id in writers {
                 let record = next.records.entry(id.clone()).or_insert_with(|| Record {
                     target,
@@ -267,7 +225,7 @@ impl UserEdits {
                 });
                 record.delta.copy_unit(unit, &delta);
                 record.written.insert(unit.into(), now.clone());
-                touched.insert(id);
+                touched.insert(id.clone());
             }
         }
         for id in touched {
@@ -277,6 +235,40 @@ impl UserEdits {
         }
         next.settle();
         next
+    }
+
+    /// Just after every write of the records.
+    fn next_stamp(&self) -> Stamp {
+        let records = self.records.values();
+        let stamps = records.flat_map(|record| record.written.values().chain([&record.at]));
+        let latest = stamps.map(|stamp| stamp.0).max().unwrap_or_default();
+        Stamp(latest + 1, 0, String::new())
+    }
+
+    /// The records of the lesson, `mine`, that take the value `delta` has for
+    /// `unit`: the one that shows it now, or every one that holds a value to
+    /// clear.
+    fn writers<'a>(
+        &'a self,
+        mine: &[&'a String],
+        unit: &str,
+        delta: &Delta,
+        decided: bool,
+    ) -> Vec<&'a String> {
+        // Whether the lesson is the person's own decides whether each
+        // of its records can be read with its target: a choice writes it
+        // to every record it moves, so no record is left holding the
+        // other choice's.
+        if unit == "presence" && decided {
+            return mine.to_vec();
+        }
+        let records = mine.iter().map(|id| (*id, &self.records[*id]));
+        if delta.has_unit(unit) {
+            let showing = winner(records, unit);
+            return showing.map(|(id, _)| id).into_iter().collect();
+        }
+        let holders = records.filter(|(_, record)| record.delta.has_unit(unit));
+        holders.map(|(id, _)| id).collect()
     }
 
     /// Make one unpublished value. Another user field may have changed since
@@ -359,44 +351,34 @@ impl Base {
     pub fn open(&self, user: &UserEdits, reference: &EditRef) -> Checked<Form> {
         self.check(user)?;
         let key = reference.target();
-        let at = key.slot;
         let previous = user.changes.get(&key).cloned().unwrap_or_default();
+        let unclear = || RuleError::conflict("An unambiguous live lesson is required");
+        let gone = || RuleError::conflict("Lesson disappeared");
         if self.availability != Availability::Complete
             || reference.course != self.course
             || previous.hidden()
         {
-            return Err(RuleError::conflict("An unambiguous live lesson is required"));
+            return Err(unclear());
         }
-        if key.added {
+
+        let at = self.target_of(key);
+        let seen = if key.added {
             if !previous.added() {
-                return Err(RuleError::conflict("Lesson disappeared"));
+                return Err(gone());
             }
-            let to = at;
-            return Ok(Form {
-                reference: reference.clone(),
-                previous,
-                seen: Lesson::empty(to),
-                nearby: self.neighbours(to)?,
-                added: false,
-            });
-        }
-        let to = self.canonical(at);
-        if user
-            .changes
-            .keys()
-            .any(|k| *k != key && !k.added && self.canonical(k.slot) == to)
-        {
-            return Err(RuleError::conflict("An unambiguous live lesson is required"));
-        }
-        let seen = self
-            .get(to)
-            .cloned()
-            .ok_or_else(|| RuleError::conflict("Lesson disappeared"))?;
+            Lesson::empty(at)
+        } else {
+            let mut others = user.changes.keys().filter(|k| **k != key && !k.added);
+            if others.any(|k| self.target_of(*k) == at) {
+                return Err(unclear());
+            }
+            self.get(at).cloned().ok_or_else(gone)?
+        };
         Ok(Form {
             reference: reference.clone(),
             previous,
             seen,
-            nearby: self.neighbours(to)?,
+            nearby: self.neighbours(at)?,
             added: false,
         })
     }
@@ -415,7 +397,7 @@ impl Base {
                     .is_ok_and(|other| overlaps(span, other))
             })
         });
-        let key = Target { slot: at, added: true };
+        let key = Target::own(at);
         if self.availability != Availability::Complete
             || held_here
             || user.changes.contains_key(&key)
@@ -423,11 +405,7 @@ impl Base {
             return Err(RuleError::conflict("Already present, hidden, or incomplete"));
         }
         Ok(Form {
-            reference: EditRef {
-                course: self.course.clone(),
-                original: at,
-                added: true,
-            },
+            reference: self.reference(key),
             previous: Delta::default(),
             seen: Lesson::empty(at),
             nearby: self.neighbours(at)?,
@@ -567,7 +545,7 @@ impl Base {
                 lesson.validate()?;
                 // The missing lesson becomes one the person added: the
                 // change's records now name it, with its fields as theirs.
-                let mine = Target { slot: at, added: true };
+                let mine = Target::own(at);
                 return self.relocate(user, key, mine, Delta::personal(at, lesson));
             }
             Decision::Discard => {

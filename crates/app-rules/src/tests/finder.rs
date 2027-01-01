@@ -1,6 +1,7 @@
 use super::*;
 use crate::text::locale::ContentLanguage;
-use serde_json::json;
+use crate::workspace::records::text_or_empty as text;
+use serde_json::{json, Value};
 
 #[test]
 fn finder_query_grammar() {

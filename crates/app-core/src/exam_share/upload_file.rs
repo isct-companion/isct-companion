@@ -9,11 +9,34 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
+const PDF: &str = "application/pdf";
+
+/// The one file an upload sends.
 pub(super) struct Prepared {
     pub name: String,
     pub content_type: &'static str,
+    /// What the service knows the material by.
     pub hash: String,
     pub bytes: Vec<u8>,
+}
+
+impl Prepared {
+    fn new(name: impl Into<String>, content_type: &'static str, bytes: Vec<u8>) -> Self {
+        Self {
+            name: name.into(),
+            content_type,
+            hash: digest(&bytes),
+            bytes,
+        }
+    }
+
+    pub(super) fn size(&self) -> u32 {
+        self.bytes.len() as u32
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    data_encoding::HEXLOWER.encode(&Sha256::digest(bytes))
 }
 
 /// The file to send for `files`, at most `limit` bytes, the service's limit
@@ -23,20 +46,16 @@ pub(super) fn prepare(
     limit: u64,
     cancel: &CancellationToken,
 ) -> Result<Prepared, ExamError> {
-    let (name, content_type, bytes, hash) = match files {
+    let prepared = match files {
         [] => return Err(ExamError::UploadNoFiles),
         [file] => single(file, limit, cancel)?,
-        files => {
-            let bytes = image_pdf(files, limit, cancel)?;
-            ("materials.pdf".into(), "application/pdf", bytes, None)
-        }
+        files => Prepared::new("materials.pdf", PDF, image_pdf(files, limit, cancel)?),
     };
     if cancel.is_cancelled() {
         return Err(ExamError::Cancelled);
     }
-    check_size(bytes.len() as u64, limit)?;
-    let hash = hash.unwrap_or_else(|| data_encoding::HEXLOWER.encode(&Sha256::digest(&bytes)));
-    Ok(Prepared { name, content_type, hash, bytes })
+    check_size(prepared.bytes.len() as u64, limit)?;
+    Ok(prepared)
 }
 
 fn read(file: &ExamUploadFile, limit: u64) -> Result<Vec<u8>, ExamError> {
@@ -114,20 +133,18 @@ pub(super) fn validate_selection(files: &[ExamUploadFile], limit: u64) -> Result
     Ok(())
 }
 
-type SingleFile = (String, &'static str, Vec<u8>, Option<String>);
-
 fn single(
     file: &ExamUploadFile,
     limit: u64,
     cancel: &CancellationToken,
-) -> Result<SingleFile, ExamError> {
+) -> Result<Prepared, ExamError> {
     let data = read(file, limit)?;
     let name = upload_name(file)?;
     if data.starts_with(b"%PDF-") {
-        return Ok((name.into(), "application/pdf", data, None));
+        return Ok(Prepared::new(name, PDF, data));
     }
     if text_extension(file) && std::str::from_utf8(&data).is_ok() {
-        return Ok((name.into(), "text/plain", data, None));
+        return Ok(Prepared::new(name, "text/plain", data));
     }
     if photo_format(&data).is_none() {
         return Err(ExamError::UploadFile);
@@ -135,17 +152,17 @@ fn single(
     // The site stores a photo only as WebP, which its own uploader encodes in
     // the browser; a JPEG is refused. One photo goes up as a one-page PDF,
     // keyed by the original file's hash as the site's uploader keys it.
-    let hash = data_encoding::HEXLOWER.encode(&Sha256::digest(&data));
     let stem = Path::new(name)
         .file_stem()
         .and_then(|name| name.to_str())
         .ok_or(ExamError::UploadFile)?;
-    Ok((
-        format!("{stem}.pdf"),
-        "application/pdf",
-        image_pdf(std::slice::from_ref(file), limit, cancel)?,
-        Some(hash),
-    ))
+    let pages = image_pdf(std::slice::from_ref(file), limit, cancel)?;
+    Ok(Prepared {
+        name: format!("{stem}.pdf"),
+        content_type: PDF,
+        hash: digest(&data),
+        bytes: pages,
+    })
 }
 
 /// The image formats the service stores, and so the ones a photo may be in.

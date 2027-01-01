@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, PartialEq)]
 enum Owner {
     User,
+    /// Stored with the user tables, but never sent to another device.
+    Local,
     Cache,
     /// The sync engine's bookkeeping about cache rows.
     Sync,
@@ -22,8 +24,10 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("manual_courses", &[Courses], Owner::User),
     ("manual_memberships", &[Courses], Owner::User),
     ("course_overrides", &[Courses], Owner::User),
-    ("course_keys", &[Courses, Plans], Owner::User),
-    ("merged_rows", &[Courses], Owner::Cache),
+    ("course_keys", &[Courses, Plans], Owner::Local),
+    ("merged_courses", &[Courses], Owner::Cache),
+    ("merged_memberships", &[Courses], Owner::Cache),
+    ("merged_terms", &[Courses], Owner::Cache),
     ("merge_state", &[], Owner::Cache),
     ("lms_items", &[Materials], Owner::Cache),
     ("assignments", &[Assignments], Owner::Cache),
@@ -64,12 +68,19 @@ const TABLES: &[(&str, &[WorkspaceChange], Owner)] = &[
     ("plan_items", &[Plans], Owner::User),
     ("personal_events", &[Events], Owner::User),
     ("subscriptions", &[Subscriptions], Owner::User),
-    ("scheduled_tasks", &[ScheduledTasks], Owner::User),
-    ("settings", &[Settings], Owner::User),
+    ("scheduled_tasks", &[ScheduledTasks], Owner::Local),
+    // Logical settings events refresh views. Only the physical synced table
+    // and changes to the document can request a cloud capture.
+    ("settings", &[Settings], Owner::Local),
+    ("synced_settings", &[Settings], Owner::User),
+    ("local_settings", &[Settings], Owner::Local),
+    ("school_identity", &[Settings], Owner::Cache),
     // What the user tables are generated from; they carry the change.
     ("user_document", &[], Owner::User),
     ("user_changes", &[], Owner::User),
-    ("user_direct_tables", &[], Owner::User),
+    ("user_direct_tables", &[], Owner::Local),
+    ("user_hidden_revisions", &[], Owner::Local),
+    ("unread_records", &[], Owner::Local),
     ("dataset_state", &[Freshness], Owner::Sync),
     // Run records are diagnostics; no view shows them.
     ("sync_runs", &[], Owner::Sync),

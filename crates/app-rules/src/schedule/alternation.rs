@@ -16,12 +16,10 @@ use crate::error::RuleError;
 use crate::schedule::course_scope::course_terms;
 use crate::schedule::occurrence::{overlap, Occurrence, OccurrenceKind};
 use crate::workspace::class_groups::{semester_terms, ClassGroup};
-use crate::workspace::contracts::Course;
+use crate::workspace::contracts::{ClassSchedule, ClassSession, Course, Workspace};
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text, visible};
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -136,37 +134,25 @@ fn semester_of(term: &str) -> Option<String> {
     })
 }
 
-fn chosen_group(workspace: &Value, semester: &str) -> Option<ClassGroup> {
-    workspace
-        .pointer(&format!("/classGroups/{semester}"))
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
+fn chosen_group(workspace: &Workspace, semester: &str) -> Option<ClassGroup> {
+    workspace.class_groups.as_ref()?.get(semester).copied()
 }
 
 /// The Isct-Data schedule published for a course's syllabus offering.
-fn published_schedule<'a>(workspace: &'a Value, offering: Option<&str>) -> Option<&'a Value> {
+fn published_schedule<'a>(
+    workspace: &'a Workspace,
+    offering: Option<&str>,
+) -> Option<&'a ClassSchedule> {
     let offering = offering?;
-    array(workspace, "classSchedules").iter().find(|row| {
-        visible(row)
-            && row
-                .get("offeringIds")
-                .and_then(Value::as_array)
-                .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(offering)))
-    })
+    rows::visible(&workspace.class_schedules)
+        .find(|row| row.offering_ids.iter().any(|id| id == offering))
 }
 
-fn sessions(schedule: &Value) -> impl Iterator<Item = &Value> {
-    schedule
-        .get("sessions")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-}
-
-fn turn_of(session: &Value) -> Option<Turn> {
-    match (text(session, "kind")?, text(session, "group")) {
+fn turn_of(session: &ClassSession) -> Option<Turn> {
+    match (session.kind.as_str(), session.group) {
         ("orientation" | "exam", _) => Some(Turn::All),
-        ("exercise" | "lab", Some("red")) => Some(Turn::Red),
-        ("exercise" | "lab", Some("white")) => Some(Turn::White),
+        ("exercise" | "lab", Some(ClassGroup::Red)) => Some(Turn::Red),
+        ("exercise" | "lab", Some(ClassGroup::White)) => Some(Turn::White),
         _ => None,
     }
 }
@@ -182,7 +168,7 @@ fn includes(turn: Turn, group: Option<ClassGroup>) -> bool {
 /// replaces the weekly rule: only its dates show, so an exam after the
 /// teaching range still appears and an unlisted date does not.
 pub(crate) fn resolve(
-    workspace: &Value,
+    workspace: &Workspace,
     course: &Course,
     term: &str,
     date: &str,
@@ -196,24 +182,17 @@ pub(crate) fn resolve(
     };
     let group = chosen_group(workspace, &semester);
     let Some(schedule) = published_schedule(workspace, course.offering_id.as_deref()) else {
-        return Resolution::Weekly(Some(Alternation {
-            turn: None,
-            scheduled: false,
-            group,
-            session: None,
-            number: None,
-            pair: None,
-        }));
+        return Resolution::Weekly(Some(Alternation { group, ..Alternation::default() }));
     };
-    let Some(session) = sessions(schedule).find(|row| text(row, "date") == Some(date)) else {
+    let Some(session) = schedule.sessions.iter().find(|row| row.date == date) else {
         return Resolution::Hide;
     };
     let alternation = |turn| Alternation {
         turn: Some(turn),
         scheduled: true,
         group,
-        session: text(session, "kind").map(str::to_owned),
-        number: text(session, "number").map(str::to_owned),
+        session: Some(session.kind.clone()),
+        number: session.number.clone(),
         pair: None,
     };
     match turn_of(session) {
@@ -221,29 +200,24 @@ pub(crate) fn resolve(
             alternation: alternation(turn),
             cancelled: false,
         },
-        None if include_cancelled && text(session, "kind") == Some("no-class") => {
-            Resolution::Show {
-                alternation: alternation(Turn::All),
-                cancelled: true,
-            }
-        }
+        None if include_cancelled && session.kind == "no-class" => Resolution::Show {
+            alternation: alternation(Turn::All),
+            cancelled: true,
+        },
         _ => Resolution::Hide,
     }
 }
 
 /// The weekly template's marker for an alternating course.
-pub(crate) fn template(workspace: &Value, course: &Course, term: &str) -> Option<Alternation> {
+pub(crate) fn template(workspace: &Workspace, course: &Course, term: &str) -> Option<Alternation> {
     if !alternating(&course.code) {
         return None;
     }
     let semester = semester_of(term)?;
     Some(Alternation {
-        turn: None,
         scheduled: published_schedule(workspace, course.offering_id.as_deref()).is_some(),
         group: chosen_group(workspace, &semester),
-        session: None,
-        number: None,
-        pair: None,
+        ..Alternation::default()
     })
 }
 
@@ -302,51 +276,52 @@ pub(crate) fn pair_blocks(blocks: &mut Vec<Occurrence>) -> Result<(), RuleError>
         }
         if let Some(j) = partner {
             let other = blocks.remove(j);
-            let block = &mut blocks[i];
-            let (exercise, lab) = if exercise_first(block, &other) == Some(true) {
-                (block.clone(), other)
+            let block = blocks[i].clone();
+            blocks[i] = if exercise_first(&block, &other) == Some(true) {
+                shared_block(block, other)
             } else {
-                (other, block.clone())
-            };
-            let join = |a: &str, b: &str| match (a, b) {
-                ("", b) => b.to_owned(),
-                (a, "") => a.to_owned(),
-                (a, b) if a == b => a.to_owned(),
-                (a, b) => format!("{a} / {b}"),
-            };
-            let (own, theirs) = (
-                exercise.alternation.clone().unwrap_or_default(),
-                lab.alternation.clone().unwrap_or_default(),
-            );
-            let same_turn = own.turn == theirs.turn;
-            *block = Occurrence {
-                title: join(&exercise.title, &lab.title),
-                subtitle: Some(join(
-                    exercise.subtitle.as_deref().unwrap_or_default(),
-                    lab.subtitle.as_deref().unwrap_or_default(),
-                )),
-                room: join(&exercise.room, &lab.room),
-                room_label: join(&exercise.room_label, &lab.room_label),
-                room_place: None,
-                start_time: exercise.start_time.clone().min(lab.start_time.clone()),
-                end_time: exercise.end_time.clone().max(lab.end_time.clone()),
-                alternation: Some(Alternation {
-                    scheduled: own.scheduled && theirs.scheduled,
-                    turn: own.turn.filter(|_| same_turn),
-                    number: own.number.clone().filter(|_| same_turn),
-                    session: own
-                        .session
-                        .clone()
-                        .filter(|_| own.session == theirs.session),
-                    pair: Some(vec![paired_course(&exercise), paired_course(&lab)]),
-                    ..own
-                }),
-                ..exercise
+                shared_block(other, block)
             };
         }
         i += 1;
     }
     Ok(())
+}
+
+/// The one block an exercise and the lab in its slot show as.
+fn shared_block(exercise: Occurrence, lab: Occurrence) -> Occurrence {
+    let join = |a: &str, b: &str| match (a, b) {
+        ("", b) => b.to_owned(),
+        (a, "") => a.to_owned(),
+        (a, b) if a == b => a.to_owned(),
+        (a, b) => format!("{a} / {b}"),
+    };
+    let pair = vec![paired_course(&exercise), paired_course(&lab)];
+    let own = exercise.alternation.clone().unwrap_or_default();
+    let theirs = lab.alternation.unwrap_or_default();
+    let same_turn = own.turn == theirs.turn;
+    let same_session = own.session == theirs.session;
+    Occurrence {
+        title: join(&exercise.title, &lab.title),
+        subtitle: Some(join(
+            exercise.subtitle.as_deref().unwrap_or_default(),
+            lab.subtitle.as_deref().unwrap_or_default(),
+        )),
+        room: join(&exercise.room, &lab.room),
+        room_label: join(&exercise.room_label, &lab.room_label),
+        room_place: None,
+        start_time: exercise.start_time.clone().min(lab.start_time),
+        end_time: exercise.end_time.clone().max(lab.end_time),
+        alternation: Some(Alternation {
+            scheduled: own.scheduled && theirs.scheduled,
+            turn: own.turn.filter(|_| same_turn),
+            number: own.number.filter(|_| same_turn),
+            session: own.session.filter(|_| same_session),
+            pair: Some(pair),
+            group: own.group,
+        }),
+        ..exercise
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -388,24 +363,25 @@ pub struct ClassGroupChoice {
 }
 
 /// Every semester with an alternating course, newest first.
-pub(crate) fn class_group_choices(workspace: &Value, today: &str) -> Vec<ClassGroupChoice> {
-    let current = text(workspace, "currentTerm").and_then(semester_of);
+pub(crate) fn class_group_choices(workspace: &Workspace, today: &str) -> Vec<ClassGroupChoice> {
+    let current = semester_of(&workspace.current_term);
     let mut choices: Vec<ClassGroupChoice> = Vec::new();
-    for course in rows::all::<Course>(workspace).filter(|course| alternating(&course.code)) {
+    for course in rows::visible(&workspace.courses).filter(|course| alternating(&course.code)) {
         let schedule = published_schedule(workspace, course.offering_id.as_deref());
         let next = schedule.and_then(|schedule| {
-            sessions(schedule)
-                .filter(|row| text(row, "date").is_some_and(|date| date >= today))
-                .find_map(|row| {
+            let ahead = schedule.sessions.iter();
+            ahead
+                .filter(|session| session.date.as_str() >= today)
+                .find_map(|session| {
                     Some(ClassGroupSession {
-                        turn: turn_of(row).filter(|turn| *turn != Turn::All)?,
-                        date: text(row, "date")?.into(),
+                        turn: turn_of(session).filter(|turn| *turn != Turn::All)?,
+                        date: session.date.clone(),
                         course_title: course.title.clone(),
-                        session: text(row, "kind")?.into(),
+                        session: session.kind.clone(),
                     })
                 })
         });
-        let mut semesters: Vec<String> = course_terms(workspace, &course)
+        let mut semesters: Vec<String> = course_terms(workspace, course)
             .iter()
             .filter_map(|term| semester_of(term))
             .collect();

@@ -189,20 +189,9 @@ impl Downloader {
             .and_then(|raw| Url::parse(raw).ok())
             .filter(|referer| referer.scheme() == "https");
         let downloader = self.clone();
-        let worker_tasks = self.0.tasks.clone();
         self.0
             .tasks
             .run(async move {
-                let Some(site) = Site::for_url(&url) else {
-                    return tokio::select! {
-                        _ = worker_tasks.closed() => Err(FetchError::Cancelled),
-                        outcome = tokio::time::timeout(
-                            DOWNLOAD_TIMEOUT,
-                            downloader.school_file_once(None, &url, referer.as_ref(), &request, &directory),
-                        ) => outcome.map_err(|_| FetchError::Timeout)?,
-                    };
-                };
-                let permit = downloader.permit(site)?;
                 let mut operation = SaveSchoolFile {
                     downloader: &downloader,
                     url: &url,
@@ -210,6 +199,15 @@ impl Downloader {
                     request: &request,
                     directory: &directory,
                 };
+                let Some(site) = Site::for_url(&url) else {
+                    return tokio::select! {
+                        _ = downloader.0.tasks.closed() => Err(FetchError::Cancelled),
+                        saved = tokio::time::timeout(DOWNLOAD_TIMEOUT, operation.save(None)) => {
+                            saved.map_err(|_| FetchError::Timeout)?
+                        }
+                    };
+                };
+                let permit = downloader.permit(site)?;
                 downloader.run(site, &mut operation, &permit).await
             })
             .await

@@ -16,7 +16,7 @@ pub(super) fn content_language(store: &DataStore) -> Result<ContentLanguage, Exa
     let (workspace, _, _) = store
         .view(&["settings"].into())
         .map_err(|_| ExamError::Storage)?;
-    Ok(ContentLanguage::of(&workspace))
+    Ok(workspace.settings.language())
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

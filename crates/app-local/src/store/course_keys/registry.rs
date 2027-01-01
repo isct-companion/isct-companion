@@ -48,39 +48,25 @@ fn printed_codes_of(
     offering: &str,
 ) -> Result<Vec<String>, DataError> {
     let mut codes = Vec::new();
-    for (sql, field) in [
-        (
-            "SELECT value FROM offerings WHERE id=?1 AND year=?2 AND deleted_at IS NULL",
-            "code",
-        ),
-        (
-            "SELECT value FROM lms_courses WHERE json_extract(value,'$.offeringId')=?1
-             AND (json_extract(value,'$.year') IS NULL OR json_extract(value,'$.year')=?2)",
-            "shortname",
-        ),
-        (
-            "SELECT value FROM registrations WHERE json_extract(value,'$.offeringId')=?1
-             AND ?2 IS NOT NULL",
-            "code",
-        ),
+    let lms = "SELECT shortname FROM lms_courses
+               WHERE offering_id=?1 AND (year IS NULL OR year=?2)";
+    for sql in [
+        "SELECT code FROM offerings WHERE id=?1 AND year=?2 AND deleted_at IS NULL",
+        lms,
+        "SELECT code FROM registrations WHERE offering_id=?1 AND ?2 IS NOT NULL",
     ] {
         let mut statement = connection.prepare_cached(sql)?;
-        let rows = statement
-            .query_map(params![offering, year], |row| row.get::<_, String>(0))?
+        let printed = statement
+            .query_map(params![offering, year], |row| row.get::<_, Option<String>>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        for raw in rows {
-            let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-                continue;
+        for code in printed.into_iter().flatten() {
+            let code = if sql == lms {
+                lms_course_code(&code)
+            } else {
+                code
             };
-            if let Some(code) = value.get(field).and_then(Value::as_str) {
-                let code = if field == "shortname" {
-                    lms_course_code(code)
-                } else {
-                    code.to_owned()
-                };
-                if !code.is_empty() && !codes.contains(&code) {
-                    codes.push(code);
-                }
+            if !code.is_empty() && !codes.contains(&code) {
+                codes.push(code);
             }
         }
     }
@@ -122,21 +108,13 @@ pub(super) fn formal_of_keys(
         let Ok(lms_id) = lms_id.parse::<i64>() else {
             continue;
         };
-        // `lms_id` is the row's `$.lmsId`, indexed: a merge asks this for
-        // every LMS course, and reading every row's JSON each time made one
-        // course's edit wait on all of them.
-        let mut statement = connection.prepare_cached(
-            "SELECT json_extract(value,'$.shortname') FROM lms_courses WHERE lms_id=?1",
-        )?;
+        // A merge asks this for every LMS course.
+        let mut statement =
+            connection.prepare_cached("SELECT shortname FROM lms_courses WHERE lms_id=?1")?;
         let shortnames = statement
-            .query_map([lms_id], |row| row.get::<_, Option<String>>(0))?
+            .query_map([lms_id], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
-        codes.extend(
-            shortnames
-                .into_iter()
-                .flatten()
-                .map(|name| lms_course_code(&name)),
-        );
+        codes.extend(shortnames.iter().map(|name| lms_course_code(name)));
     }
     let mut formal = BTreeSet::new();
     for key in keys {

@@ -306,7 +306,7 @@ fn upload_readiness_checks_the_staged_bytes() {
     let photo = file(&image, "misleading.pdf");
     let document = file(&pdf, "misleading.jpg");
     let ready = |files: &[ExamUploadFile], limit: Option<u64>, reason: Option<&str>| {
-        assert_eq!(upload_readiness(files, limit).reason_key.as_deref(), reason);
+        assert_eq!(form::upload_readiness(files, limit).reason_key.as_deref(), reason);
     };
     ready(&[], None, Some("error.exam-share-upload-no-files"));
     ready(&[photo.clone(), document], None, Some("error.exam-share-upload-mixed"));

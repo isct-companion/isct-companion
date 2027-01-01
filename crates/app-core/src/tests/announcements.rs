@@ -39,7 +39,7 @@ fn a_closed_alert_stays_closed_across_reopen_and_one_that_may_not_be_closed_stay
         let (workspace, school, _) = data.view(&fields).unwrap();
         view(
             &school.announcements,
-            &workspace,
+            &workspace.settings.locale,
             &school.dismissed_announcements,
             at,
             running_app(),

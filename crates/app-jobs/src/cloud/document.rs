@@ -5,7 +5,7 @@ use super::{CloudCopy, CloudFuture, CloudProvider, CloudSyncError, CloudTranspor
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode, RuleError},
     merge::{document, old_copy},
-    workspace::backup::{parse_import, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION},
+    workspace::backup::{parse_import, MIN_BACKUP_SCHEMA_VERSION},
 };
 use automerge::AutoCommit;
 use serde_json::{json, Value};
@@ -21,6 +21,8 @@ pub(super) const CLOUD_FILE_NAME: &str = "IsctCompanion.automerge";
 const OLD_FILE_NAME: &str = "IsctCompanion.json";
 /// In the old file's records: the format they still have.
 const CONVERTED_FROM: &str = "convertedFrom";
+/// The first schema the old clients refuse. Local backup formats evolve independently.
+const CLOSED_SCHEMA: u64 = 11;
 pub(crate) const MAX_DOCUMENT_BYTES: usize = 25 * 1024 * 1024;
 /// Where Apple devices keep the objects: a record of this type for each, in
 /// this container's private database, with its bytes in an asset field. The
@@ -209,9 +211,14 @@ struct Kept {
     document: Option<AutoCommit>,
     /// The tags of the objects `document` was read from; none for the old file.
     tags: Vec<String>,
-    /// The old file with its format raised, and the tag of what it replaces.
-    fence: Option<(Vec<u8>, Vec<String>)>,
+    fence: Option<Fence>,
     old: bool,
+}
+
+/// The old file with its format raised, and the tag of what it replaces.
+struct Fence {
+    bytes: Vec<u8>,
+    replaces: Vec<String>,
 }
 
 impl<T: ObjectStore> DocumentCloud<T> {
@@ -225,32 +232,48 @@ impl<T: ObjectStore> DocumentCloud<T> {
     }
 
     async fn kept(&self, provider: CloudProvider) -> Result<Kept, DocumentError> {
+        let objects = self.objects(provider, CLOUD_FILE_NAME).await?;
+        if objects.is_empty() {
+            return self.kept_in_old_file(provider).await;
+        }
         let mut kept = Kept::default();
-        for object in self.objects(provider, CLOUD_FILE_NAME).await? {
+        for object in objects {
             join(&mut kept.document, read_document(&object.bytes)?)?;
             kept.tags.push(object.tag);
         }
-        if kept.document.is_some() {
-            return Ok(kept);
+        Ok(kept)
+    }
+
+    /// What a cloud without the document keeps: the old file's records, and
+    /// how to close that file unless it is closed already.
+    async fn kept_in_old_file(&self, provider: CloudProvider) -> Result<Kept, DocumentError> {
+        let objects = self.objects(provider, OLD_FILE_NAME).await?;
+        if objects.is_empty() {
+            let bytes = OldFile::closed(&self.device_name).fence()?;
+            let fence = Some(Fence { bytes, replaces: Vec::new() });
+            return Ok(Kept { fence, ..Kept::default() });
         }
-        let old = self.objects(provider, OLD_FILE_NAME).await?;
-        if old.is_empty() {
-            kept.fence = Some((OldFile::closed(&self.device_name).fence()?, Vec::new()));
-        }
+
+        let mut kept = Kept { old: true, ..Kept::default() };
         let mut fenced = false;
-        for object in old {
+        for object in objects {
             let file = OldFile::parse(&object.bytes)?;
             if let Some(found) = file.convert()? {
                 join(&mut kept.document, found)?;
             }
-            kept.old = true;
             fenced |= file.fenced();
             // An older version stops at any one of several files.
             if kept.fence.is_none() {
-                kept.fence = Some((file.fence()?, vec![object.tag]));
+                let bytes = file.fence()?;
+                kept.fence = Some(Fence {
+                    bytes,
+                    replaces: vec![object.tag],
+                });
             }
         }
-        kept.fence = kept.fence.filter(|_| !fenced);
+        if fenced {
+            kept.fence = None;
+        }
         Ok(kept)
     }
 
@@ -277,6 +300,7 @@ impl<T: ObjectStore> DocumentCloud<T> {
         mut local: AutoCommit,
         device: &str,
     ) -> Result<AutoCommit, DocumentError> {
+        ensure_supported(&local)?;
         for _ in 0..3 {
             let mut kept = self.kept(provider).await?;
             let known = kept.document.as_mut().map(document::version);
@@ -296,26 +320,32 @@ impl<T: ObjectStore> DocumentCloud<T> {
             if bytes.len() > MAX_DOCUMENT_BYTES {
                 return Err(DocumentError::TooLarge);
             }
-            // The old file first: an older version must not write to it once
-            // its content is in the document.
-            let mut wrote = Ok(());
-            if let Some((bytes, replaces)) = kept.fence {
-                let fence = self.store.write(provider, OLD_FILE_NAME, bytes, replaces);
-                wrote = fence.await;
-            }
-            if wrote.is_ok() {
-                let write = self
-                    .store
-                    .write(provider, CLOUD_FILE_NAME, bytes, kept.tags);
-                wrote = write.await;
-            }
-            match wrote {
+            match self.write(provider, bytes, kept.tags, kept.fence).await {
                 Ok(()) => return Ok(merged),
                 Err(DocumentError::Conflict) => continue,
                 Err(error) => return Err(error),
             }
         }
         Err(DocumentError::ConflictExhausted)
+    }
+
+    async fn write(
+        &self,
+        provider: CloudProvider,
+        document: Vec<u8>,
+        replaces: Vec<String>,
+        fence: Option<Fence>,
+    ) -> Result<(), DocumentError> {
+        // The old file first: an older version must not write to it once
+        // its content is in the document.
+        if let Some(Fence { bytes, replaces }) = fence {
+            self.store
+                .write(provider, OLD_FILE_NAME, bytes, replaces)
+                .await?;
+        }
+        self.store
+            .write(provider, CLOUD_FILE_NAME, document, replaces)
+            .await
     }
 }
 
@@ -358,9 +388,15 @@ fn join(held: &mut Option<AutoCommit>, mut other: AutoCommit) -> Result<(), Docu
 
 fn read_document(bytes: &[u8]) -> Result<AutoCommit, DocumentError> {
     let doc = AutoCommit::load(bytes).map_err(unreadable)?;
-    match document::format(&doc).map_err(unreadable)? {
+    ensure_supported(&doc)?;
+    Ok(doc)
+}
+
+fn ensure_supported(doc: &AutoCommit) -> Result<(), DocumentError> {
+    match document::format(doc).map_err(unreadable)? {
         found if found > document::FORMAT => Err(DocumentError::NewerFormat { found }),
-        _ => Ok(doc),
+        document::FORMAT => Ok(()),
+        _ => Err(DocumentError::InvalidFormat),
     }
 }
 
@@ -377,9 +413,7 @@ impl OldFile {
             return Err(DocumentError::InvalidFormat);
         }
         match file["document"]["schemaVersion"].as_u64() {
-            Some(found) if found > BACKUP_SCHEMA_VERSION => {
-                Err(DocumentError::NewerFormat { found })
-            }
+            Some(found) if found > CLOSED_SCHEMA => Err(DocumentError::NewerFormat { found }),
             Some(_) => Ok(Self(file)),
             None => Err(DocumentError::InvalidFormat),
         }
@@ -419,7 +453,7 @@ impl OldFile {
     fn fence(&self) -> Result<Vec<u8>, DocumentError> {
         let mut file = self.0.clone();
         file["document"][CONVERTED_FROM] = self.schema().into();
-        file["document"]["schemaVersion"] = BACKUP_SCHEMA_VERSION.into();
+        file["document"]["schemaVersion"] = CLOSED_SCHEMA.into();
         serde_json::to_vec(&file)
             .map_err(|error| DocumentError::failed(ErrorCode::Internal, error.to_string()))
     }

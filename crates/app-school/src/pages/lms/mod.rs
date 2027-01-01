@@ -1,4 +1,4 @@
-//! The LMS's pages. `content` and `resource` read what any Moodle serves;
+//! The LMS's pages. All but `timetable` read what any Moodle serves;
 //! `timetable` reads the dashboard block only this school's has. The
 //! transport owns HTTP; these modules only read bounded HTML.
 use app_rules::school::lms::LMS_PATH;
@@ -6,16 +6,22 @@ use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use std::sync::OnceLock;
 
-mod content;
+mod activity;
+mod course_page;
+mod forum;
+mod markup;
 mod resource;
 mod timetable;
+mod work;
 
-pub(crate) use content::{
-    course_page_bodies, forum_discussion_links, forum_posts, module_body, module_page_matches,
-    page_assign_state,
-};
+pub(crate) use activity::{module_body, module_page_matches};
+pub(crate) use course_page::{course_page_bodies, Place};
+pub(crate) use forum::{forum_discussion_links, forum_posts};
 pub(crate) use resource::parse_resource_page;
-pub(crate) use timetable::{read_timetable, timetable_filters, timetable_shape};
+pub(crate) use timetable::{
+    read_timetable, timetable_filters, timetable_shape, Slot, TimetableFilters, TimetableGrid,
+};
+pub(crate) use work::{page_work_state, work_state, WorkKind};
 
 fn selector(raw: &str) -> Option<Selector> {
     Selector::parse(raw).ok()
@@ -29,6 +35,17 @@ fn select_all<'a>(scope: ElementRef<'a>, raw: &str) -> Vec<ElementRef<'a>> {
 
 fn text_of(element: ElementRef<'_>) -> String {
     element.text().collect()
+}
+
+fn collapse_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn element_by_id<'a>(page: &'a Html, id: &str) -> Option<ElementRef<'a>> {
+    page.root_element()
+        .descendants()
+        .filter_map(ElementRef::wrap)
+        .find(|element| element.value().id() == Some(id))
 }
 
 fn child_elements<'a>(element: ElementRef<'a>) -> impl Iterator<Item = ElementRef<'a>> {

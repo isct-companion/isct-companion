@@ -4,14 +4,14 @@
 use crate::error::RuleError;
 use crate::rooms::RoomTable;
 use crate::schedule::course_scope::enrolments;
-use crate::text::locale::{pick, ContentLanguage};
-use crate::workspace::contracts::Course;
+use crate::text::locale::ContentLanguage;
+use crate::workspace::contracts::{Course, Offering, ScheduleEntry, Workspace};
 use crate::workspace::dates::Term;
-use crate::workspace::records::{array, text_or_empty as text};
 use crate::workspace::rows;
+#[cfg(debug_assertions)]
+use crate::workspace::school_records::RegistrationSlot;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeSet;
 
 /// How long a change is worth telling, e.g. once notifications are allowed.
@@ -45,22 +45,22 @@ impl RoomChange {
 /// The courses the person takes in the current or the next quarter: whose
 /// room changes are kept, and still told when the notice goes out. One they
 /// only plan or have withdrawn from is none of them.
-pub fn taken_courses(workspace: &Value) -> Result<Vec<Course>, RuleError> {
-    let current = Term::parse(text(workspace, "currentTerm")).map_err(|e| e.to_string())?;
+pub fn taken_courses(workspace: &Workspace) -> Result<Vec<&Course>, RuleError> {
+    let current = Term::parse(&workspace.current_term).map_err(|e| e.to_string())?;
     let terms = [current, current.next()].map(|term| term.to_string());
     let ids: BTreeSet<_> = enrolments(workspace)
         .filter(|row| terms.contains(&row.term_id))
-        .map(|row| row.course_id)
+        .map(|row| row.course_id.as_str())
         .collect();
-    Ok(rows::all::<Course>(workspace)
-        .filter(|course| ids.contains(&course.meta.id))
+    Ok(rows::visible(&workspace.courses)
+        .filter(|course| ids.contains(course.meta.id.as_str()))
         .collect())
 }
 
 /// The rooms that differ between two versions of an offering, for the slots
 /// both have, intensive and unscheduled ones too. A slot without a room
 /// (mostly live online) has none to name on one side, so it is no room change.
-pub fn changed_rooms(table: &RoomTable, old: &Value, new: &Value) -> Vec<(String, String)> {
+pub fn changed_rooms(table: &RoomTable, old: &Offering, new: &Offering) -> Vec<(String, String)> {
     let mut changed = Vec::new();
     for (slot, before) in slots(old) {
         let pair = (before, slot_rooms(new, slot));
@@ -75,28 +75,22 @@ pub fn changed_rooms(table: &RoomTable, old: &Value, new: &Value) -> Vec<(String
     changed
 }
 
-fn same_catalog_slot(a: &Value, b: &Value) -> bool {
-    ["kind", "label", "day", "periods"]
-        .iter()
-        .all(|field| a[field] == b[field])
-}
-
 /// One row per syllabus slot, in school order, even when each room has its own row.
-pub(crate) fn slots(offering: &Value) -> impl Iterator<Item = (&Value, String)> {
-    let rows = array(offering, "schedule");
+pub(crate) fn slots(offering: &Offering) -> impl Iterator<Item = (&ScheduleEntry, String)> {
+    let rows = &offering.schedule;
     rows.iter().enumerate().filter_map(move |(i, slot)| {
-        if rows[..i].iter().any(|other| same_catalog_slot(other, slot)) {
+        if rows[..i].iter().any(|other| other.same_slot(slot)) {
             return None;
         }
         Some((slot, slot_rooms(offering, slot)))
     })
 }
 
-fn slot_rooms(offering: &Value, slot: &Value) -> String {
+fn slot_rooms(offering: &Offering, slot: &ScheduleEntry) -> String {
     let mut rooms = Vec::new();
-    for room in array(offering, "schedule")
-        .iter()
-        .filter(|entry| same_catalog_slot(entry, slot))
+    let entries = offering.schedule.iter();
+    for room in entries
+        .filter(|entry| entry.same_slot(slot))
         .filter_map(printed_room)
     {
         if !rooms.contains(&room) {
@@ -108,10 +102,10 @@ fn slot_rooms(offering: &Value, slot: &Value) -> String {
 
 /// The rooms `offering` names for slots without a weekly time, as the
 /// syllabus prints them.
-pub fn untimed_rooms(offering: &Value) -> Vec<String> {
-    array(offering, "schedule")
-        .iter()
-        .filter(|entry| entry["kind"] != "weekly")
+pub fn untimed_rooms(offering: &Offering) -> Vec<String> {
+    let entries = offering.schedule.iter();
+    entries
+        .filter(|entry| !matches!(entry, ScheduleEntry::Weekly { .. }))
         .filter_map(printed_room)
         .map(str::to_owned)
         .collect()
@@ -119,26 +113,23 @@ pub fn untimed_rooms(offering: &Value) -> Vec<String> {
 
 /// The room of a catalog schedule entry. The syllabus prints it in Japanese
 /// only, so it reads the same in every content language.
-pub fn printed_room(entry: &Value) -> Option<&str> {
-    pick(entry.get("room"), ContentLanguage::Ja)
+pub fn printed_room(entry: &ScheduleEntry) -> Option<&str> {
+    entry.room()?.pick(ContentLanguage::Ja)
 }
 
 /// A weekly catalog slot on the registration slot's day with a period in
 /// common.
 #[cfg(debug_assertions)]
-pub fn same_slot(entry: &Value, slot: &Value) -> bool {
+pub fn same_slot(entry: &ScheduleEntry, slot: &RegistrationSlot) -> bool {
     const DAYS: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
-    let span = |row: &Value| {
-        let periods = array(row, "periods").iter().filter_map(Value::as_u64);
-        periods.clone().min().zip(periods.max())
+    let ScheduleEntry::Weekly { day, periods: (from, to), .. } = entry else {
+        return false;
     };
-    let day = DAYS
-        .iter()
-        .zip(1..)
-        .find(|(day, _)| **day == text(slot, "day"));
-    entry["kind"] == "weekly"
-        && day.is_some_and(|(_, day)| entry["day"].as_u64() == Some(day))
-        && span(entry)
-            .zip(span(slot))
-            .is_some_and(|((from, to), (start, end))| start <= to && from <= end)
+    let printed = slot.day.as_deref().unwrap_or_default();
+    let on_day = (1..)
+        .zip(DAYS)
+        .any(|(number, name)| number == *day && name == printed);
+    let periods = slot.periods.as_deref().unwrap_or_default().iter();
+    let span = periods.clone().min().zip(periods.max());
+    on_day && span.is_some_and(|(start, end)| *start <= u64::from(*to) && u64::from(*from) <= *end)
 }

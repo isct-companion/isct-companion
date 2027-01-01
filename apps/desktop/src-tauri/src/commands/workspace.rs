@@ -1,3 +1,4 @@
+//! The one command that changes the person's data.
 use crate::CommandError;
 use crate::{core_ports, require_local_main, run_data_command};
 use app_core::workspace::{WorkspaceCommit, WorkspaceIntent};

@@ -1,12 +1,11 @@
 //! School records read models evaluate beside the workspace, which does not
 //! carry them.
 use crate::announcements::feed::Announcement;
+use crate::freshness::records::FreshnessRecords;
 use crate::rooms::Rooms;
-use crate::schedule::course_rooms::RoomChange;
-use crate::workspace::contracts::{ClassFormat, Exam};
+use crate::schedule::course_rooms::{untimed_rooms, RoomChange};
+use crate::workspace::contracts::{ClassFormat, Exam, Offering};
 use serde::Serialize;
-#[cfg(test)]
-use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -18,6 +17,16 @@ pub struct CatalogEntry {
     /// The rooms its slots without a weekly time name, as the syllabus
     /// prints them: an intensive course's, or one still unscheduled.
     pub untimed_rooms: Vec<String>,
+}
+
+impl From<Offering> for CatalogEntry {
+    fn from(offering: Offering) -> Self {
+        Self {
+            untimed_rooms: untimed_rooms(&offering),
+            code: offering.code,
+            format: ClassFormat { kinds: offering.format.kinds },
+        }
+    }
 }
 
 /// The published exam timetable: its visible rows, in id order, and where each
@@ -72,50 +81,12 @@ pub struct SchoolReads {
     pub room_changes: Vec<RoomChange>,
     pub announcements: Vec<Announcement>,
     pub dismissed_announcements: Vec<String>,
+    /// How old each key's data is; empty for a view that does not ask for it.
+    pub freshness: FreshnessRecords,
 }
 
 impl SchoolReads {
     pub(crate) fn offering(&self, id: &str) -> Option<&CatalogEntry> {
         self.catalog.get(id)
-    }
-
-    /// The school records a test workspace lists under the fields the
-    /// workspace once carried them in.
-    #[cfg(test)]
-    pub(crate) fn fixture(workspace: &Value) -> Self {
-        use crate::{
-            schedule::course_rooms::untimed_rooms,
-            text::locale::ContentLanguage,
-            workspace::records::{array, visible},
-        };
-        let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
-        Self {
-            catalog: array(workspace, "offerings")
-                .iter()
-                .map(|offering| {
-                    let format = serde_json::from_value(offering["format"].clone())
-                        .unwrap_or(ClassFormat { kinds: Vec::new() });
-                    (
-                        text(offering, "id"),
-                        CatalogEntry {
-                            code: text(offering, "code"),
-                            format,
-                            untimed_rooms: untimed_rooms(offering),
-                        },
-                    )
-                })
-                .collect(),
-            rooms: Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
-            room_changes: Vec::new(),
-            announcements: Vec::new(),
-            dismissed_announcements: Vec::new(),
-            exams: Arc::new(ExamTimetable::new(
-                array(workspace, "exams")
-                    .iter()
-                    .filter(|row| visible(row))
-                    .map(|row| serde_json::from_value(row.clone()).unwrap())
-                    .collect(),
-            )),
-        }
     }
 }

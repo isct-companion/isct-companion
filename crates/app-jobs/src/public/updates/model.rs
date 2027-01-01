@@ -1,3 +1,4 @@
+//! An update as the shells show it.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

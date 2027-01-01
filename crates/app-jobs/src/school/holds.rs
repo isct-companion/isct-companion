@@ -76,6 +76,21 @@ impl Default for Facts {
     }
 }
 
+impl Facts {
+    /// Why nothing on `lane` may run now, whoever asks for it.
+    fn lane_hold(&self, lane: Lane, now: DateTime<Utc>) -> Option<Held> {
+        if self.presence.resetting {
+            return Some(Held::Resetting);
+        }
+        if self.network == Network::Offline {
+            return Some(Held::Offline);
+        }
+        let host = lane.host().name();
+        let until = *self.paused.get(host).filter(|until| **until > now)?;
+        Some(Held::HostPaused { host: host.into(), until })
+    }
+}
+
 /// A read that ended waiting (`KeyEnd::Blocked`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Waited {
@@ -133,6 +148,34 @@ impl Credentials {
             Credential::Site(site) => account.sites.contains(&site),
         }
     }
+
+    /// Why a read of `profile`'s account over `path` waits for the account,
+    /// derived from the credential facts alone: no admission, or every
+    /// credential on the path known unusable while neither the identity's
+    /// silent SSO nor a sign-in may get a new one.
+    fn account_hold(
+        &self,
+        profile: SchoolAuthProfile,
+        path: &[Credential],
+        now: DateTime<Utc>,
+    ) -> Option<Held> {
+        let account = self.account(profile);
+        let wait = |wait: AccountWait| Held::Account { profile, wait };
+        if !account.admitted {
+            return Some(wait(AccountWait::Person));
+        }
+        let usable = |credential: &Credential| self.usable(account, *credential);
+        if account.identity || path.iter().any(usable) {
+            return None;
+        }
+        match account.sign_in {
+            SignInAdmission::Person => Some(wait(AccountWait::Person)),
+            SignInAdmission::Paused { until } if until > now => {
+                Some(wait(AccountWait::Paused { until }))
+            }
+            SignInAdmission::Allowed | SignInAdmission::Paused { .. } => None,
+        }
+    }
 }
 
 /// The one table of which credentials a read of `key` at `depth` can use,
@@ -170,72 +213,8 @@ pub(crate) fn usable_path(key: &Key, depth: Depth, token: &TokenFact) -> Vec<Cre
         .collect()
 }
 
-/// Why `key` at `depth` waits for its account's credentials, if it does.
-/// The account's admission comes first: without it no token or cookie is
-/// used. Then the key waits only if every credential on its path is known
-/// unusable and neither the identity's silent SSO nor a sign-in may get a
-/// new session; the sign-in's admission says what it waits for. This key
-/// at this depth, if its own read ended waiting under the facts as they
-/// still are, waits again (no re-lease until they move); that record never
-/// holds another key.
-fn credential_hold(
-    key: &Key,
-    depth: Depth,
-    facts: &Facts,
-    credentials: &Credentials,
-    now: DateTime<Utc>,
-) -> Option<Held> {
-    let profile = profile_of(key.dataset)?;
-    let path = usable_path(key, depth, &credentials.token);
-    account_hold(profile, &path, credentials, now).or_else(|| {
-        facts
-            .waited
-            .get(&(key.clone(), depth))
-            .filter(|waited| waited.version == credentials.version)
-            .filter(|waited| {
-                !matches!(
-                    waited.held,
-                    Held::Account { wait: AccountWait::Paused { until }, .. } if until <= now
-                )
-            })
-            .map(|waited| waited.held.clone())
-    })
-}
-
-/// Why a read of `profile`'s account over `path` waits for the account,
-/// derived from the credential facts alone: no admission, or every
-/// credential on the path known unusable while neither the identity's
-/// silent SSO nor a sign-in may get a new one.
-fn account_hold(
-    profile: SchoolAuthProfile,
-    path: &[Credential],
-    credentials: &Credentials,
-    now: DateTime<Utc>,
-) -> Option<Held> {
-    let account = credentials.account(profile);
-    let wait = |wait: AccountWait| Held::Account { profile, wait };
-    if !account.admitted {
-        return Some(wait(AccountWait::Person));
-    }
-    let recoverable = path
-        .iter()
-        .any(|credential| credentials.usable(account, *credential))
-        || account.identity;
-    if recoverable {
-        return None;
-    }
-    match account.sign_in {
-        SignInAdmission::Allowed => None,
-        SignInAdmission::Person => Some(wait(AccountWait::Person)),
-        SignInAdmission::Paused { until } if until > now => {
-            Some(wait(AccountWait::Paused { until }))
-        }
-        SignInAdmission::Paused { .. } => None,
-    }
-}
-
 /// Why a one-off read (`sync::ReadRequest`) on `lane` over `path` may
-/// not run now: the rules of [`hold`] at Interactive priority, with the
+/// not run now: the rules of [`Holds::hold`] at Interactive priority, with the
 /// account's facts for `path` when `credentials` are the sessions'.
 #[cfg(any(test, feature = "agent"))]
 pub(crate) fn request_hold(
@@ -245,67 +224,76 @@ pub(crate) fn request_hold(
     credentials: Option<&Credentials>,
     now: DateTime<Utc>,
 ) -> Option<Held> {
-    if facts.presence.resetting {
-        return Some(Held::Resetting);
-    }
-    if facts.network == Network::Offline {
-        return Some(Held::Offline);
-    }
-    let host = lane.host().name();
-    if let Some(until) = facts.paused.get(host).filter(|until| **until > now) {
-        return Some(Held::HostPaused { host: host.into(), until: *until });
-    }
-    if let (Some((profile, path)), Some(credentials)) = (account, credentials) {
-        if let Some(held) = account_hold(profile, path, credentials, now) {
-            return Some(held);
-        }
-    }
-    facts.presence.suspended.then_some(Held::Background)
+    facts
+        .lane_hold(lane, now)
+        .or_else(|| {
+            let (profile, path) = account?;
+            credentials?.account_hold(profile, path, now)
+        })
+        .or_else(|| facts.presence.suspended.then_some(Held::Background))
 }
 
-/// Why a due key may not be leased now, most fundamental reason first.
-/// `plan` and the engine's lease both ask it, the lease with the facts as
-/// they are at that moment.
-pub(crate) fn hold(
-    key: &Key,
-    priority: Priority,
-    depth: Depth,
-    inputs: &Inputs,
-    facts: &Facts,
-    credentials: &Credentials,
-    now: DateTime<Utc>,
-) -> Option<Held> {
-    let dataset = key.dataset;
-    if facts.presence.resetting {
-        return Some(Held::Resetting);
-    }
-    if facts.network == Network::Offline {
-        return Some(Held::Offline);
-    }
-    let host = Lane::of(dataset).host().name();
-    if let Some(until) = facts.paused.get(host).filter(|until| **until > now) {
-        return Some(Held::HostPaused { host: host.into(), until: *until });
-    }
-    if let Some(held) = credential_hold(key, depth, facts, credentials, now) {
-        return Some(held);
-    }
-    if facts.presence.suspended || (!facts.presence.foreground && !can_run_in_background(dataset)) {
-        return Some(Held::Background);
-    }
-    if priority < Priority::Interactive {
-        // The campus map and the announcements use cellular too, as their
-        // owner asked.
-        if facts.network == Network::Cellular
-            && !inputs.allow_cellular
-            && !app_rules::freshness::reference::raised(key)
-            && dataset != Dataset::Announcements
-        {
-            return Some(Held::Cellular);
+/// What says whether a due key may be leased, as it stands at `now`. The plan
+/// and the engine's lease both ask, the lease with the facts of that moment.
+pub(crate) struct Holds<'a> {
+    pub(crate) inputs: &'a Inputs,
+    pub(crate) facts: &'a Facts,
+    pub(crate) credentials: &'a Credentials,
+    pub(crate) now: DateTime<Utc>,
+}
+
+impl Holds<'_> {
+    /// Why a due key may not be leased now, most fundamental reason first.
+    pub(crate) fn hold(&self, key: &Key, priority: Priority, depth: Depth) -> Option<Held> {
+        let facts = self.facts;
+        if let Some(held) = facts.lane_hold(Lane::of(key.dataset), self.now) {
+            return Some(held);
         }
-        if facts.power_saver {
-            return Some(Held::PowerSaver);
+        if let Some(held) = self.credential_hold(key, depth) {
+            return Some(held);
         }
+        let presence = &facts.presence;
+        if presence.suspended || (!presence.foreground && !can_run_in_background(key.dataset)) {
+            return Some(Held::Background);
+        }
+        if priority < Priority::Interactive {
+            // The campus map and the announcements use cellular too, as their
+            // owner asked.
+            if facts.network == Network::Cellular
+                && !self.inputs.allow_cellular
+                && !app_rules::freshness::reference::raised(key)
+                && key.dataset != Dataset::Announcements
+            {
+                return Some(Held::Cellular);
+            }
+            if facts.power_saver {
+                return Some(Held::PowerSaver);
+            }
+        }
+        // Last: every reason above holds the prerequisite as well.
+        missing_prerequisite(key, self.inputs).map(|_| Held::Prerequisite)
     }
-    // Last: every reason above holds the prerequisite as well.
-    missing_prerequisite(key, inputs).map(|_| Held::Prerequisite)
+
+    /// Why `key` at `depth` waits for its account's credentials, if it does.
+    /// The account's admission comes first: without it no token or cookie is
+    /// used. Then the key waits only if every credential on its path is known
+    /// unusable and neither the identity's silent SSO nor a sign-in may get a
+    /// new session; the sign-in's admission says what it waits for. This key
+    /// at this depth, if its own read ended waiting under the facts as they
+    /// still are, waits again (no re-lease until they move); that record never
+    /// holds another key.
+    fn credential_hold(&self, key: &Key, depth: Depth) -> Option<Held> {
+        let profile = profile_of(key.dataset)?;
+        let path = usable_path(key, depth, &self.credentials.token);
+        if let Some(held) = self.credentials.account_hold(profile, &path, self.now) {
+            return Some(held);
+        }
+        let waited = self.facts.waited.get(&(key.clone(), depth))?;
+        let pause_is_over = matches!(
+            waited.held,
+            Held::Account { wait: AccountWait::Paused { until }, .. } if until <= self.now
+        );
+        let still_waits = waited.version == self.credentials.version && !pause_is_over;
+        still_waits.then(|| waited.held.clone())
+    }
 }

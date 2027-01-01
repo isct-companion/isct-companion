@@ -16,7 +16,7 @@ merge behavior are deliberately out of scope.
 | Changes to single class sessions and added class dates, one record per change                   | User                  | SQLite user table (`session_records`)                           | Explicit soft delete only; an undo deletes its own records      |
 | Markdown course notes                                                                           | Local user            | Course notes directory, in no backup or cloud copy              | Never removed by cache cleanup                                  |
 | Downloaded school attachments and thumbnails                                                    | Cache                 | Course materials directory / memory                             | May be evicted by cache policy                                  |
-| Merged courses and the memberships their quarters imply                                         | Derived cache         | SQLite school-cache tables (`merged_rows`)                      | May be rebuilt                                                  |
+| Merged courses and the memberships their quarters imply                                         | Derived cache         | SQLite school-cache tables (`merged_*`)                         | May be rebuilt                                                  |
 | Room changes of the person's courses, for the reminder plan                                     | Derived cache         | SQLite school-cache tables (`room_changes`)                     | Told for two days; an earlier change cannot be rebuilt          |
 | Search indexes and parsed projections                                                           | Derived cache         | SQLite FTS / memory                                             | May be rebuilt                                                  |
 | Appearance, locale, school content language, active view, download path and refresh preferences | Device                | Device settings                                                 | Local to one device                                             |
@@ -34,11 +34,33 @@ refused untouched. User format 4 added `session_records`: class-session changes
 of the older format (`scheduleOverrides` rows of a class, and a course's
 `extraClasses`) are converted into it as ordinary edits after the store opens
 and after a copy is merged or restored. Corrections of the exam timetable stay
-in `scheduleOverrides`. User format 5 added `user_document` (below). Ownership
-is by table: a backup holds the user tables only, and cloud sync the user
-document. Because a damaged file would take the user tables
-with the caches, daily maintenance keeps the copy above, in the format Settings
-imports.
+in `scheduleOverrides`. User format 5 added `user_document`.
+
+## Upgrade and version boundaries
+
+The store upgrades user formats 3 through 10 to 11 and school formats
+through 19/20 to 21/22 for the same build. The schema copies and the version
+stamp commit together. A failed copy leaves the previous tables available for
+a retry. Changes to a device's SQLite layout require no change to a peer's
+store. Two clients never open the same database.
+
+- `synced_settings` holds the settings generated from Automerge. The wire key
+  stays `settings`. Device identity, device preferences and local state live in
+  `local_settings`. School identity belongs to `school_identity` and a cache
+  reset clears it. Neither device nor school settings enter the user document.
+- Course credit components are numeric columns. A department's recommendations
+  live once in `recommended_courses`, in guide order. Catalog search uses the
+  offering's stable local integer key. No replicated id depends on that key.
+- JSON backups have their own schema version. The importer reads versions 6
+  through 12. Version 12 requires an `unread` array for records, tables and
+  settings the exporting version cannot read. Older importers reject the file
+  instead of treating those records as missing. Restore honours deletions and
+  explicit clears, preserves unknown fields an older copy lacks, and stops if
+  the academic setup cannot be read.
+
+Only the user document syncs. Local tasks and course identity mappings stay on
+the device. Daily maintenance keeps a JSON backup of the user's synced records
+and preferences in case the database file is damaged.
 
 ## The user document
 
@@ -48,6 +70,21 @@ user tables and the synced settings rows are generated from it
 (`app-local`'s `store/user_document.rs`): a write goes into the document first,
 and nothing else writes them. Cloud copies, imports, restores and other
 devices' edits all reach the store as a document that is merged into this one.
+
+Before the Rust rewrite, all devices must run the same version. Upgrade them
+all before resuming sync. From the rewrite onward we recommend keeping versions
+aligned. Different releases can sync while they share Automerge format 11.
+An older client may hide records it cannot read. They stay in Automerge and
+keep their local revision in `user_hidden_revisions` until they return.
+A peer with an incompatible format stops the sync before any write.
+
+For a column on a user table generated from Automerge, update the Rust struct,
+its `record!` mapping and `COLUMN_SCHEMA`, then bump `USER_SCHEMA_VERSION`.
+The upgrade regenerates changed tables from the document and carries revisions
+forward. Give new fields a default or use `Option`. Keep the serialized name
+when renaming a Rust field. Retiring a field leaves its key in the document
+for other devices. Changing a key's meaning or how fields merge requires a
+separate compatibility review and may require a new document format.
 
 - Each field is one key, `<table>/<record id>/<field>` (`merge/document.rs`,
   `merge/units.rs`). Changes of different fields all stay. Fields that only mean
@@ -86,11 +123,11 @@ no tombstones.
 - **Clear school caches and resync** deletes the school, reference and derived
   caches (every school-cache table, `offerings`, `offerings_fts`),
   `dataset_state`, `sync_runs`,
-  the cache settings rows (`kyomuAcademicIdentity`, `kyomuSearchOptions:*`)
+  the `school_identity` table
   and the LMS token. Options
   also remove the school WebView cookies and downloaded attachments. User
   tables, overlays, subscriptions (kind, URL, on/off), scheduled tasks, settings,
-  saved credentials, notes and `course_identity_map` (the course ids overlays and
+  saved credentials, notes and `course_keys` (the course ids overlays and
   plans point at) stay.
 - **Full reset** deletes every table and settings row, the saved school
   credentials and the WebView cookies, then writes first-launch defaults with a

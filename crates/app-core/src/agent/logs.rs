@@ -1,3 +1,4 @@
+//! The tool that answers the app's own diagnostic log.
 use super::registry::{Effect, Tool};
 use super::{AgentError, Context};
 use app_infra::diagnostics::{snapshot_page, LogSnapshot};

@@ -6,11 +6,10 @@
 //! undergraduate profiles by accident.
 
 use crate::error::StudyProfileError;
+use crate::workspace::contracts::{Offering, Workspace};
 use crate::workspace::dates::Term;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::collections::HashSet;
 use std::sync::LazyLock;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -137,15 +136,19 @@ impl CourseEligibility {
         }
     }
 
-    fn ruled(
-        status: CourseEligibilityStatus,
-        reason: CourseEligibilityReason,
-        rule: EligibilityRule,
-    ) -> Self {
+    /// What `rule` decides of a course it applies to, where its source covers
+    /// the academic `year`.
+    fn ruled(rule: EligibilityRule, year: i32) -> Self {
+        let evidence = rule.evidence();
+        let (status, reason) = if evidence.academic_year == year {
+            rule.decision()
+        } else {
+            (CourseEligibilityStatus::Unknown, CourseEligibilityReason::RuleYearUnsupported)
+        };
         Self {
             status,
             reason,
-            rule: Some(rule.evidence()),
+            rule: Some(evidence),
         }
     }
 }
@@ -178,12 +181,42 @@ impl CourseEligibilityRuleId {
             source_url: source_url.to_string(),
         }
     }
+
+    fn decision(self) -> (CourseEligibilityStatus, CourseEligibilityReason) {
+        use CourseEligibilityReason as Reason;
+        use CourseEligibilityStatus::{Ineligible, Unknown};
+        match self {
+            Self::UndergraduateFirstYearCourseLevel => {
+                (Ineligible, Reason::UndergraduateFirstYearUpperLevel)
+            }
+            Self::MasterFirstSemesterHumanities => {
+                (Ineligible, Reason::MasterFirstSemesterHumanitiesUpperLevel)
+            }
+            Self::GraduateDoctoralLevelApproval => {
+                (Unknown, Reason::GraduateCourseApprovalRequired)
+            }
+            Self::MasterLeadershipPracticumPrerequisite => {
+                (Unknown, Reason::LeadershipWorkshopGradeRequired)
+            }
+            Self::DoctoralAcademicLiteracyFirstSemester => {
+                (Unknown, Reason::DoctoralFirstSemesterGenerallyRestricted)
+            }
+            Self::DoctoralAcademicFirstSemester => {
+                (Ineligible, Reason::DoctoralFirstSemesterRestricted)
+            }
+            Self::DoctoralAcademicTrainingApplication => {
+                (Unknown, Reason::SeparateApplicationRequired)
+            }
+        }
+    }
 }
 
-/// A sortable `YYYY-nQ` key. Invalid terms stay outside eligibility decisions.
-fn term_key(term: &str) -> Option<(i32, u8)> {
-    let term = Term::parse(term).ok()?;
-    Some((term.year, term.quarter))
+impl StudyEnrollment {
+    /// The term it starts in. An invalid one stays outside eligibility
+    /// decisions.
+    fn admitted(&self) -> Option<Term> {
+        Term::parse(&self.admitted_term).ok()
+    }
 }
 
 /// Validate and canonicalize an enrollment history before it is persisted.
@@ -191,41 +224,29 @@ pub fn canonicalize_study_enrollments(
     enrollments: &mut [StudyEnrollment],
 ) -> Result<(), StudyProfileError> {
     for enrollment in enrollments.iter() {
-        if term_key(&enrollment.admitted_term).is_none() {
-            return Err(StudyProfileError::InvalidAdmissionTerm {
-                term: enrollment.admitted_term.clone(),
-            });
+        if enrollment.admitted().is_none() {
+            let term = enrollment.admitted_term.clone();
+            return Err(StudyProfileError::InvalidAdmissionTerm { term });
         }
-        if enrollment
-            .entry_grade
-            .is_some_and(|grade| grade == 0 || grade > 9)
-        {
+        let grade = enrollment.entry_grade;
+        if grade.is_some_and(|grade| !(1..=9).contains(&grade)) {
             return Err(StudyProfileError::InvalidEntryGrade);
         }
     }
-    enrollments.sort_by_key(|enrollment| term_key(&enrollment.admitted_term));
-    let mut terms = HashSet::new();
-    if let Some(duplicate) = enrollments
-        .iter()
-        .filter_map(|enrollment| {
-            term_key(&enrollment.admitted_term).map(|key| (key, enrollment.admitted_term.as_str()))
-        })
-        .find(|(key, _)| !terms.insert(*key))
-    {
-        return Err(StudyProfileError::DuplicateAdmissionTerm { term: duplicate.1.to_string() });
+    enrollments.sort_by_key(StudyEnrollment::admitted);
+    let mut pairs = enrollments.windows(2);
+    if let Some(pair) = pairs.find(|pair| pair[0].admitted() == pair[1].admitted()) {
+        let term = pair[1].admitted_term.clone();
+        return Err(StudyProfileError::DuplicateAdmissionTerm { term });
     }
     Ok(())
 }
 
-fn history(workspace: &Value) -> Result<Vec<StudyEnrollment>, CourseEligibilityReason> {
-    let Some(value) = workspace.pointer("/academicProfile/studyEnrollments") else {
-        return Err(CourseEligibilityReason::AcademicIdentityMissing);
-    };
-    let mut enrollments: Vec<StudyEnrollment> = serde_json::from_value(value.clone())
-        .map_err(|_| CourseEligibilityReason::InvalidStudyHistory)?;
-    if enrollments.is_empty() {
-        return Err(CourseEligibilityReason::AcademicIdentityMissing);
-    }
+fn history(workspace: &Workspace) -> Result<Vec<StudyEnrollment>, CourseEligibilityReason> {
+    let enrollments = workspace.academic_profile.study_enrollments.clone();
+    let mut enrollments = enrollments
+        .filter(|enrollments| !enrollments.is_empty())
+        .ok_or(CourseEligibilityReason::AcademicIdentityMissing)?;
     canonicalize_study_enrollments(&mut enrollments)
         .map_err(|_| CourseEligibilityReason::InvalidStudyHistory)?;
     Ok(enrollments)
@@ -252,151 +273,6 @@ fn course_code(code: &str) -> Option<CourseCode> {
     })
 }
 
-fn first_semester(admitted_term: (i32, u8), planned_term: (i32, u8)) -> bool {
-    if admitted_term.1 <= 2 {
-        planned_term.0 == admitted_term.0 && planned_term.1 <= 2
-    } else {
-        planned_term.0 == admitted_term.0 && planned_term.1 >= 3
-    }
-}
-
-fn supported_rule_year(actual: i32, rule: EligibilityRule) -> Option<CourseEligibility> {
-    (actual != rule.evidence().academic_year).then(|| {
-        CourseEligibility::ruled(
-            CourseEligibilityStatus::Unknown,
-            CourseEligibilityReason::RuleYearUnsupported,
-            rule,
-        )
-    })
-}
-
-fn undergraduate_eligibility(
-    enrollment: &StudyEnrollment,
-    admitted_term: (i32, u8),
-    planned_term: (i32, u8),
-    code: &CourseCode,
-) -> CourseEligibility {
-    match enrollment.entry_kind {
-        StudyEntryKind::Transfer => CourseEligibility::allowed(),
-        StudyEntryKind::Unknown => {
-            CourseEligibility::unknown(CourseEligibilityReason::EntryDetailsMissing)
-        }
-        StudyEntryKind::Regular => {
-            let Some(grade) = enrollment.entry_grade else {
-                return CourseEligibility::unknown(CourseEligibilityReason::EntryDetailsMissing);
-            };
-            if grade != 1 || planned_term.0 != admitted_term.0 || code.level < 200 {
-                return CourseEligibility::allowed();
-            }
-            let rule = EligibilityRule::UndergraduateFirstYearCourseLevel;
-            if let Some(unsupported) = supported_rule_year(admitted_term.0, rule) {
-                return unsupported;
-            }
-            CourseEligibility::ruled(
-                CourseEligibilityStatus::Ineligible,
-                CourseEligibilityReason::UndergraduateFirstYearUpperLevel,
-                rule,
-            )
-        }
-    }
-}
-
-fn master_eligibility(
-    admitted_term: (i32, u8),
-    planned_term: (i32, u8),
-    code: &CourseCode,
-) -> CourseEligibility {
-    if code.unit == "LAH" && code.level >= 500 && first_semester(admitted_term, planned_term) {
-        let rule = EligibilityRule::MasterFirstSemesterHumanities;
-        if let Some(unsupported) = supported_rule_year(admitted_term.0, rule) {
-            return unsupported;
-        }
-        return CourseEligibility::ruled(
-            CourseEligibilityStatus::Ineligible,
-            CourseEligibilityReason::MasterFirstSemesterHumanitiesUpperLevel,
-            rule,
-        );
-    }
-    if code.level >= 600 {
-        let rule = EligibilityRule::GraduateDoctoralLevelApproval;
-        if let Some(unsupported) = supported_rule_year(planned_term.0, rule) {
-            return unsupported;
-        }
-        return CourseEligibility::ruled(
-            CourseEligibilityStatus::Unknown,
-            CourseEligibilityReason::GraduateCourseApprovalRequired,
-            rule,
-        );
-    }
-    if matches!(code.base.as_str(), "LAH.C402" | "LAH.C501") {
-        let rule = EligibilityRule::MasterLeadershipPracticumPrerequisite;
-        if let Some(unsupported) = supported_rule_year(planned_term.0, rule) {
-            return unsupported;
-        }
-        return CourseEligibility::ruled(
-            CourseEligibilityStatus::Unknown,
-            CourseEligibilityReason::LeadershipWorkshopGradeRequired,
-            rule,
-        );
-    }
-    CourseEligibility::allowed()
-}
-
-fn professional_eligibility(planned_term: (i32, u8), code: &CourseCode) -> CourseEligibility {
-    if code.level < 600 {
-        return CourseEligibility::allowed();
-    }
-    let rule = EligibilityRule::GraduateDoctoralLevelApproval;
-    if let Some(unsupported) = supported_rule_year(planned_term.0, rule) {
-        return unsupported;
-    }
-    CourseEligibility::ruled(
-        CourseEligibilityStatus::Unknown,
-        CourseEligibilityReason::GraduateCourseApprovalRequired,
-        rule,
-    )
-}
-
-fn doctoral_eligibility(
-    admitted_term: (i32, u8),
-    planned_term: (i32, u8),
-    code: &CourseCode,
-) -> CourseEligibility {
-    let first_semester_rule = match code.base.as_str() {
-        "ENT.A621" => Some((
-            EligibilityRule::DoctoralAcademicLiteracyFirstSemester,
-            CourseEligibilityStatus::Unknown,
-            CourseEligibilityReason::DoctoralFirstSemesterGenerallyRestricted,
-        )),
-        "ENT.A631" | "ENT.A635" | "ENT.A639" | "ENT.A641" | "ENT.A642" | "ENT.A643" => Some((
-            EligibilityRule::DoctoralAcademicFirstSemester,
-            CourseEligibilityStatus::Ineligible,
-            CourseEligibilityReason::DoctoralFirstSemesterRestricted,
-        )),
-        _ => None,
-    };
-    if first_semester(admitted_term, planned_term) {
-        if let Some((rule, status, reason)) = first_semester_rule {
-            if let Some(unsupported) = supported_rule_year(admitted_term.0, rule) {
-                return unsupported;
-            }
-            return CourseEligibility::ruled(status, reason, rule);
-        }
-    }
-    if matches!(code.base.as_str(), "ENT.A635" | "ENT.A639") {
-        let rule = EligibilityRule::DoctoralAcademicTrainingApplication;
-        if let Some(unsupported) = supported_rule_year(planned_term.0, rule) {
-            return unsupported;
-        }
-        return CourseEligibility::ruled(
-            CourseEligibilityStatus::Unknown,
-            CourseEligibilityReason::SeparateApplicationRequired,
-            rule,
-        );
-    }
-    CourseEligibility::allowed()
-}
-
 /// Decide whether a catalog offering may be newly planned in `term_id`.
 ///
 /// `Allowed` means no implemented, evidence-backed rule restricts this
@@ -405,9 +281,9 @@ fn doctoral_eligibility(
 /// source. Missing facts and approvals return `Unknown` and do not hard-block
 /// planning.
 pub fn catalog_course_eligibility(
-    workspace: &Value,
+    workspace: &Workspace,
     term_id: &str,
-    offering: &Value,
+    offering: &Offering,
 ) -> CourseEligibility {
     PlannedTerm::new(workspace, term_id).eligibility(offering)
 }
@@ -422,81 +298,131 @@ pub(crate) struct PlannedTerm {
 
 struct Basis {
     enrollment: StudyEnrollment,
-    admitted_term: (i32, u8),
-    planned_term: (i32, u8),
+    admitted: Term,
+    planned: Term,
 }
 
 impl PlannedTerm {
-    pub(crate) fn new(workspace: &Value, term_id: &str) -> Self {
+    pub(crate) fn new(workspace: &Workspace, term_id: &str) -> Self {
+        let basis = Basis::new(workspace, term_id);
         Self {
-            basis: Self::basis(workspace, term_id),
+            basis: basis.map_err(CourseEligibility::unknown),
         }
     }
 
-    fn basis(workspace: &Value, term_id: &str) -> Result<Basis, CourseEligibility> {
-        let Some(planned_term) = term_key(term_id) else {
-            return Err(CourseEligibility::unknown(
-                CourseEligibilityReason::EnrollmentForTermMissing,
-            ));
-        };
-        let enrollments = history(workspace).map_err(CourseEligibility::unknown)?;
-        let Some(enrollment) = enrollments.into_iter().rev().find(|enrollment| {
-            term_key(&enrollment.admitted_term).is_some_and(|term| term <= planned_term)
-        }) else {
-            return Err(CourseEligibility::unknown(
-                CourseEligibilityReason::EnrollmentForTermMissing,
-            ));
-        };
-        let Some(admitted_term) = term_key(&enrollment.admitted_term) else {
-            return Err(CourseEligibility::unknown(CourseEligibilityReason::InvalidStudyHistory));
-        };
-        Ok(Basis {
-            enrollment,
-            admitted_term,
-            planned_term,
-        })
-    }
-
-    pub(crate) fn eligibility(&self, offering: &Value) -> CourseEligibility {
-        self.eligibility_of_code(offering.get("code").and_then(Value::as_str))
+    pub(crate) fn eligibility(&self, offering: &Offering) -> CourseEligibility {
+        self.eligibility_of_code(&offering.code)
     }
 
     /// The same decision from the offering's `code` field alone.
-    pub(crate) fn eligibility_of_code(&self, code: Option<&str>) -> CourseEligibility {
-        let Basis {
-            enrollment,
-            admitted_term,
-            planned_term,
-        } = match &self.basis {
-            Ok(basis) => basis,
-            Err(result) => return result.clone(),
-        };
-        let (admitted_term, planned_term) = (*admitted_term, *planned_term);
-        let Some(code) = code.and_then(course_code) else {
-            return CourseEligibility::unknown(CourseEligibilityReason::CourseCodeUnrecognized);
-        };
-        match enrollment.stage {
-            StudyStage::Unknown => {
-                CourseEligibility::unknown(CourseEligibilityReason::AcademicIdentityMissing)
-            }
-            StudyStage::Undergraduate => {
-                undergraduate_eligibility(enrollment, admitted_term, planned_term, &code)
-            }
-            StudyStage::Master => master_eligibility(admitted_term, planned_term, &code),
-            StudyStage::Professional => professional_eligibility(planned_term, &code),
-            StudyStage::Doctoral => doctoral_eligibility(admitted_term, planned_term, &code),
+    pub(crate) fn eligibility_of_code(&self, code: &str) -> CourseEligibility {
+        match &self.basis {
+            Ok(basis) => match course_code(code) {
+                Some(code) => basis.eligibility(&code),
+                None => CourseEligibility::unknown(CourseEligibilityReason::CourseCodeUnrecognized),
+            },
+            Err(undecided) => undecided.clone(),
         }
     }
 }
 
-pub fn ineligibility_message(offering: &Value, eligibility: CourseEligibility) -> Option<String> {
+impl Basis {
+    fn new(workspace: &Workspace, term_id: &str) -> Result<Self, CourseEligibilityReason> {
+        let no_term = CourseEligibilityReason::EnrollmentForTermMissing;
+        let planned = Term::parse(term_id).map_err(|_| no_term)?;
+        let latest_first = history(workspace)?.into_iter().rev();
+        latest_first
+            .filter_map(|enrollment| Some((enrollment.admitted()?, enrollment)))
+            .find(|(admitted, _)| *admitted <= planned)
+            .map(|(admitted, enrollment)| Self { enrollment, admitted, planned })
+            .ok_or(no_term)
+    }
+
+    fn eligibility(&self, code: &CourseCode) -> CourseEligibility {
+        match self.enrollment.stage {
+            StudyStage::Unknown => {
+                CourseEligibility::unknown(CourseEligibilityReason::AcademicIdentityMissing)
+            }
+            StudyStage::Undergraduate => self.undergraduate(code),
+            StudyStage::Master => self.master(code),
+            StudyStage::Professional => self.professional(code),
+            StudyStage::Doctoral => self.doctoral(code),
+        }
+    }
+
+    fn undergraduate(&self, code: &CourseCode) -> CourseEligibility {
+        if self.enrollment.entry_kind == StudyEntryKind::Transfer {
+            return CourseEligibility::allowed();
+        }
+        let grade = self.enrollment.entry_grade;
+        let (StudyEntryKind::Regular, Some(grade)) = (self.enrollment.entry_kind, grade) else {
+            return CourseEligibility::unknown(CourseEligibilityReason::EntryDetailsMissing);
+        };
+        let first_year = grade == 1 && self.planned.year == self.admitted.year;
+        if !first_year || code.level < 200 {
+            return CourseEligibility::allowed();
+        }
+        let rule = EligibilityRule::UndergraduateFirstYearCourseLevel;
+        CourseEligibility::ruled(rule, self.admitted.year)
+    }
+
+    fn master(&self, code: &CourseCode) -> CourseEligibility {
+        if code.unit == "LAH" && code.level >= 500 && self.in_first_semester() {
+            let rule = EligibilityRule::MasterFirstSemesterHumanities;
+            return CourseEligibility::ruled(rule, self.admitted.year);
+        }
+        let rule = if code.level >= 600 {
+            EligibilityRule::GraduateDoctoralLevelApproval
+        } else if matches!(code.base.as_str(), "LAH.C402" | "LAH.C501") {
+            EligibilityRule::MasterLeadershipPracticumPrerequisite
+        } else {
+            return CourseEligibility::allowed();
+        };
+        CourseEligibility::ruled(rule, self.planned.year)
+    }
+
+    fn professional(&self, code: &CourseCode) -> CourseEligibility {
+        if code.level < 600 {
+            return CourseEligibility::allowed();
+        }
+        let rule = EligibilityRule::GraduateDoctoralLevelApproval;
+        CourseEligibility::ruled(rule, self.planned.year)
+    }
+
+    fn doctoral(&self, code: &CourseCode) -> CourseEligibility {
+        let code = code.base.as_str();
+        let first_semester = match code {
+            "ENT.A621" => Some(EligibilityRule::DoctoralAcademicLiteracyFirstSemester),
+            "ENT.A631" | "ENT.A635" | "ENT.A639" | "ENT.A641" | "ENT.A642" | "ENT.A643" => {
+                Some(EligibilityRule::DoctoralAcademicFirstSemester)
+            }
+            _ => None,
+        };
+        if let Some(rule) = first_semester.filter(|_| self.in_first_semester()) {
+            return CourseEligibility::ruled(rule, self.admitted.year);
+        }
+        if !matches!(code, "ENT.A635" | "ENT.A639") {
+            return CourseEligibility::allowed();
+        }
+        let rule = EligibilityRule::DoctoralAcademicTrainingApplication;
+        CourseEligibility::ruled(rule, self.planned.year)
+    }
+
+    /// Whether the planned term is in the half year the person entered in.
+    fn in_first_semester(&self) -> bool {
+        let half = |term: Term| (term.year, term.quarter <= 2);
+        half(self.planned) == half(self.admitted)
+    }
+}
+
+pub fn ineligibility_message(
+    offering: &Offering,
+    eligibility: CourseEligibility,
+) -> Option<String> {
     if eligibility.status != CourseEligibilityStatus::Ineligible {
         return None;
     }
-    let code = offering
-        .get("code")
-        .and_then(Value::as_str)
-        .unwrap_or("This course");
+    let code = &offering.code;
     Some(match eligibility.reason {
         CourseEligibilityReason::UndergraduateFirstYearUpperLevel => {
             format!("{code} is not available to a regular first-year undergraduate student.")

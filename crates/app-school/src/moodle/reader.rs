@@ -1,24 +1,24 @@
 //! Per-key LMS reads, each over the transport its key names. A key read
 //! returns the whole key or an error naming the part that failed; there is no
-//! partial key. Each result passes the `validate` trust boundary
-//! for its key. Every read runs on one attempt of the LMS site session.
+//! partial key. Each result passes the trust boundary of its key. Every read
+//! runs on one attempt of the LMS site session.
 use super::{
     ajax::{self, CookieTransport},
+    body_budget::BodyBudget,
+    calendar::{history_of_month, ActionEventPage, DeadlineEvent, MAX_EVENTS},
+    client::Dashboard,
+    coursework::assign_states,
+    enrolment::{course_year, validate_enrolment},
     envelope::has_warnings,
-    mapping::{
-        course_row, course_year, dashboard_timetable, month_deadlines, normalize_event, BodyBudget,
-        ACTION_EVENT_KEYS, UPCOMING_EVENT_KEYS,
-    },
-    required_list,
+    error::required_list,
+    outline::{validate_course, CourseOutline},
     rest::{self, TokenTransport},
-    validate::{
-        validate_assign, validate_course, validate_deadlines, validate_enrolment, validate_history,
-    },
-    Dashboard, KeyError, MoodleClient, MoodleError, MoodleFunction,
+    timetable::{dashboard_timetable, read_timetables},
+    KeyError, MoodleClient, MoodleError, MoodleFunction,
 };
-use crate::session::Attempt;
+use crate::{pages::lms::TimetableGrid, session::Attempt};
 use app_rules::school::lms::{
-    id_of, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth,
+    AssignState, LmsAssignStates, LmsCourseContent, LmsDeadlines, LmsEnrolment, LmsHistoryMonth,
     StoredModule,
 };
 use serde_json::{json, Value};
@@ -32,7 +32,6 @@ pub(super) const WORKERS: usize = 4;
 /// Assignment and quiz states read per course.
 pub(super) const MAX_STATES: usize = 200;
 const MAX_COURSES: usize = 500;
-const MAX_EVENTS: usize = 5_000;
 
 pub(super) enum Transport {
     Token(TokenTransport),
@@ -50,31 +49,6 @@ impl Transport {
             Self::Token(transport) => transport.call(attempt, function, &args).await,
             Self::Cookie(transport) => transport.call(attempt, function, &args).await,
         }
-    }
-}
-
-fn entry_mut<'v>(state: &'v mut Value, list: &str, id: u64) -> Option<&'v mut Value> {
-    state
-        .get_mut(list)
-        .and_then(Value::as_array_mut)
-        .and_then(|entries| {
-            entries
-                .iter_mut()
-                .find(|entry| id_of(entry.get("id")) == Some(id))
-        })
-}
-
-/// Writes `key` onto the entry `id` of the outline's `list` (`cm`, `section`).
-pub(super) fn set_detail(state: &mut Value, list: &str, id: u64, key: &str, value: Value) {
-    if let Some(entry) = entry_mut(state, list, id) {
-        entry[key] = value;
-    }
-}
-
-/// Removes `key` from the entry `id`, so the stored value stays.
-pub(super) fn remove_detail(state: &mut Value, list: &str, id: u64, key: &str) {
-    if let Some(entry) = entry_mut(state, list, id).and_then(Value::as_object_mut) {
-        entry.remove(key);
     }
 }
 
@@ -252,12 +226,13 @@ impl LmsReader {
         self.validated(courses, grids)
     }
 
-    fn validated(&self, courses: Vec<Value>, grids: Vec<Value>) -> Result<LmsEnrolment, KeyError> {
-        log::info!(target: "app_school::moodle", "LMS enrolment read terms={:?}", grids.iter().map(super::grid_term).collect::<Vec<_>>());
-        validate_enrolment(
-            json!({"language": self.language, "courses": courses, "timetables": grids}),
-        )
-        .map_err(KeyError::parse)
+    fn validated(
+        &self,
+        courses: Vec<Value>,
+        grids: Vec<TimetableGrid>,
+    ) -> Result<LmsEnrolment, KeyError> {
+        log::info!(target: "app_school::moodle", "LMS enrolment read terms={:?}", grids.iter().map(TimetableGrid::term).collect::<Vec<_>>());
+        validate_enrolment(self.language.clone(), courses, grids).map_err(KeyError::parse)
     }
 
     /// The signed-in dashboard's grid and every other quarter's of `years`,
@@ -266,14 +241,14 @@ impl LmsReader {
         &mut self,
         attempt: &Attempt,
         years: &BTreeSet<i32>,
-    ) -> Result<Vec<Value>, KeyError> {
+    ) -> Result<Vec<TimetableGrid>, KeyError> {
         // A dashboard of another site instance is not this session's page.
         let instance = attempt
             .instance()
             .await
             .map_err(|error| KeyError::new("my/", error.into()).on_cookie())?;
         let dashboard = self.dashboard(attempt, instance).await?;
-        let grids = self.client.timetables(attempt, &dashboard, years).await;
+        let grids = read_timetables(attempt, &dashboard, years).await;
         self.dashboard = Some(dashboard);
         grids.map_err(KeyError::on_cookie)
     }
@@ -286,8 +261,7 @@ impl LmsReader {
         attempt: &Attempt,
         via: Via,
     ) -> Result<LmsDeadlines, KeyError> {
-        let raw = over!(self, attempt, via, |transport| read_deadlines(transport, attempt));
-        validate_deadlines(raw?).map_err(KeyError::parse)
+        over!(self, attempt, via, |transport| read_deadlines(transport, attempt))
     }
 
     /// `lms.course/{id}`: the whole outline, with details of the modules
@@ -299,9 +273,9 @@ impl LmsReader {
         id: u64,
         stored: &HashMap<u64, StoredModule>,
     ) -> Result<LmsCourseContent, KeyError> {
-        let state =
+        let outline =
             over!(self, attempt, via, |transport| read_course(transport, attempt, id, stored));
-        validate_course(id, state?).map_err(KeyError::parse)
+        validate_course(id, outline?).map_err(KeyError::parse)
     }
 
     /// `lms.assign/{id}`: one's own state of each assignment and quiz.
@@ -311,8 +285,8 @@ impl LmsReader {
         via: Via,
         id: u64,
     ) -> Result<LmsAssignStates, KeyError> {
-        let rows = over!(self, attempt, via, |transport| read_assign(transport, attempt, id));
-        validate_assign(id, rows?).map_err(KeyError::parse)
+        let states = over!(self, attempt, via, |transport| read_work(transport, attempt, id));
+        Ok(assign_states(id, states?))
     }
 
     /// `lms.history/{YYYY-MM}`: the deadlines in one month's calendar. The
@@ -325,14 +299,17 @@ impl LmsReader {
         year: i32,
         month: u32,
     ) -> Result<LmsHistoryMonth, KeyError> {
-        let events =
+        let view =
             over!(self, attempt, via, |transport| read_month(transport, attempt, year, month));
-        validate_history(&format!("{year:04}-{month:02}"), events?).map_err(KeyError::parse)
+        history_of_month(format!("{year:04}-{month:02}"), &view?).map_err(KeyError::parse)
     }
 }
 
 /// The token dashboard's grid: the current quarter only.
-async fn token_timetable(transport: &Transport, attempt: &Attempt) -> Result<Value, KeyError> {
+async fn token_timetable(
+    transport: &Transport,
+    attempt: &Attempt,
+) -> Result<TimetableGrid, KeyError> {
     let function = MoodleFunction::DashboardBlocks;
     let data = transport
         .call(attempt, function, json!({"returncontents": true}))
@@ -346,6 +323,7 @@ async fn token_timetable(transport: &Transport, attempt: &Attempt) -> Result<Val
     })
 }
 
+/// Every enrolled course, as the LMS lists it.
 async fn read_courses(transport: &Transport, attempt: &Attempt) -> Result<Vec<Value>, KeyError> {
     let function = MoodleFunction::EnrolledCoursesByTimeline;
     let mut courses = Vec::new();
@@ -359,11 +337,11 @@ async fn read_courses(transport: &Transport, attempt: &Attempt) -> Result<Vec<Va
             )
             .await
             .map_err(KeyError::at(function.name()))?;
-        let batch = required_list(&data, "courses", function)?.to_vec();
+        let batch = required_list(&data, "courses", function)?;
         if courses.len() + batch.len() > MAX_COURSES {
             return Err(KeyError::new(function.name(), MoodleError::Malformed("course limit")));
         }
-        courses.extend(batch.iter().map(course_row));
+        courses.extend_from_slice(batch);
         match data.get("nextoffset").and_then(Value::as_i64) {
             Some(next) if next > offset && !batch.is_empty() => offset = next,
             _ => return Ok(courses),
@@ -388,20 +366,29 @@ async fn read_deadlines(
     let dated_events = required_list(&view, "events", function)?
         .iter()
         .take(MAX_EVENTS)
-        .map(|event| normalize_event(event, &UPCOMING_EVENT_KEYS))
-        .collect();
-    Ok(LmsDeadlines { action_events, dated_events })
+        .filter_map(DeadlineEvent::parse);
+
+    Ok(LmsDeadlines {
+        action_events: action_events
+            .into_iter()
+            .map(DeadlineEvent::into_record)
+            .collect(),
+        dated_events: dated_events.map(DeadlineEvent::into_record).collect(),
+    })
 }
 
+/// The open-work list, page by page.
 async fn read_action_events(
     transport: &Transport,
     attempt: &Attempt,
-) -> Result<Vec<Value>, KeyError> {
+) -> Result<Vec<DeadlineEvent>, KeyError> {
+    const PAGE: usize = 50;
     let function = MoodleFunction::ActionEventsByTimesort;
     let mut events = Vec::new();
+    let mut listed = 0;
     let mut after: Option<i64> = None;
     for _ in 0..100 {
-        let mut args = json!({"timesortfrom": 0, "limitnum": 50});
+        let mut args = json!({"timesortfrom": 0, "limitnum": PAGE});
         if let Some(after) = after {
             args["aftereventid"] = after.into();
         }
@@ -409,23 +396,14 @@ async fn read_action_events(
             .call(attempt, function, args)
             .await
             .map_err(KeyError::at(function.name()))?;
-        let batch = required_list(&data, "events", function)?.to_vec();
-        if events.len() + batch.len() > MAX_EVENTS {
+        let page = ActionEventPage::parse(&data, function)?;
+        listed += page.listed;
+        if listed > MAX_EVENTS {
             return Err(KeyError::new(function.name(), MoodleError::Malformed("event limit")));
         }
-        events.extend(
-            batch
-                .iter()
-                .map(|event| normalize_event(event, &ACTION_EVENT_KEYS)),
-        );
-        let next = data.get("lastid").and_then(Value::as_i64).or_else(|| {
-            batch
-                .last()
-                .and_then(|event| event.get("id"))
-                .and_then(Value::as_i64)
-        });
-        match next {
-            Some(next) if batch.len() >= 50 && Some(next) != after => after = Some(next),
+        events.extend(page.events);
+        match page.last {
+            Some(last) if page.listed >= PAGE && page.last != after => after = Some(last),
             _ => return Ok(events),
         }
     }
@@ -437,27 +415,25 @@ async fn read_course(
     attempt: &Attempt,
     id: u64,
     stored: &HashMap<u64, StoredModule>,
-) -> Result<Value, KeyError> {
+) -> Result<CourseOutline, KeyError> {
     // Teacher text kept per course read.
     let budget = BodyBudget::new();
     match transport {
         Transport::Token(transport) => {
             rest::read_course(transport, attempt, id, stored, &budget).await
         }
-        Transport::Cookie(transport) => {
-            ajax::read_course(transport, attempt, id, stored, &budget).await
-        }
+        Transport::Cookie(transport) => ajax::read_course(transport, attempt, id, &budget).await,
     }
 }
 
-async fn read_assign(
+async fn read_work(
     transport: &Transport,
     attempt: &Attempt,
     id: u64,
-) -> Result<Vec<Value>, KeyError> {
+) -> Result<Vec<(u64, Option<AssignState>)>, KeyError> {
     match transport {
-        Transport::Token(transport) => rest::read_assign(transport, attempt, id).await,
-        Transport::Cookie(transport) => ajax::read_assign(transport, attempt, id).await,
+        Transport::Token(transport) => rest::read_work(transport, attempt, id).await,
+        Transport::Cookie(transport) => ajax::read_work(transport, attempt, id).await,
     }
 }
 
@@ -466,15 +442,14 @@ async fn read_month(
     attempt: &Attempt,
     year: i32,
     month: u32,
-) -> Result<Vec<Value>, KeyError> {
+) -> Result<Value, KeyError> {
     let function = MoodleFunction::CalendarMonthlyView;
-    let view = transport
+    transport
         .call(
             attempt,
             function,
             json!({"year": year, "month": month, "courseid": 1, "categoryid": 0, "day": 1}),
         )
         .await
-        .map_err(KeyError::at(function.name()))?;
-    Ok(month_deadlines(&view))
+        .map_err(KeyError::at(function.name()))
 }

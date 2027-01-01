@@ -1,6 +1,7 @@
 use super::*;
 use app_rules::schedule::reminders::delivery::{PendingReminder, PendingReminderState};
-use serde_json::json;
+use app_rules::test_support::typed;
+use serde_json::{json, Value};
 
 const KEY: &str = "assignment:report:60";
 const PRE_DUE: &str = "2026-04-13T09:58:00+09:00";
@@ -34,8 +35,14 @@ impl History {
 
     fn reconcile(&self, now: &str, facts: ReminderPortFacts, workspace: &Value) -> Reconciliation {
         let history = DeliveryHistory::read(&self.registered, &self.fired).unwrap();
-        reconcile_workspace(history, instant(now), facts, workspace, &SchoolReads::default())
-            .unwrap()
+        reconcile_workspace(
+            history,
+            instant(now),
+            facts,
+            &typed(workspace),
+            &SchoolReads::default(),
+        )
+        .unwrap()
     }
 
     fn confirm(&self, plan: &Reconciliation, now: &str, receipt: ReminderReceipt) -> Confirmation {
@@ -155,9 +162,13 @@ fn ownership_survives_an_interrupted_registration_until_the_os_confirms_failure(
     }
 
     let now = instant(PRE_DUE);
-    let active =
-        notification_plan(&workspace, &SchoolReads::default(), now, now + Duration::hours(1))
-            .unwrap();
+    let active = notification_plan(
+        &typed(&workspace),
+        &SchoolReads::default(),
+        now,
+        now + Duration::hours(1),
+    )
+    .unwrap();
     let history = History::new();
     let recovered = history.reconcile(
         PRE_DUE,
@@ -190,7 +201,7 @@ fn denying_permission_does_not_claim_due_items_or_register_future_items() {
 fn full_queue_reuses_cancelled_slots_and_refills_at_its_next_wake() {
     let history = History::new();
     let due = instant(DUE);
-    let mut items = notification_plan(&workspace(), &SchoolReads::default(), due, due)
+    let mut items = notification_plan(&typed(&workspace()), &SchoolReads::default(), due, due)
         .unwrap()
         .items;
     for (key, at) in [

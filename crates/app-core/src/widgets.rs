@@ -12,16 +12,19 @@ use app_jobs::{
 use app_local::store::DataStore;
 use app_rules::{
     error::RuleError,
-    schedule::occurrence,
+    schedule::occurrence::OccurrenceKind,
     views::{
         timetable,
         widgets::{self, WidgetDestination, WidgetHashes, WidgetKind, WidgetPublication},
     },
-    workspace::{changes, contracts, rows},
+    workspace::{changes, rows},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WidgetError {
@@ -87,36 +90,26 @@ pub(crate) fn route(
         Course { key, date } => {
             let (workspace, school, _) = view()?;
             let days = timetable::calendar_between(&workspace, &school, &date, &date)?;
-            let item = days
-                .into_iter()
-                .flat_map(|day| day.occurrences)
-                .find(|row| row.key == key && row.cancelled != Some(true));
-            match item {
-                Some(row) if row.kind == occurrence::OccurrenceKind::Exam => {
-                    row.term_id
-                        .map_or(WidgetRoute::UnavailableCourse, |term| WidgetRoute::Exam {
-                            key: row.key,
-                            term,
-                            date,
-                        })
-                }
-                Some(row) if row.kind == occurrence::OccurrenceKind::Course => row
-                    .course_id
-                    .map_or(WidgetRoute::UnavailableCourse, |course_id| WidgetRoute::Course {
-                        course_id,
-                    }),
+            let mut shown = days.into_iter().flat_map(|day| day.occurrences);
+            let Some(shown) = shown.find(|row| row.key == key && row.cancelled != Some(true))
+            else {
+                return Ok(WidgetRoute::UnavailableCourse);
+            };
+            match (shown.kind, shown.term_id, shown.course_id) {
+                (OccurrenceKind::Exam, Some(term), _) => WidgetRoute::Exam { key, term, date },
+                (OccurrenceKind::Course, _, Some(course_id)) => WidgetRoute::Course { course_id },
                 _ => WidgetRoute::UnavailableCourse,
             }
         }
         Assignment { id } => {
             let (workspace, _, _) = view()?;
-            let row = rows::shown::<contracts::Assignment>(&workspace, &id)
-                .filter(|row| row.hidden != Some(true));
-            row.map_or(WidgetRoute::UnavailableAssignment, |row| {
-                let course_id = Some(row.course_id)
-                    .filter(|id| rows::shown::<contracts::Course>(&workspace, id).is_some());
-                WidgetRoute::Assignment { id, course_id }
-            })
+            let assignment = rows::by_id(&workspace.assignments, &id);
+            let Some(assignment) = assignment.filter(|row| row.hidden != Some(true)) else {
+                return Ok(WidgetRoute::UnavailableAssignment);
+            };
+            let course = rows::by_id(&workspace.courses, &assignment.course_id);
+            let course_id = course.map(|course| course.meta.id.clone());
+            WidgetRoute::Assignment { id, course_id }
         }
         Timetable => WidgetRoute::Timetable,
         Assignments => WidgetRoute::Assignments,
@@ -143,11 +136,13 @@ struct State {
     /// `None` before the first one and after a failed one.
     published: Option<u64>,
     display: Option<Display>,
+    /// The kinds to render again, as `WidgetKind::ALL` lists them.
     reload: [bool; 2],
 }
 
 #[derive(Default)]
 struct Display {
+    /// When each kind shows something else, as `WidgetKind::ALL` lists them.
     boundaries: [Vec<DateTime<Utc>>; 2],
     selected_at: DateTime<Utc>,
 }
@@ -246,65 +241,93 @@ impl Publisher {
         };
         let generation = engine.generation();
         let now = clock::now();
-        let (port, rebuild) = {
-            let mut state = self.state();
-            let Some(port) = state.port.clone().filter(|_| !state.paused) else {
-                return Ok(());
-            };
-            (
-                port,
-                std::mem::take(&mut state.dirty) || state.renew.is_some_and(|at| at <= now),
-            )
+        let Some((port, rebuild)) = self.state().take_work(now) else {
+            return Ok(());
         };
-        let seq = self.store.commit_seq();
-        let version = self.store.read_version(widgets::READS);
-        let snapshot = if rebuild {
-            let started = std::time::Instant::now();
-            Some((publication(&self.store, now)?, started.elapsed()))
+        let projected = if rebuild {
+            Some(self.project(now)?)
         } else {
             None
         };
 
+        // Replacement and reload use the same lock as clearing.
         let mut state = self.state();
         if state.paused || generation != engine.generation() {
             return Ok(());
         }
-        // Replacement and reload use the same lock as clearing.
         state.advance_display(now);
-        if let Some((mut snapshot, elapsed)) = snapshot {
-            if state.dirty || seq != self.store.commit_seq() {
+        if let Some(projected) = projected {
+            if state.dirty || projected.seq != self.store.commit_seq() {
                 state.dirty = true;
                 return Ok(());
             }
-            let previous = port.current()?.as_deref().and_then(PublishedHashes::read);
-            let changed = WidgetKind::ALL.map(|kind| {
-                previous
-                    .as_ref()
-                    .is_none_or(|old| old.get(kind) != snapshot.content_hash.get(kind))
-            });
-            if changed.contains(&true) {
-                snapshot.generated_at = clock::now();
-                let json = serde_json::to_string(&snapshot)?;
-                port.replace(&json)?;
-                let (courses, assignments) = snapshot.metrics();
-                log::info!(target: "app_core::widgets",
-                    "Published {courses} course / {assignments} assignment entries ({} bytes, projection {} ms)",
-                    json.len(), elapsed.as_millis());
-                for (pending, changed) in state.reload.iter_mut().zip(changed) {
-                    *pending |= changed;
-                }
-            }
-            state.renew = Some(snapshot.renew_at());
-            state.published = Some(version);
-            if let Some(display) = &mut state.display {
-                display.boundaries = WidgetKind::ALL.map(|kind| snapshot.display_boundaries(kind));
-            }
+            state.replace(&*port, projected)?;
         }
         state.reload(&*port)
     }
+
+    fn project(&self, now: DateTime<Utc>) -> Result<Projected, WidgetError> {
+        // Read before the data, so neither is newer than what was read.
+        let seq = self.store.commit_seq();
+        let version = self.store.read_version(widgets::READS);
+        let started = Instant::now();
+        Ok(Projected {
+            publication: publication(&self.store, now)?,
+            seq,
+            version,
+            took: started.elapsed(),
+        })
+    }
+}
+
+/// A publication computed without the state's lock, and what it was read from.
+struct Projected {
+    publication: WidgetPublication,
+    seq: u64,
+    version: u64,
+    took: Duration,
 }
 
 impl State {
+    /// The port to publish to and whether its data has to be made anew; none
+    /// while a reset has it paused or no shell attached one.
+    fn take_work(&mut self, now: DateTime<Utc>) -> Option<(Arc<dyn WidgetPort>, bool)> {
+        let port = self.port.clone().filter(|_| !self.paused)?;
+        let expired = self.renew.is_some_and(|at| at <= now);
+        Some((port, std::mem::take(&mut self.dirty) || expired))
+    }
+
+    /// Stores a publication where it says something new, and marks the kinds
+    /// that changed for a reload.
+    fn replace(&mut self, port: &dyn WidgetPort, projected: Projected) -> Result<(), WidgetError> {
+        let Projected {
+            mut publication, version, took, ..
+        } = projected;
+        let previous = port.current()?.as_deref().and_then(PublishedHashes::read);
+        let changed = WidgetKind::ALL.map(|kind| {
+            let hash = publication.content_hash.get(kind);
+            previous.as_ref().is_none_or(|old| old.get(kind) != hash)
+        });
+        if changed.contains(&true) {
+            publication.generated_at = clock::now();
+            let json = serde_json::to_string(&publication)?;
+            port.replace(&json)?;
+            let (courses, assignments) = publication.metrics();
+            log::info!(target: "app_core::widgets",
+                "Published {courses} course / {assignments} assignment entries ({} bytes, projection {} ms)",
+                json.len(), took.as_millis());
+            for (pending, changed) in self.reload.iter_mut().zip(changed) {
+                *pending |= changed;
+            }
+        }
+        self.renew = Some(publication.renew_at());
+        self.published = Some(version);
+        if let Some(display) = &mut self.display {
+            display.boundaries = WidgetKind::ALL.map(|kind| publication.display_boundaries(kind));
+        }
+        Ok(())
+    }
+
     fn advance_display(&mut self, now: DateTime<Utc>) {
         if let Some(display) = &mut self.display {
             if now < display.selected_at {

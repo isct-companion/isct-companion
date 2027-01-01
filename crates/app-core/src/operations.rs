@@ -8,32 +8,20 @@
 //! A query or change added to [`WorkspaceQuery`] or [`WorkspaceIntent`] is an
 //! operation here by itself: its name, arguments and their descriptions come
 //! from the type.
+mod accounts;
+mod from_type;
+mod list;
 pub(crate) mod schema;
 
-use schema::input_schema;
+pub use accounts::Question;
+pub use from_type::kebab;
+pub use list::operations;
 
-use crate::{course_files::CourseFiles, reset::ResetScope, workspace::WorkspaceIntent, Core};
-use app_local::{
-    backup::BackupService,
-    files::notes::{section_folder, CourseFolder},
-};
-use app_rules::{
-    error::{Coded, CoreFailure, ErrorCode},
-    finder::FinderRequest,
-    views::query::WorkspaceQuery,
-};
-use app_school::session::{
-    auth::{
-        import_otp, parse_matrix_text, OtpImportError, SchoolAuthProfile, SchoolCredentialStatus,
-        SchoolCredentials, MATRIX_ROWS,
-    },
-    SchoolSessionSnapshot,
-};
-use futures_util::future::{BoxFuture, FutureExt};
-use schemars::JsonSchema;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use crate::{course_files::CourseFiles, workspace::WorkspaceIntent, Core};
+use app_rules::error::{Coded, CoreFailure, ErrorCode};
+use futures_util::future::BoxFuture;
+use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
-use std::future::Future;
 
 /// How far an operation reaches (slotledger `j3cqr0`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -51,46 +39,6 @@ pub enum Level {
     Confirmed,
 }
 
-/// What an operation asks the person for. A secret is only ever an answer to
-/// one of these, never an argument: arguments end up in a shell's history and
-/// in messages about what was wrong with them.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Question {
-    Username(SchoolAuthProfile),
-    Password(SchoolAuthProfile),
-    OtpSetup,
-    /// One row of the Matrix card, from 1.
-    MatrixRow(usize),
-}
-
-impl Question {
-    /// Whether what is typed must not show.
-    pub fn hidden(self) -> bool {
-        !matches!(self, Self::Username(_))
-    }
-}
-
-impl std::fmt::Display for Question {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // A person has two school accounts, so a question says whose it is.
-        let account = |profile: &SchoolAuthProfile| match profile {
-            SchoolAuthProfile::Science => "Science Tokyo account (LMS)",
-            SchoolAuthProfile::TokyoTech => "Tokyo Tech account (教務Web)",
-        };
-        match self {
-            Self::Username(profile) => {
-                write!(f, "{}: username (blank: as saved)", account(profile))
-            }
-            Self::Password(profile) => {
-                write!(f, "{}: password (blank: as saved)", account(profile))
-            }
-            Self::OtpSetup => write!(f, "OTP setup link or secret (blank: as saved, or none)"),
-            Self::MatrixRow(1) => write!(f, "Matrix row 1, A to J (blank: as saved)"),
-            Self::MatrixRow(row) => write!(f, "Matrix row {row}"),
-        }
-    }
-}
-
 /// The person at the entry that runs an operation. An entry without one
 /// answers with a failure, never in their place.
 pub trait Person: Send + Sync {
@@ -100,12 +48,16 @@ pub trait Person: Send + Sync {
 }
 
 type Answer = Result<Value, CoreFailure>;
-type Run = for<'a> fn(&'a Core, &'a dyn Person, Map<String, Value>) -> BoxFuture<'a, Answer>;
+type RunOnCore = Box<
+    dyn for<'a> Fn(&'a Core, &'a dyn Person, Map<String, Value>) -> BoxFuture<'a, Answer>
+        + Send
+        + Sync,
+>;
 type RunInFolder =
     Box<dyn Fn(CourseFiles, Map<String, Value>) -> BoxFuture<'static, Answer> + Send + Sync>;
 
 enum Runs {
-    OnCore(Run),
+    OnCore(RunOnCore),
     /// Needs the person's course folder and nothing else of Core, so the
     /// agent's tools run it as it is.
     InFolder(RunInFolder),
@@ -179,7 +131,9 @@ impl Operation {
         &self,
         arguments: Map<String, Value>,
     ) -> Result<WorkspaceIntent, CoreFailure> {
-        intent(self.taken(arguments)?)
+        let intent = parse(self.taken(arguments)?)?;
+        check_draft(&intent)?;
+        Ok(intent)
     }
 
     fn taken(&self, mut arguments: Map<String, Value>) -> Result<Map<String, Value>, CoreFailure> {
@@ -201,484 +155,14 @@ impl Operation {
     }
 }
 
-/// Every operation, by domain.
-pub fn operations() -> Vec<Operation> {
-    let mut list = variants::<WorkspaceQuery>("query", Level::Read, |core, _, arguments| {
-        async move {
-            answer(
-                &core
-                    .schedule_query(vec![parse(arguments)?])
-                    .map_err(coded)?,
-            )
-        }
-        .boxed()
-    });
-    list.extend(variants::<WorkspaceIntent>("commit", Level::Local, |core, _, arguments| {
-        async move { answer(&core.workspace.commit(intent(arguments)?).map_err(coded)?) }.boxed()
-    }));
-    list.push(single::<FinderRequest>(
-        "courses",
-        "search",
-        "Search the year's course catalog",
-        Level::Read,
-        |core, _, arguments| {
-            async move { answer(&core.finder_query(parse(arguments)?).map_err(coded)?) }.boxed()
-        },
-    ));
-    list.push(single::<SyllabusLink>(
-        "courses",
-        "syllabus",
-        "A course's syllabus: grading, prerequisites, lessons and books, or why there is none to read",
-        Level::Network,
-        |core, _, arguments| {
-            async move {
-                let SyllabusLink { url } = parse(arguments)?;
-                answer(&core.course_syllabus(&url).await.map_err(coded)?)
-            }
-            .boxed()
-        },
-    ));
-    list.push(single::<NoArguments>(
-        "backup",
-        "export",
-        "The person's own records as a backup file holds them",
-        Level::Read,
-        |core, _, _| {
-            async move {
-                answer(
-                    &BackupService::new(core.store.clone())
-                        .snapshot()
-                        .map_err(coded)?,
-                )
-            }
-            .boxed()
-        },
-    ));
-    list.push(single::<NoArguments>(
-        "sync",
-        "status",
-        "When each kind of school data was last read and is next due",
-        Level::Read,
-        |core, _, _| async move { answer(&core.sync_snapshot().await) }.boxed(),
-    ));
-    list.push(in_folder(
-        "materials",
-        "folder",
-        "The folder course files and notes are kept in",
-        Level::Read,
-        |files, NoArguments {}| async move { files.info().map_err(coded) },
-    ));
-    list.push(in_folder(
-        "materials",
-        "open",
-        "Where a course file is on this device, downloaded first when it is not there, or the files of an LMS folder or a ZIP",
-        Level::Network,
-        |files, wanted: MaterialSource| async move {
-            let materials = files.materials().map_err(coded)?;
-            let limit = (!wanted.large).then(|| materials.automatic_download_limit());
-            materials
-                .open(wanted.course_id, wanted.source, wanted.download, true, limit)
-                .await
-                .map_err(coded)
-        },
-    ));
-    list.push(in_folder(
-        "notes",
-        "list",
-        "The person's notes of some lessons of a course",
-        Level::Read,
-        |files, wanted: NoteList| async move {
-            let sections = wanted.section_ids.into_iter().map(section_folder).collect();
-            let notes = files.notes().map_err(coded)?;
-            notes
-                .list(files.store(), &wanted.course_id, sections)
-                .map_err(coded)
-        },
-    ));
-    list.push(in_folder(
-        "notes",
-        "read",
-        "One note with its text",
-        Level::Read,
-        |files, note: NoteKey| async move {
-            let folder = lesson(note.course_id, note.section_id);
-            let notes = files.notes().map_err(coded)?;
-            notes.read(files.store(), folder, note.id).map_err(coded)
-        },
-    ));
-    list.push(in_folder(
-        "notes",
-        "save",
-        "Writes a note: the whole text of the one `id` names, or a new one without it",
-        Level::Local,
-        |files, note: NoteText| async move {
-            let folder = lesson(note.course_id, note.section_id);
-            let notes = files.notes().map_err(coded)?;
-            if let Some(id) = &note.id {
-                // A made-up id would become a note nobody asked for.
-                notes
-                    .read(files.store(), folder.clone(), id.clone())
-                    .map_err(coded)?;
-            }
-            notes
-                .save(files.store(), folder, note.id.unwrap_or_default(), note.text)
-                .map_err(coded)
-        },
-    ));
-    list.push(in_folder(
-        "notes",
-        "move",
-        "Moves a note to the deleted notes, or back with `restore`",
-        Level::Local,
-        |files, note: NoteMove| async move {
-            let folder = lesson(note.course_id, note.section_id);
-            let notes = files.notes().map_err(coded)?;
-            notes
-                .move_note(files.store(), folder, note.id, note.restore)
-                .map_err(coded)
-        },
-    ));
-    list.push(single::<NoArguments>(
-        "accounts",
-        "status",
-        "The school accounts: which credentials are saved, and how each one's sign-in stands",
-        Level::Read,
-        |core, _, _| {
-            async move {
-                // The refusals kept on this device decide how an account stands.
-                let auth = core.auth.clone();
-                let credentials = tokio::task::spawn_blocking(move || {
-                    auth.load_refusals()?;
-                    auth.status()
-                })
-                .await
-                .map_err(|error| CoreFailure::new(ErrorCode::Internal, error.to_string()))?
-                .map_err(coded)?;
-                answer(&SchoolAccounts {
-                    credentials,
-                    session: core.school_session(),
-                })
-            }
-            .boxed()
-        },
-    ));
-    list.push(single::<AccountLogin>(
-        "accounts",
-        "connect",
-        "Signs in to a school account and saves it once the school accepts it; only the answer `connected` saved it. Asks for the password and the OTP setup or the Matrix, which are no arguments; one left blank stays as saved",
-        Level::Network,
-        |core, person, arguments| {
-            async move {
-                let AccountLogin { profile, username } = parse(arguments)?;
-                let credentials = typed(person, profile, username)?;
-                answer(
-                    &core
-                        .connect_school(profile, credentials)
-                        .await
-                        .map_err(coded)?,
-                )
-            }
-            .boxed()
-        },
-    ));
-    list.push(single::<Account>(
-        "accounts",
-        "delete",
-        "Signs a school account out and deletes its saved credentials, from the person's other Apple devices too where iCloud Keychain keeps them",
-        Level::Confirmed,
-        |core, _, arguments| {
-            async move {
-                let Account { profile } = parse(arguments)?;
-                answer(&core.delete_credentials(profile).await.map_err(coded)?)
-            }
-            .boxed()
-        },
-    ));
-    #[cfg(feature = "campus-printer")]
-    list.push(single::<NoArguments>(
-        "campus-printer",
-        "status",
-        "Whose student ID campus print jobs bill, whether the printer answers on this network, and whether the system has the app's printer queue",
-        Level::Read,
-        |core, _, _| async move { answer(&core.campus_printer_status().await) }.boxed(),
-    ));
-    list.extend(variants::<ResetScope>("reset-preview", Level::Read, |core, _, arguments| {
-        async move { answer(&core.reset_preview(parse(arguments)?).await.map_err(coded)?) }.boxed()
-    }));
-    list
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct NoArguments {}
-
-#[derive(Deserialize, JsonSchema)]
-struct SyllabusLink {
-    /// The course's `syllabusUrl`, as `courses.search` and
-    /// `query.course-detail` answer it.
-    url: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct MaterialSource {
-    /// The course whose folder keeps the file.
-    course_id: String,
-    /// The address of an item, or of a folder's or a ZIP's file.
-    source: String,
-    /// Whether to download a file that is not on this device.
-    #[serde(default = "yes")]
-    download: bool,
-    /// Whether to download it even over the size limit the person set for
-    /// automatic downloads (20 MB unless they changed it).
-    #[serde(default = "yes")]
-    large: bool,
-}
-
-const fn yes() -> bool {
-    true
-}
-
-#[derive(Serialize)]
-struct SchoolAccounts {
-    credentials: SchoolCredentialStatus,
-    session: SchoolSessionSnapshot,
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct Account {
-    profile: SchoolAuthProfile,
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct AccountLogin {
-    /// The account: `science`, Science Tokyo's for the LMS, when left out, or
-    /// `tokyo-tech`, Tokyo Tech's for 教務Web.
-    #[serde(default = "science")]
-    profile: SchoolAuthProfile,
-    /// Asked for when left out.
-    username: Option<String>,
-}
-
-const fn science() -> SchoolAuthProfile {
-    SchoolAuthProfile::Science
-}
-
-/// What the person types for a sign-in. A wrong OTP setup or Matrix stops
-/// here, before anything is sent.
-fn typed(
-    person: &dyn Person,
-    profile: SchoolAuthProfile,
-    username: Option<String>,
-) -> Result<SchoolCredentials, CoreFailure> {
-    let username = match username {
-        Some(username) => username,
-        None => person.ask(Question::Username(profile))?,
-    };
-    let password = person.ask(Question::Password(profile))?;
-    let (otp_secret, matrix) = match profile {
-        SchoolAuthProfile::Science => (otp_setup(person)?, String::new()),
-        SchoolAuthProfile::TokyoTech => (String::new(), matrix(person)?),
-    };
-    Ok(SchoolCredentials {
-        username,
-        password,
-        otp_secret,
-        matrix,
-    })
-}
-
-fn otp_setup(person: &dyn Person) -> Result<String, CoreFailure> {
-    let text = person.ask(Question::OtpSetup)?;
-    if text.trim().is_empty() {
-        return Ok(String::new());
-    }
-    let mut accounts = import_otp(&text).map_err(coded)?;
-    match (accounts.pop(), accounts.is_empty()) {
-        (Some(account), true) => Ok(account.setup),
-        // An export of several accounts; which is the school's is not asked.
-        _ => Err(coded(OtpImportError::MultiplePages)),
-    }
-}
-
-/// Reads the card row by row, as it is printed and as the app copies it. All
-/// rows of a paste are read before a wrong one is refused: what is left would
-/// go to the shell. An export on one line answers the first question whole.
-fn matrix(person: &dyn Person) -> Result<String, CoreFailure> {
-    let mut text = person.ask(Question::MatrixRow(1))?;
-    if text.trim().is_empty() {
-        return Ok(String::new());
-    }
-    let mut row = 1;
-    loop {
-        match parse_matrix_text(&text) {
-            Ok(matrix) => return Ok(matrix.cells),
-            Err(error) if row == MATRIX_ROWS => return Err(coded(error)),
-            Err(_) => {
-                row += 1;
-                text.push('\n');
-                text.push_str(&person.ask(Question::MatrixRow(row))?);
-            }
-        }
-    }
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct NoteList {
-    course_id: String,
-    /// Lessons by the id of their LMS section, or its number when it has none.
-    section_ids: Vec<u64>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct NoteKey {
-    course_id: String,
-    section_id: u64,
-    id: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct NoteText {
-    course_id: String,
-    section_id: u64,
-    id: Option<String>,
-    /// Markdown, at most 1 MB.
-    text: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct NoteMove {
-    course_id: String,
-    section_id: u64,
-    id: String,
-    #[serde(default)]
-    restore: bool,
-}
-
-fn lesson(course_id: String, section_id: u64) -> CourseFolder {
-    CourseFolder {
-        course_id,
-        section: section_folder(section_id),
-    }
-}
-
-/// One operation per variant of a type tagged by `kind`.
-fn variants<T: JsonSchema>(domain: &'static str, level: Level, run: Run) -> Vec<Operation> {
-    let Some(Value::Array(variants)) = input_schema::<T>().remove("oneOf") else {
-        return Vec::new();
-    };
-    variants
-        .iter()
-        .filter_map(|variant| {
-            let mut operation = described(domain, level, variant, Runs::OnCore(run));
-            let kind = operation.arguments.remove("kind")?;
-            let kind = kind.get("const")?.as_str()?.to_owned();
-            operation.required.retain(|name| name != "kind");
-            operation.action = kebab(&kind);
-            operation.kind = Some(kind);
-            Some(operation)
-        })
-        .collect()
-}
-
-fn single<T: JsonSchema>(
-    domain: &'static str,
-    action: &str,
-    about: &str,
-    level: Level,
-    run: Run,
-) -> Operation {
-    Operation {
-        action: action.into(),
-        about: about.into(),
-        ..described(domain, level, &Value::Object(input_schema::<T>()), Runs::OnCore(run))
-    }
-}
-
-/// An operation that needs the course folder alone.
-fn in_folder<T, R, F>(
-    domain: &'static str,
-    action: &str,
-    about: &str,
-    level: Level,
-    run: fn(CourseFiles, T) -> F,
-) -> Operation
-where
-    T: DeserializeOwned + JsonSchema + Send + 'static,
-    R: Serialize,
-    F: Future<Output = Result<R, CoreFailure>> + Send + 'static,
-{
-    let run: RunInFolder = Box::new(move |files, arguments| {
-        let work = parse(arguments).map(|arguments| run(files, arguments));
-        async move { answer(&work?.await?) }.boxed()
-    });
-    Operation {
-        action: action.into(),
-        about: about.into(),
-        ..described(domain, level, &Value::Object(input_schema::<T>()), Runs::InFolder(run))
-    }
-}
-
-fn described(domain: &'static str, level: Level, schema: &Value, run: Runs) -> Operation {
-    let names = |key: &str| {
-        schema
-            .get(key)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-    };
-    Operation {
-        domain,
-        action: String::new(),
-        about: schema
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .into(),
-        level,
-        arguments: schema
-            .get("properties")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default(),
-        required: names("required")
-            .filter_map(Value::as_str)
-            .filter(|name| *name != "now")
-            .map(str::to_owned)
-            .collect(),
-        kind: None,
-        run,
-    }
-}
-
-/// `courseId` and `school-caches` alike as `course-id`, `school-caches`.
-pub fn kebab(name: &str) -> String {
-    let mut out = String::with_capacity(name.len() + 4);
-    for letter in name.chars() {
-        if letter.is_ascii_uppercase() {
-            out.push('-');
-        }
-        out.push(match letter {
-            '_' => '-',
-            letter => letter.to_ascii_lowercase(),
-        });
-    }
-    out
-}
-
 fn parse<T: DeserializeOwned>(arguments: Map<String, Value>) -> Result<T, CoreFailure> {
     serde_json::from_value(Value::Object(arguments)).map_err(|error| invalid(error.to_string()))
 }
 
-fn intent(arguments: Map<String, Value>) -> Result<WorkspaceIntent, CoreFailure> {
-    let intent: WorkspaceIntent = parse(arguments)?;
+fn check_draft(intent: &WorkspaceIntent) -> Result<(), CoreFailure> {
     intent
         .check_draft()
-        .map_err(|error| invalid(format!("draft: {error}")))?;
-    Ok(intent)
+        .map_err(|error| invalid(format!("draft: {error}")))
 }
 
 fn answer(value: &impl Serialize) -> Answer {

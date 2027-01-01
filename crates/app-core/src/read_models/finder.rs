@@ -7,14 +7,13 @@ use app_local::store::{DataError, DataStore};
 use app_rules::{
     error::{Coded, ErrorCode, RuleError},
     finder::{
-        page, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest, FINDER_READS,
+        finder_fields, page, validate, FinderCatalog, FinderPage, FinderPersonal, FinderRequest,
     },
     rooms::Rooms,
     text::locale::ContentLanguage,
     views::query::{WorkspaceQuery, WorkspaceQueryResult},
-    workspace::{changes::loaded_fields, dates::Term},
+    workspace::{contracts::Workspace, dates::Term},
 };
-use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, thiserror::Error)]
@@ -58,11 +57,32 @@ impl Coded for FinderError {
 /// and a build reads only pooled store connections, which never wait.
 #[derive(Default)]
 pub(crate) struct FinderCache {
-    catalog: Mutex<Option<CatalogEntry>>,
-    personal: Mutex<Option<PersonalEntry>>,
+    catalog: Mutex<Option<BuiltCatalog>>,
+    personal: Mutex<Option<BuiltPersonal>>,
 }
-type CatalogEntry = ((u16, [u64; 3], ContentLanguage), Arc<FinderCatalog>);
-type PersonalEntry = (Arc<FinderCatalog>, (String, String), Arc<FinderPersonal>);
+
+struct BuiltCatalog {
+    from: CatalogSource,
+    catalog: Arc<FinderCatalog>,
+}
+
+/// What a prepared catalog was built from.
+#[derive(PartialEq)]
+struct CatalogSource {
+    year: u16,
+    version: u64,
+    subjects: u64,
+    rooms: u64,
+    language: ContentLanguage,
+}
+
+struct BuiltPersonal {
+    catalog: Arc<FinderCatalog>,
+    content_revision: String,
+    term: String,
+    personal: Arc<FinderPersonal>,
+}
+
 impl FinderCache {
     pub(crate) fn query(
         &self,
@@ -72,7 +92,7 @@ impl FinderCache {
         let seq = store.commit_seq();
         // Only what a page reads besides the catalog; cached, so each
         // keystroke reads the same view.
-        let fields = loaded_fields(FINDER_READS.iter().copied());
+        let fields = finder_fields();
         let (workspace, _, content_revision) = store.view(&fields)?;
         let mut page = self.page(store, &workspace, &content_revision, request)?;
         page.seq = seq;
@@ -117,7 +137,7 @@ impl FinderCache {
     fn page(
         &self,
         store: &DataStore,
-        workspace: &Value,
+        workspace: &Workspace,
         content_revision: &str,
         request: FinderRequest,
     ) -> Result<FinderPage, FinderError> {
@@ -126,67 +146,65 @@ impl FinderCache {
         let personal = self.personal(&catalog, workspace, content_revision, &request)?;
         Ok(page(&catalog, &personal, request, (catalog_version, content_revision))?)
     }
+
     fn catalog(
         &self,
         store: &DataStore,
         year: u16,
-        workspace: &Value,
+        workspace: &Workspace,
     ) -> Result<(u64, Arc<FinderCatalog>), FinderError> {
         let mut entry = self.catalog.guard();
         // Read under the lock, so a query that waited for a build sees that
         // build's version or a newer one. The version is read before the
         // rows: a commit in between moves it again, so newer rows are never
         // kept under an older version.
-        let version = store.catalog_version();
-        let key = (
+        let from = CatalogSource {
             year,
-            [version, store.subject_version(), store.room_table_version()],
-            ContentLanguage::of(workspace),
-        );
-        if let Some((_, catalog)) = entry.as_ref().filter(|(k, _)| *k == key) {
-            return Ok((version, catalog.clone()));
+            version: store.catalog_version(),
+            subjects: store.subject_version(),
+            rooms: store.room_table_version(),
+            language: workspace.settings.language(),
+        };
+        let version = from.version;
+        if let Some(built) = entry.as_ref().filter(|built| built.from == from) {
+            return Ok((version, built.catalog.clone()));
         }
-        let offerings = offerings(store, year)?;
+        // Isct-Data's course catalog as stored (`d/8j3ytx`). A search never
+        // reads the network.
         let catalog = Arc::new(FinderCatalog::new(
-            offerings,
+            store.catalog_year(year)?,
             store.subject_index()?,
-            &Rooms::new(store.room_table()?, key.2),
+            &Rooms::new(store.room_table()?, from.language),
         ));
-        *entry = Some((key, catalog.clone()));
+        *entry = Some(BuiltCatalog { from, catalog: catalog.clone() });
         Ok((version, catalog))
     }
+
     fn personal(
         &self,
         catalog: &Arc<FinderCatalog>,
-        workspace: &Value,
+        workspace: &Workspace,
         content_revision: &str,
         request: &FinderRequest,
     ) -> Result<Arc<FinderPersonal>, FinderError> {
-        let key = (content_revision.to_string(), request.term.clone());
         let mut entry = self.personal.guard();
-        if let Some((_, _, personal)) = entry
-            .as_ref()
-            .filter(|(c, k, _)| Arc::ptr_eq(c, catalog) && *k == key)
-        {
-            return Ok(personal.clone());
+        let same = |built: &&BuiltPersonal| {
+            Arc::ptr_eq(&built.catalog, catalog)
+                && built.content_revision == content_revision
+                && built.term == request.term
+        };
+        if let Some(built) = entry.as_ref().filter(same) {
+            return Ok(built.personal.clone());
         }
         let personal = Arc::new(FinderPersonal::new(workspace, catalog, &request.term)?);
-        *entry = Some((catalog.clone(), key, personal.clone()));
+        *entry = Some(BuiltPersonal {
+            catalog: catalog.clone(),
+            content_revision: content_revision.to_owned(),
+            term: request.term.clone(),
+            personal: personal.clone(),
+        });
         Ok(personal)
     }
-}
-
-/// Stored offerings for one year: Isct-Data's course catalog (`d/8j3ytx`). A
-/// search never reads the network.
-fn offerings(store: &DataStore, year: u16) -> Result<Vec<Value>, DataError> {
-    Ok(store
-        .catalog_year(year)?
-        .into_iter()
-        .filter(|row| {
-            row.get("year").and_then(Value::as_u64) == Some(u64::from(year))
-                && row.get("deletedAt").is_none_or(Value::is_null)
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -196,7 +214,7 @@ impl FinderCache {
         self.catalog
             .guard()
             .as_ref()
-            .map(|(_, catalog)| catalog.clone())
+            .map(|built| built.catalog.clone())
     }
 }
 
@@ -204,8 +222,8 @@ impl FinderCache {
 /// The finder over offerings prepared for this one call; Core keeps them
 /// in a [`FinderCache`] instead. The page names no stored data version.
 pub(crate) fn finder_page(
-    workspace: &Value,
-    offerings: Vec<Value>,
+    workspace: &Workspace,
+    offerings: Vec<app_rules::workspace::contracts::Offering>,
     subjects: app_rules::school::subjects::SubjectIndex,
     request: FinderRequest,
 ) -> Result<FinderPage, FinderError> {
@@ -213,7 +231,7 @@ pub(crate) fn finder_page(
     let catalog = FinderCatalog::new(
         offerings,
         subjects,
-        &Rooms::new(Arc::default(), ContentLanguage::of(workspace)),
+        &Rooms::new(Arc::default(), workspace.settings.language()),
     );
     let personal = FinderPersonal::new(workspace, &catalog, &request.term)?;
     Ok(page(&catalog, &personal, request, (0, ""))?)

@@ -35,7 +35,7 @@ where
         tasks: &RuntimeTasks,
         work: impl Future<Output = T> + Send + 'static,
     ) -> Result<T, RuntimeTaskError> {
-        let (mut result, leader) = {
+        let (result, leader) = {
             let mut flights = self.0.lock().await;
             if let Some(flight) = flights.get(&key) {
                 (flight.subscribe(), None)
@@ -45,34 +45,33 @@ where
                 (result, Some(flight))
             }
         };
+
         if let Some(flight) = leader {
-            let flights = self.0.clone();
-            let worker_key = key.clone();
-            if !tasks.spawn(async move {
-                let outcome = tokio::spawn(work).await.map_err(RuntimeTaskError::from);
-                flights.lock().await.remove(&worker_key);
-                // Remove the completed flight before publishing its result so
-                // a retry begun by a woken caller always starts fresh work.
-                let _ = flight.send_replace(Some(outcome));
-            }) {
+            if !self.start(key.clone(), flight, tasks, work) {
                 self.0.lock().await.remove(&key);
                 return Err(RuntimeTaskError::Stopped);
             }
         }
-        loop {
-            if let Some(value) = result.borrow().clone() {
-                return value;
-            }
-            tokio::select! {
-                _ = tasks.closed() => {
-                    if let Some(value) = result.borrow().clone() { return value; }
-                    return Err(RuntimeTaskError::Stopped);
-                }
-                changed = result.changed() => {
-                    if changed.is_err() { return Err(RuntimeTaskError::Stopped); }
-                }
-            }
-        }
+
+        wait_for_outcome(result, tasks).await
+    }
+
+    /// Runs `work` as the flight of `key`; `false` when `tasks` takes no more.
+    fn start(
+        &self,
+        key: K,
+        flight: Flight<T>,
+        tasks: &RuntimeTasks,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> bool {
+        let flights = self.0.clone();
+        tasks.spawn(async move {
+            let outcome = tokio::spawn(work).await.map_err(RuntimeTaskError::from);
+            flights.lock().await.remove(&key);
+            // Remove the completed flight before publishing its result so
+            // a retry begun by a woken caller always starts fresh work.
+            let _ = flight.send_replace(Some(outcome));
+        })
     }
 
     /// How many callers wait for the run of `key`.
@@ -80,6 +79,27 @@ where
     pub async fn waiting(&self, key: &K) -> usize {
         let flights = self.0.lock().await;
         flights.get(key).map_or(0, watch::Sender::receiver_count)
+    }
+}
+
+/// What the run answers; one that has answered when `tasks` closes still
+/// counts.
+async fn wait_for_outcome<T: Clone>(
+    mut result: watch::Receiver<Option<Result<T, RuntimeTaskError>>>,
+    tasks: &RuntimeTasks,
+) -> Result<T, RuntimeTaskError> {
+    loop {
+        if let Some(value) = result.borrow().clone() {
+            return value;
+        }
+        tokio::select! {
+            _ = tasks.closed() => {
+                return result.borrow().clone().unwrap_or(Err(RuntimeTaskError::Stopped));
+            }
+            changed = result.changed() => {
+                if changed.is_err() { return Err(RuntimeTaskError::Stopped); }
+            }
+        }
     }
 }
 

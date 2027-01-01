@@ -64,15 +64,11 @@ impl CampusMapService {
     /// unless the person chose the overview).
     fn preferences(&self) -> Result<page::Preferences, CampusMapError> {
         let workspace = self.store.load_fields(&[])?;
-        let setting = |key: &str| {
-            workspace
-                .pointer(&format!("/settings/{key}"))
-                .and_then(serde_json::Value::as_str)
-        };
+        let settings = &workspace.settings;
         Ok(page::Preferences {
-            language: ContentLanguage::of(&workspace),
-            maps: map::MapsApp::from_setting(setting("mapsApp")),
-            rooms_in_overview: setting("campusMapRoomView") == Some("overview"),
+            language: settings.language(),
+            maps: map::MapsApp::from_setting(settings.maps_app.as_deref()),
+            rooms_in_overview: settings.campus_map_room_view.as_deref() == Some("overview"),
         })
     }
 

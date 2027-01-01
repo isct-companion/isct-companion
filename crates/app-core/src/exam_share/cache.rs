@@ -409,7 +409,15 @@ fn storage(_: impl std::error::Error) -> ExamError {
     ExamError::Storage
 }
 
+/// A file that goes with this value unless it is kept.
 pub(super) struct TempFile(pub(super) PathBuf);
+
+impl TempFile {
+    pub(super) fn keep(mut self) {
+        self.0.clear();
+    }
+}
+
 impl Drop for TempFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);

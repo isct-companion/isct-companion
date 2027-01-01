@@ -2,27 +2,28 @@
 //! and what the session becomes with it.
 use super::contracts::{Occurrence, OccurrenceKind};
 use crate::error::RuleError;
-use crate::workspace::contracts::{ScheduleChange, SessionExam};
+use crate::workspace::contracts::{ScheduleChange, SessionExam, TargetKind};
 use crate::workspace::periods::{canonical_clock, clock_for_periods, TeachingPeriod};
+use crate::workspace::session_mark::SessionMark;
 
 impl ScheduleChange {
     /// Whether this changes a class session. Rows written without `targetKind`
     /// name a session too; `exam` rows belong to the exam timetable.
     pub(crate) fn names_session(&self) -> bool {
-        self.target_kind
-            .as_deref()
-            .is_none_or(|kind| kind == "course")
+        !self.names_exam()
     }
 
     /// Whether this corrects a row of the exam timetable.
     pub(crate) fn names_exam(&self) -> bool {
-        self.target_kind.as_deref() == Some("exam")
+        self.target_kind
+            .as_ref()
+            .is_some_and(|kind| *kind == TargetKind::Exam)
     }
 
     /// The day a session's record puts it on: a marked exam's own date, else
     /// the class's corrected one.
     pub(crate) fn session_date(&self) -> Option<&str> {
-        let marked = matches!(self.mark.as_deref(), Some("exam" | "quiz"));
+        let marked = matches!(self.known_mark(), Some(SessionMark::Exam | SessionMark::Quiz));
         let exam = self.exam.as_ref().filter(|_| marked);
         exam.and_then(|exam| exam.date.as_deref())
             .or(self.date.as_deref())
@@ -42,7 +43,7 @@ pub(super) fn changed(
         return None;
     }
     if correct(&mut block, &Correction::of_class(change), teaching_periods).is_ok() {
-        mark(&mut block, change.mark.as_deref());
+        mark(&mut block, change.known_mark());
         let exam = change.exam.as_ref();
         if let Some(exam) = exam.filter(|_| block.kind == OccurrenceKind::Exam) {
             // Left at the class's date, time and room when it cannot be read.
@@ -148,15 +149,15 @@ fn correct(
 
 /// The user's mark on a class session: an exam or quiz takes the class's
 /// place, a cancelled class stays visible to undo, and `class` runs anyway.
-fn mark(block: &mut Occurrence, mark: Option<&str>) {
+fn mark(block: &mut Occurrence, mark: Option<SessionMark>) {
     match mark {
-        Some("cancelled") => block.cancelled = Some(true),
-        Some(mark @ ("exam" | "quiz")) => {
+        Some(SessionMark::Cancelled) => block.cancelled = Some(true),
+        Some(SessionMark::Exam | SessionMark::Quiz) => {
             block.kind = OccurrenceKind::Exam;
             block.cancelled = None;
-            block.quiz = (mark == "quiz").then_some(true);
+            block.quiz = (mark == Some(SessionMark::Quiz)).then_some(true);
         }
-        Some("class") => block.cancelled = None,
-        _ => {}
+        Some(SessionMark::Class) => block.cancelled = None,
+        None => {}
     }
 }

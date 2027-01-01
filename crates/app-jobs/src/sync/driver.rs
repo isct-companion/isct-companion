@@ -8,10 +8,11 @@ use super::{
     },
     lanes::first_paused,
     plan_engine::State,
+    planning::Ended,
     presses::{answer, request_manual, want_after, INTENT_LIFETIME, MANUAL_JOIN},
     record::{record_end, Written},
     runs::update_batches,
-    Ended, PlanEngine, SyncJob,
+    PlanEngine,
 };
 use app_infra::lock::Guarded;
 use app_rules::freshness::Key;
@@ -52,7 +53,7 @@ impl PlanEngine {
             .manual
             .retain(|_, intent| fresh(intent.at, INTENT_LIFETIME));
         state.last_manual.retain(|_, at| fresh(*at, MANUAL_JOIN));
-        for asked in SyncJob::asked(&mut state.job, inputs, instant, now) {
+        for asked in state.job.take_in(inputs, instant, now) {
             match asked.after {
                 Some(revision) => {
                     want_after(&mut state, asked.key, asked.scope, asked.at, revision);
@@ -72,7 +73,7 @@ impl PlanEngine {
             .flat_map(|(key, entry)| std::iter::once(key).chain(&entry.beside))
             .cloned()
             .collect();
-        let plan = SyncJob::plan(&mut state.job, &live, &manual, &leased, now);
+        let plan = state.job.plan(&live, &manual, &leased, now);
         state.plan = plan.candidates;
         state.plan_next = plan.next;
         state.background_next = plan.background;
@@ -112,12 +113,7 @@ impl PlanEngine {
             // (`pump`).
             let yield_slot = !held_slot || first_paused(&state, lane).is_some();
             #[cfg(feature = "agent")]
-            let yield_slot = yield_slot
-                || state
-                    .requests
-                    .waiting
-                    .iter()
-                    .any(|pending| pending.request.lane == lane);
+            let yield_slot = yield_slot || state.requests.waits_for(lane);
             let next = if yield_slot {
                 None
             } else {
@@ -156,16 +152,13 @@ pub(super) fn settle(
     state.leases.remove(key);
     // The key's new freshness or backoff moves the plan's own deadline:
     // once the reads in flight are done, plan again.
-    let replan = SyncJob::settled(
-        &mut state.job,
-        Ended {
-            lease,
-            end,
-            written,
-            plan: &state.plan,
-            credentials: live,
-        },
-    );
+    let replan = state.job.settle(Ended {
+        lease,
+        end,
+        written,
+        plan: &state.plan,
+        credentials: live,
+    });
     if state.leases.is_empty() || replan {
         state.evaluate = true;
     }

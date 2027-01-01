@@ -25,6 +25,29 @@ pub(super) fn entry_target(
     }
 }
 
+/// What an entry asks of a site's view, once it is read.
+struct Opening {
+    site: SchoolSite,
+    url: Url,
+    /// The view that is open already.
+    view: Option<BrowserId>,
+    /// The entry names a target, not the page the view shows.
+    explicit_target: bool,
+    /// The person wants the page without the app's sign-in.
+    unsigned: bool,
+    /// The account name of an App OTP setup.
+    enrollment: Option<String>,
+}
+
+impl Opening {
+    /// Whether the App sends the view somewhere: a new one, or one an entry
+    /// gives a target, whatever page it shows now. Revealing a view as it is
+    /// navigates nothing, and keeps its exact native URL.
+    fn navigates(&self) -> bool {
+        self.view.is_none() || self.explicit_target
+    }
+}
+
 impl SchoolBrowserEngine {
     /// Brings `site`'s view on screen for `surface`, an opaque id of the app
     /// page showing it, which becomes the site's presenter.
@@ -44,7 +67,6 @@ impl SchoolBrowserEngine {
                 view.and_then(|view| view.presenter().map(String::from)),
             )
         };
-        let already_open = view.is_some();
         let enrollment = match &entry {
             SchoolWebEntry::OtpSetup { username } if site == SchoolSite::SciencePortal => {
                 Some(username.clone())
@@ -56,9 +78,9 @@ impl SchoolBrowserEngine {
             }
             _ => None,
         };
-        let unsigned = entry == SchoolWebEntry::Unsigned;
-        let unsigned = unsigned || enrollment.is_some();
+        let unsigned = entry == SchoolWebEntry::Unsigned || enrollment.is_some();
         let target = entry_target(entry.clone(), presenter.as_deref(), surface, site);
+
         if enrollment.is_none() && site == SchoolSite::SciencePortal && target.is_some() {
             self.0.leave_otp();
         }
@@ -71,91 +93,29 @@ impl SchoolBrowserEngine {
         if unsigned {
             self.stop_sign_in(site, false);
         }
+
         let explicit_target = target.is_some();
         let target = target
             .or(current)
             .or_else(|| self.restored_target(site))
             .unwrap_or_else(|| site.start_url().to_string());
-        let url = interactive_url(&target)?;
-        // A view the App sends somewhere: a new one, or one an entry gives
-        // a target, whatever page it shows now. Revealing a view as it is
-        // navigates nothing, and keeps its exact native URL.
-        let navigates = view.is_none() || explicit_target;
-        // Where the account's identity can be written, a web operation opens
-        // the target (`operation`); an unsigned entry never does.
-        let operation =
-            site_profile(site).filter(|_| navigates && !unsigned && self.0.sessions.seeds_web());
-        // A new view that gets the account's identity starts blank: its
-        // store exists before the cookies are written, and its first page
-        // loads after.
-        let starts_blank = operation.is_some();
-        let starts_blank = starts_blank || enrollment.is_some();
-        let created = match view {
-            Some(browser) => Ok(browser),
-            None if starts_blank => Url::parse("about:blank")
-                .map_err(|_| SchoolBrowserError::InvalidInput("Web URL is invalid.".into()))
-                .and_then(|initial| self.ensure_browser(site, initial)),
-            None => self.ensure_browser(site, url.clone()),
+        let opening = Opening {
+            site,
+            url: interactive_url(&target)?,
+            view,
+            explicit_target,
+            unsigned,
+            enrollment,
         };
+        let created = self.view_for(&opening);
         if site == SchoolSite::ScienceLms {
             self.0.state.with(|state| {
                 if let Some(pending) = state.submission.as_mut() {
-                    pending.opened |= pending.matches(url.as_str());
+                    pending.opened |= pending.matches(opening.url.as_str());
                 }
             });
         }
-        let opened = (|| {
-            let browser = created?;
-            // A page the entry opens anyway needs no reopening after time away.
-            let back = self.present(site, surface)?;
-            if unsigned {
-                self.0.state.with(|state| {
-                    if let Some(visit) = state.visit_mut(browser) {
-                        visit.leave();
-                        if enrollment.is_none() {
-                            visit.ask(&url);
-                        }
-                    }
-                });
-            } else if navigates {
-                // Where a sign-in on the way comes back to, whoever opens it.
-                self.0.state.with(|state| {
-                    if let Some(visit) = state.visit_mut(browser) {
-                        visit.ask(&url);
-                    }
-                });
-            }
-            // An app link lands in the view itself, never under a popup.
-            if already_open && explicit_target {
-                self.0.close_popups(site);
-            }
-            if let Some(username) = enrollment.as_ref() {
-                if self.start_otp(browser, username)? {
-                    self.dispatch(browser, BrowserAction::Navigate(url.clone()))?;
-                }
-                return Ok(());
-            }
-            match operation {
-                Some(profile) => self.0.start(site, browser, profile, Start::Go(url.clone())),
-                None if already_open && navigates => {
-                    self.dispatch(browser, BrowserAction::Navigate(url.clone()))?;
-                }
-                // A view coming back on the sign-in page it reached while
-                // hidden.
-                None => {
-                    let front = self.0.state.with(|state| {
-                        let front = state.front(site)?;
-                        is_sign_in_page(&state.url_of(front)?).then_some(front)
-                    });
-                    if let Some(front) = front {
-                        self.0.sign_in_page(front);
-                    } else if back.is_some() {
-                        self.refresh_after_away(site);
-                    }
-                }
-            }
-            Ok::<_, SchoolBrowserError>(())
-        })();
+        let opened = created.and_then(|browser| self.show(&opening, browser, surface));
         if let Err(error) = opened {
             let _ = self.leave(surface);
             return Err(error);
@@ -166,6 +126,92 @@ impl SchoolBrowserEngine {
             url: self.page(site).url.unwrap_or(target),
             phase: "navigationDispatched",
         })
+    }
+
+    /// The account whose identity a web operation writes before it opens the
+    /// target (`operation`), where one can be written; an unsigned entry never
+    /// has one.
+    fn operating_profile(&self, opening: &Opening) -> Option<SchoolAuthProfile> {
+        site_profile(opening.site)
+            .filter(|_| opening.navigates() && !opening.unsigned && self.0.sessions.seeds_web())
+    }
+
+    /// The site's view, made when there is none. A new view that gets the
+    /// account's identity starts blank: its store exists before the cookies
+    /// are written, and its first page loads after.
+    fn view_for(&self, opening: &Opening) -> Result<BrowserId, SchoolBrowserError> {
+        if let Some(browser) = opening.view {
+            return Ok(browser);
+        }
+        let starts_blank =
+            self.operating_profile(opening).is_some() || opening.enrollment.is_some();
+        let initial = if starts_blank {
+            Url::parse("about:blank")
+                .map_err(|_| SchoolBrowserError::InvalidInput("Web URL is invalid.".into()))?
+        } else {
+            opening.url.clone()
+        };
+        self.ensure_browser(opening.site, initial)
+    }
+
+    /// Puts the view `browser` on screen for `surface` and sends it where the
+    /// entry asks.
+    fn show(
+        &self,
+        opening: &Opening,
+        browser: BrowserId,
+        surface: &str,
+    ) -> Result<(), SchoolBrowserError> {
+        let site = opening.site;
+        // A page the entry opens anyway needs no reopening after time away.
+        let back = self.present(site, surface)?;
+        self.0.state.with(|state| {
+            let Some(visit) = state.visit_mut(browser) else {
+                return;
+            };
+            if opening.unsigned {
+                visit.leave();
+            }
+            // Where a sign-in on the way comes back to, whoever opens it.
+            if opening.enrollment.is_none() && (opening.unsigned || opening.navigates()) {
+                visit.ask(&opening.url);
+            }
+        });
+        let already_open = opening.view.is_some();
+        // An app link lands in the view itself, never under a popup.
+        if already_open && opening.explicit_target {
+            self.0.close_popups(site);
+        }
+
+        if let Some(username) = &opening.enrollment {
+            if self.start_otp(browser, username)? {
+                self.dispatch(browser, BrowserAction::Navigate(opening.url.clone()))?;
+            }
+            return Ok(());
+        }
+        if let Some(profile) = self.operating_profile(opening) {
+            let start = Start::Go(opening.url.clone());
+            self.0.start(site, browser, profile, start);
+        } else if already_open && opening.navigates() {
+            self.dispatch(browser, BrowserAction::Navigate(opening.url.clone()))?;
+        } else {
+            self.look_again(site, back.is_some());
+        }
+        Ok(())
+    }
+
+    /// A view shown as it was: a sign-in page it reached while hidden is
+    /// recovered now, and a page `away` long enough is opened again.
+    fn look_again(&self, site: SchoolSite, away: bool) {
+        let front = self.0.state.with(|state| {
+            let front = state.front(site)?;
+            is_sign_in_page(&state.url_of(front)?).then_some(front)
+        });
+        if let Some(front) = front {
+            self.0.sign_in_page(front);
+        } else if away {
+            self.refresh_after_away(site);
+        }
     }
 
     // Every way to a school page creates its view here first.

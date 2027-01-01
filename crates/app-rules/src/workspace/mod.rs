@@ -1,17 +1,19 @@
-//! The workspace document: its records, the settings among them, and what each
-//! must be. It is one JSON document from the store to the shells; what its
-//! records mean together is the modules' above.
+//! The workspace: its records, the settings among them, and what each must be.
+//! What its records mean together is the modules' above.
 pub mod dates;
 pub mod records;
 
 pub mod class_groups;
 pub mod course_ids;
 pub mod fields;
+pub mod or_newer;
 pub mod periods;
+pub mod session_mark;
 
 pub mod contracts;
 pub mod courses;
 pub mod rows;
+pub mod school_records;
 pub mod study_profile;
 
 pub mod academic_profile;

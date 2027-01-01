@@ -1,6 +1,7 @@
 use super::*;
 use app_jobs::sync;
 use app_local::{files::materials, ingest::subscriptions, test_support};
+use app_rules::workspace::{checks::read_draft, contracts::PersonalEvent};
 use app_school::session;
 use serde_json::json;
 use std::path::PathBuf;
@@ -135,12 +136,12 @@ fn weekly_event_tools_meet_the_editor_rules_and_invalid_writes_do_not_commit() {
     // Writers that bypass the shared save meet the same contract.
     let error = fixture
         .store
-        .agent_write(&[], |write, _| {
-            write.put(
+        .agent_write(&[], |write, _, _| {
+            let event: PersonalEvent = read_draft(
                 "personal_events",
                 json!({"kind":"event","termId":"2026-3Q","title":"Raw","room":"","days":[],"startTime":"09:00","endTime":"10:00"}),
-                None,
-            )
+            )?;
+            write.save(&event)
         })
         .unwrap_err();
     assert!(matches!(error, AgentWriteError::Data(DataError::InvalidInput(_))));
@@ -322,7 +323,7 @@ fn transaction_rechecks_revoked_access_before_running_the_write() {
     let fixture = Fixture::new();
     agent_access(&fixture.store, false);
     let ran = std::cell::Cell::new(false);
-    let result = fixture.store.agent_write(&[], |_, _| {
+    let result = fixture.store.agent_write(&[], |_, _, _| {
         ran.set(true);
         Ok(())
     });
@@ -366,6 +367,31 @@ fn schedule_and_courses_reject_reversed_ranges_and_unknown_quarters() {
         .call("courses", json!({"year":2026,"quarter":"5Q"}))
         .unwrap_err();
     assert!(matches!(error, AgentError::InvalidInput(_)), "{error}");
+}
+
+/// A range or a year with one of the school's important dates is answered, the
+/// date's label in the languages it has.
+#[test]
+fn days_and_years_with_an_important_date_are_answered() {
+    let fixture = Fixture::new();
+    let graduation = json!({
+        "id":"important-date:2026:graduation","rev":1,"updatedAt":"2026-07-01T00:00:00Z",
+        "updatedBy":"subscription","academicYear":2026,"startDate":"2026-09-24",
+        "endDate":"2026-09-24","label":{"ja":"学位記授与式","en":"Commencement Ceremony"},
+        "category":"ceremony","sourceIds":["notice"]
+    });
+    test_support::seed(&fixture.store, "important_dates", &graduation);
+    let service = fixture.service();
+    let shown = json!([{
+        "startDate":"2026-09-24","endDate":"2026-09-24","category":"ceremony",
+        "label":{"ja":"学位記授与式","en":"Commencement Ceremony"}
+    }]);
+
+    let range = json!({"from":"2026-09-24","to":"2026-09-24"});
+    let schedule = service.call("schedule", range).unwrap();
+    assert_eq!(schedule["days"][0]["importantDates"], shown);
+    let year = service.call("academic_year", json!({"year":2026})).unwrap();
+    assert_eq!(year["importantDates"], shown);
 }
 
 #[test]

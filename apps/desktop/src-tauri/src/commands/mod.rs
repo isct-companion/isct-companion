@@ -1,3 +1,4 @@
+//! The commands the app's own page calls, a file per subject.
 pub(crate) mod agent;
 pub(crate) mod backup;
 pub(crate) mod cloud;

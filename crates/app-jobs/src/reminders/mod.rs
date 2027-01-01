@@ -18,7 +18,6 @@ use std::{
 
 use chrono::{DateTime, Duration, FixedOffset, Utc};
 use serde::Serialize;
-use serde_json::Value;
 
 #[cfg(any(test, feature = "mobile-reminders"))]
 mod mobile;
@@ -156,67 +155,72 @@ impl ReminderService {
         let Ok(permit) = self.0.pass.clone().try_acquire_owned() else {
             return Ok(false);
         };
-        let inner = self.0.clone();
         let service = self.clone();
         self.0
             .tasks
             .run(async move {
                 let _permit = permit;
-                let store = inner.store.clone();
-                let fired_path = inner.fired_path.clone();
-                let horizon = now + Duration::hours(LOOKAHEAD_HOURS);
-                let plan = tokio::task::spawn_blocking(move || {
-                    if !fired_path.is_file() {
-                        write_fired(&fired_path, &BTreeMap::new())?;
-                    }
-                    // Only what the notification plan reads.
-                    let fields = loaded_fields(REMINDER_FIELDS.iter().copied());
-                    let (workspace, school, _) = store.view(&fields)?;
-                    let permission = workspace
-                        .pointer("/settings/notifications/localPermission")
-                        .and_then(Value::as_str)
-                        == Some("granted");
-                    if !permission {
-                        return Ok::<_, ReminderError>(None);
-                    }
-                    Ok(Some(notification_plan(
-                        &workspace,
-                        &school,
-                        now - Duration::seconds(REMINDER_GRACE_SECONDS),
-                        horizon,
-                    )?))
-                })
-                .await
-                .map_err(app_infra::tasks::RuntimeTaskError::from)??;
-                let Some(plan) = plan else {
-                    // Turning permission on is a workspace change.
-                    service.plan_next(horizon.with_timezone(&Utc));
-                    return Ok(false);
-                };
-                let at = |item: &NotificationItem| {
-                    DateTime::parse_from_rfc3339(&item.at)
-                        .ok()
-                        .map(|at| at.with_timezone(&Utc))
-                };
-                let now_utc = now.with_timezone(&Utc);
-                let (due, later): (Vec<_>, Vec<_>) = plan
-                    .items
-                    .into_iter()
-                    .partition(|item| at(item).is_none_or(|at| at <= now_utc));
-                let next = later
-                    .iter()
-                    .filter_map(at)
-                    .min()
-                    .unwrap_or_else(|| horizon.with_timezone(&Utc));
-                service.plan_next(next);
-                let delivered = deliver_items(inner.fired_path.clone(), sink, due, now).await;
-                if delivered.is_err() {
-                    // A reminder the port refused is claimed again soon.
-                    service.plan_next(next.min(now_utc + Duration::minutes(1)));
-                }
-                delivered
+                service.pass(sink, now).await
             })
             .await?
+    }
+
+    async fn pass(
+        &self,
+        sink: Arc<dyn NotificationSink>,
+        now: DateTime<FixedOffset>,
+    ) -> Result<bool, ReminderError> {
+        let horizon = now + Duration::hours(LOOKAHEAD_HOURS);
+        let Some(items) = self.reminders_until(horizon, now).await? else {
+            // Turning permission on is a workspace change.
+            self.plan_next(horizon.with_timezone(&Utc));
+            return Ok(false);
+        };
+
+        let at = |item: &NotificationItem| {
+            DateTime::parse_from_rfc3339(&item.at)
+                .ok()
+                .map(|at| at.with_timezone(&Utc))
+        };
+        let now_utc = now.with_timezone(&Utc);
+        let (due, later): (Vec<_>, Vec<_>) = items
+            .into_iter()
+            .partition(|item| at(item).is_none_or(|at| at <= now_utc));
+        let next = later.iter().filter_map(at).min();
+        let next = next.unwrap_or_else(|| horizon.with_timezone(&Utc));
+        self.plan_next(next);
+
+        let delivered = deliver_items(self.0.fired_path.clone(), sink, due, now).await;
+        if delivered.is_err() {
+            // A reminder the port refused is claimed again soon.
+            self.plan_next(next.min(now_utc + Duration::minutes(1)));
+        }
+        delivered
+    }
+
+    /// The reminders from the grace window on; `None` while the person does
+    /// not let the app notify.
+    async fn reminders_until(
+        &self,
+        horizon: DateTime<FixedOffset>,
+        now: DateTime<FixedOffset>,
+    ) -> Result<Option<Vec<NotificationItem>>, ReminderError> {
+        let inner = self.0.clone();
+        blocking(move || {
+            if !inner.fired_path.is_file() {
+                write_log(&inner.fired_path, &BTreeMap::<String, i64>::new())?;
+            }
+            // Only what the notification plan reads.
+            let fields = loaded_fields(REMINDER_FIELDS.iter().copied());
+            let (workspace, school, _) = inner.store.view(&fields)?;
+            if workspace.settings.notifications.local_permission != "granted" {
+                return Ok(None);
+            }
+            let since = now - Duration::seconds(REMINDER_GRACE_SECONDS);
+            let plan = notification_plan(&workspace, &school, since, horizon)?;
+            Ok(Some(plan.items))
+        })
+        .await
     }
 
     pub async fn shutdown(&self) {
@@ -232,31 +236,33 @@ impl ReminderService {
     }
 }
 
-/// [`ReminderService::changed`] through a weak handle.
+/// Tells the service that the workspace changed, through a weak handle.
 #[derive(Clone)]
 pub struct ReminderChanges(std::sync::Weak<ReminderInner>);
 
 impl ReminderChanges {
     pub fn changed(&self) {
-        if let Some(inner) = self.0.upgrade() {
-            changed(&inner);
-        }
+        let Some(inner) = self.0.upgrade() else {
+            return;
+        };
+        let delay = Duration::seconds(5);
+        #[cfg(feature = "mobile-reminders")]
+        let delay = if inner.mobile_port.lock().is_ok_and(|port| port.is_some()) {
+            // Include reconciliation in the OS opportunity that committed the
+            // change. The planner can go quiet while a future duty is pending.
+            Duration::zero()
+        } else {
+            delay
+        };
+        inner.bring_next_forward(app_infra::clock::now() + delay);
     }
 }
 
-fn changed(inner: &ReminderInner) {
-    let delay = Duration::seconds(5);
-    #[cfg(feature = "mobile-reminders")]
-    let delay = if inner.mobile_port.lock().is_ok_and(|port| port.is_some()) {
-        // Include reconciliation in the OS opportunity that committed the
-        // change. The planner can go quiet while a future duty is pending.
-        Duration::zero()
-    } else {
-        delay
-    };
-    let soon = app_infra::clock::now() + delay;
-    if let Ok(mut next) = inner.next.lock() {
-        *next = Some(next.map_or(soon, |next| next.min(soon)));
+impl ReminderInner {
+    fn bring_next_forward(&self, at: DateTime<Utc>) {
+        if let Ok(mut next) = self.next.lock() {
+            *next = Some(next.map_or(at, |next| next.min(at)));
+        }
     }
 }
 
@@ -269,33 +275,29 @@ pub(super) async fn deliver_items(
     let mut delivered = false;
     let mut first_error = None;
     for item in items {
-        let key = item.key.clone();
-        let claim_path = path.clone();
-        let claim_key = key.clone();
-        let claimed =
-            tokio::task::spawn_blocking(move || claim_fired(&claim_path, &claim_key, now))
-                .await
-                .map_err(app_infra::tasks::RuntimeTaskError::from)??;
-        if !claimed {
+        let (log, key) = (path.clone(), item.key.clone());
+        if !blocking(move || claim_fired(&log, &key, now)).await? {
             continue;
         }
         delivered = true;
+        let (log, key) = (path.clone(), item.key.clone());
         if let Err(error) = sink.deliver(item).await {
-            let rollback_path = path.clone();
-            let rollback_key = key.clone();
-            tokio::task::spawn_blocking(move || unclaim_fired(&rollback_path, &rollback_key))
-                .await
-                .map_err(app_infra::tasks::RuntimeTaskError::from)??;
-            if first_error.is_none() {
-                first_error = Some(error);
-            }
+            blocking(move || unclaim_fired(&log, &key)).await?;
+            first_error.get_or_insert(error);
         }
     }
-    if let Some(error) = first_error {
-        Err(ReminderError::Delivery(error))
-    } else {
-        Ok(delivered)
+    match first_error {
+        Some(error) => Err(ReminderError::Delivery(error)),
+        None => Ok(delivered),
     }
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ReminderError> + Send + 'static,
+) -> Result<T, ReminderError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(app_infra::tasks::RuntimeTaskError::from)?
 }
 
 pub(super) fn read_fired(path: &Path) -> Result<BTreeMap<String, i64>, ReminderError> {
@@ -306,17 +308,13 @@ pub(super) fn read_fired(path: &Path) -> Result<BTreeMap<String, i64>, ReminderE
     }
 }
 
-fn write_fired(path: &Path, fired: &BTreeMap<String, i64>) -> Result<(), ReminderError> {
-    write_history(path, fired)
-}
-
-fn write_history(path: &Path, history: &impl Serialize) -> Result<(), ReminderError> {
+fn write_log(path: &Path, log: &impl Serialize) -> Result<(), ReminderError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| ReminderError::Storage(error.to_string()))?;
     }
     let bytes =
-        serde_json::to_vec(history).map_err(|error| ReminderError::Storage(error.to_string()))?;
+        serde_json::to_vec(log).map_err(|error| ReminderError::Storage(error.to_string()))?;
     app_infra::files::durable_replace(path, &bytes)
         .map_err(|error| ReminderError::Storage(app_infra::files::failure_text(&error)))
 }
@@ -324,7 +322,7 @@ fn write_history(path: &Path, history: &impl Serialize) -> Result<(), ReminderEr
 fn unclaim_fired(path: &Path, key: &str) -> Result<(), ReminderError> {
     let mut fired = read_fired(path)?;
     fired.remove(key);
-    write_fired(path, &fired)
+    write_log(path, &fired)
 }
 
 pub(super) fn claim_fired(
@@ -333,26 +331,14 @@ pub(super) fn claim_fired(
     now: DateTime<FixedOffset>,
 ) -> Result<bool, ReminderError> {
     let mut fired = read_fired(path)?;
-    if !claim_fired_entry(&mut fired, key, now) {
+    if fired.contains_key(key) {
         return Ok(false);
     }
-    write_fired(path, &fired)?;
-    Ok(true)
-}
-
-fn claim_fired_entry(
-    fired: &mut BTreeMap<String, i64>,
-    key: &str,
-    now: DateTime<FixedOffset>,
-) -> bool {
-    if fired.contains_key(key) {
-        return false;
-    }
-    let now_millis = now.timestamp_millis();
-    fired.insert(key.to_owned(), now_millis);
+    fired.insert(key.to_owned(), now.timestamp_millis());
     let oldest = (now - Duration::seconds(FIRED_TTL_SECONDS)).timestamp_millis();
     fired.retain(|_, fired_at| *fired_at >= oldest);
-    true
+    write_log(path, &fired)?;
+    Ok(true)
 }
 
 #[cfg(test)]

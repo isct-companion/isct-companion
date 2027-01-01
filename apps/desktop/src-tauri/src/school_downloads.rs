@@ -112,16 +112,14 @@ impl SchoolDownloads {
         // The viewer hands the bytes over at once; the write is still a save
         // the person started, announced like any other.
         emit_download(app, site, SchoolDownloadState::Started, name.clone(), None);
-        let app = app.clone();
-        let failed_app = app.clone();
+        let (saving_app, saving_name) = (app.clone(), name.clone());
         let downloads = self.clone();
-        let fallback_name = name.clone();
-        let failed_name = fallback_name.clone();
         let runtime = tauri::async_runtime::handle();
         let _runtime_guard = runtime.inner().enter();
         let spawned = self.0.tasks.spawn(async move {
+            let asked = saving_name.clone();
             let written = match tokio::task::spawn_blocking(move || {
-                write_unique(&directory, &name, saved.bytes.as_slice())
+                write_unique(&directory, &asked, saved.bytes.as_slice())
             })
             .await
             {
@@ -135,15 +133,11 @@ impl SchoolDownloads {
                     None
                 }
             };
-            let name = written
-                .as_ref()
-                .and_then(|path| path.file_name())
-                .map(|file| file.to_string_lossy().into_owned())
-                .unwrap_or(fallback_name);
-            downloads.finish(&app, site, name, written);
+            let name = written.as_deref().map_or(saving_name, file_name);
+            downloads.finish(&saving_app, site, name, written);
         });
         if !spawned {
-            emit_download(&failed_app, site, SchoolDownloadState::Failed, failed_name, None);
+            emit_download(app, site, SchoolDownloadState::Failed, name, None);
         }
     }
 

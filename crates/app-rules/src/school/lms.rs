@@ -23,12 +23,8 @@ pub struct LmsCourse {
     pub shortname: String,
     #[serde(default)]
     pub idnumber: String,
-    #[serde(default, deserialize_with = "category_number")]
+    #[serde(default)]
     pub coursecategory: u64,
-    #[serde(default)]
-    pub startdate: i64,
-    #[serde(default)]
-    pub enddate: i64,
     #[serde(default)]
     pub viewurl: String,
     #[serde(default)]
@@ -43,10 +39,32 @@ pub struct LmsTimetable {
     pub unscheduled: Vec<u64>,
 }
 
+/// How far one's own work on an assignment or quiz is.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Submission {
+    /// The LMS lists the work, but nothing read says what became of it.
+    Unknown,
+    Open,
+    Submitted,
+    Graded,
+}
+
+impl Submission {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Open => "open",
+            Self::Submitted => "submitted",
+            Self::Graded => "graded",
+        }
+    }
+}
+
 /// What an assignment or quiz page showed about one's own work.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct AssignState {
-    pub submission: String,
+    pub submission: Submission,
     pub grade: Option<String>,
     /// Whether the page still offers to add or edit a submission. Absent for
     /// quizzes.
@@ -80,7 +98,7 @@ pub struct LmsDeadlines {
 }
 
 /// Forum metadata comes directly from the transport. Only the teacher's body is HTML.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ForumPost {
@@ -157,14 +175,6 @@ pub fn id_of(value: Option<&Value>) -> Option<u64> {
         Value::String(text) => text.trim().parse().ok(),
         _ => None,
     }
-}
-
-fn category_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
-    Ok(match Value::deserialize(deserializer)? {
-        Value::Number(number) => number.as_u64().unwrap_or(0),
-        Value::String(text) => text.trim().parse().unwrap_or(0),
-        _ => 0,
-    })
 }
 
 pub fn is_lms_origin(url: &Url) -> bool {
@@ -255,12 +265,15 @@ pub fn split_title(fullname: &str, language: &str) -> Value {
     }
 }
 
+/// The year a course's short name ends in, as `[2026]`. Records hold a year as
+/// an `i32`; a larger number is none.
 pub fn year_of(shortname: &str) -> Option<u32> {
     let open = shortname.rfind('[')?;
-    shortname
+    let year: i32 = shortname
         .get(open + 1..shortname.len().checked_sub(1)?)?
         .parse()
-        .ok()
+        .ok()?;
+    year.try_into().ok()
 }
 
 /// The LMS category name is the quarter the course starts in (verified

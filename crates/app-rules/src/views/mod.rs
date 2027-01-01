@@ -18,6 +18,7 @@ pub mod lecture_list;
 pub mod today;
 pub mod today_agenda;
 
+pub(crate) mod records;
 pub mod widgets;
 
 pub mod query;

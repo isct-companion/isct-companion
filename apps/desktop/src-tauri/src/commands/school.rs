@@ -1,3 +1,4 @@
+//! The school websites the page shows, and addresses that leave the app.
 use crate::{failed, CommandError};
 use crate::{
     require_local_main,

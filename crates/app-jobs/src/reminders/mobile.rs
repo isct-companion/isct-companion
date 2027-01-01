@@ -10,6 +10,7 @@ use app_rules::schedule::reminders::REMINDER_FIELDS;
 use app_rules::schedule::school_reads::SchoolReads;
 #[cfg(feature = "mobile-reminders")]
 use app_rules::workspace::changes::loaded_fields;
+use app_rules::workspace::contracts::Workspace;
 use std::collections::BTreeSet;
 
 const REGISTRATION_LOG: &str = "reminders-registered.json";
@@ -45,10 +46,10 @@ impl<'a> DeliveryHistory<'a> {
     /// Writes the logs `plan` leaves, where they changed.
     fn keep(&self, plan: Reconciliation) -> Result<Reconciliation, ReminderError> {
         if plan.logs.fired != self.logs.fired {
-            write_fired(self.fired_path, &plan.logs.fired)?;
+            write_log(self.fired_path, &plan.logs.fired)?;
         }
         if plan.logs.registrations != self.logs.registrations {
-            write_history(self.registration_path, &plan.logs.registrations)?;
+            write_log(self.registration_path, &plan.logs.registrations)?;
         }
         Ok(plan)
     }
@@ -58,7 +59,7 @@ fn reconcile_workspace(
     history: DeliveryHistory<'_>,
     now: DateTime<FixedOffset>,
     facts: ReminderPortFacts,
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
 ) -> Result<Reconciliation, ReminderError> {
     history.keep(delivery::reconcile_workspace(&history.logs, now, facts, workspace, school)?)
@@ -120,7 +121,9 @@ impl ReminderService {
                 service.plan_next(app_infra::clock::now() + Duration::hours(LOOKAHEAD_HOURS));
                 let result = service.apply_mobile_pass(port).await;
                 if !matches!(result, Ok(false)) {
-                    service.bring_next_forward(app_infra::clock::now() + Duration::minutes(1));
+                    service
+                        .0
+                        .bring_next_forward(app_infra::clock::now() + Duration::minutes(1));
                 }
                 result.map(|_| ())
             })
@@ -137,7 +140,7 @@ impl ReminderService {
             (confirmation, refill_at)
         };
         if let Some(at) = refill_at {
-            self.bring_next_forward(at);
+            self.0.bring_next_forward(at);
         }
         Ok(confirmation.retry || confirmation.replan)
     }
@@ -157,12 +160,6 @@ impl ReminderService {
         let service = self.clone();
         let confirmation = blocking(move || service.confirm(&plan, receipt, receipt_at)).await?;
         Ok((confirmation, refill_at))
-    }
-
-    fn bring_next_forward(&self, at: DateTime<Utc>) {
-        if let Ok(mut next) = self.0.next.lock() {
-            *next = Some(next.map_or(at, |next| next.min(at)));
-        }
     }
 
     fn registration_path(&self) -> PathBuf {
@@ -196,15 +193,6 @@ fn stopped() -> ReminderError {
     app_infra::tasks::RuntimeTaskError::Stopped.into()
 }
 
-#[cfg(feature = "mobile-reminders")]
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, ReminderError> + Send + 'static,
-) -> Result<T, ReminderError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(app_infra::tasks::RuntimeTaskError::from)?
-}
-
 fn read_registrations(path: &Path) -> Result<BTreeMap<String, DateTime<Utc>>, ReminderError> {
     match std::fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)
@@ -230,7 +218,7 @@ fn confirm_delivery(
                 fired.remove(&item.key);
             }
         }
-        write_fired(fired_path, &fired)?;
+        write_log(fired_path, &fired)?;
     }
 
     let mut registrations = read_registrations(registration_path)?;
@@ -260,7 +248,7 @@ fn confirm_delivery(
         }
     }
     if changed {
-        write_history(registration_path, &registrations)?;
+        write_log(registration_path, &registrations)?;
     }
     let updated: BTreeSet<_> = receipt.updated_pending.iter().collect();
     Ok(Confirmation {

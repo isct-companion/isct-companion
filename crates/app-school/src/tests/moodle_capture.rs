@@ -1,5 +1,6 @@
 //! Real REST answers shared by the mapping and store tests.
-use super::mapping::{course_row, structure_from_contents};
+use super::outline::{validate_course, CourseContents};
+use app_rules::school::lms::LmsCourseContent;
 use serde_json::Value;
 
 pub(crate) fn capture(function: &str) -> Value {
@@ -10,15 +11,11 @@ pub(crate) fn capture(function: &str) -> Value {
 
 pub fn course_rows() -> Vec<Value> {
     let timeline = capture("core_course_get_enrolled_courses_by_timeline_classification");
-    timeline["courses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(course_row)
-        .collect()
+    timeline["courses"].as_array().unwrap().clone()
 }
 
-pub fn course_state() -> Value {
-    let (state, _) = structure_from_contents(&capture("core_course_get_contents")).unwrap();
-    state
+/// The captured course as a read hands it to the store.
+pub fn course_content(course_id: u64) -> LmsCourseContent {
+    let contents = CourseContents::parse(&capture("core_course_get_contents")).unwrap();
+    validate_course(course_id, contents.outline).unwrap()
 }

@@ -1,35 +1,66 @@
-use super::workspace_write::revision;
 use super::*;
-use app_rules::merge::document::{self, Origin, DELETED, SETTINGS};
-use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
-use app_rules::workspace::checks::current_shape;
+use app_rules::merge::document::{self, field_key, Origin, Record, DELETED, SETTINGS};
+use app_rules::merge::old_copy;
+use app_rules::merge::units::Units;
+use app_rules::workspace::backup::{
+    backup_document, is_backup_setting, UNREAD, USER_BACKUP_TABLES,
+};
 use app_rules::workspace::fields::HISTORY;
 use app_rules::workspace::records::not_deleted;
-use app_rules::workspace::settings::SYNCED_PREFERENCES;
+use app_rules::workspace::settings::{synced_preference, SYNCED_PREFERENCES};
 use automerge::AutoCommit;
+use std::collections::BTreeMap;
+use user_document::{Held, TableRows};
 
 impl DataStore {
     /// The person's records and synced settings as a readable backup file
     /// holds them, from one SQLite snapshot, each with when its fields were
-    /// written.
+    /// written. A record this version cannot read goes in field by field
+    /// ([`UNREAD`]), since a restore deletes what its copy lacks.
     pub fn export_document(&self) -> Result<Value, DataError> {
         let mut database = self.open()?;
         let transaction = database.transaction()?;
         let mut doc = user_document::load(&transaction)?;
         let mut tables = Map::new();
-        for table in USER_BACKUP_TABLES {
-            tables.insert((*table).into(), synced_rows(&transaction, &mut doc, table)?.into());
-        }
-        let records = document::records_at(&mut doc, SETTINGS, app_infra::clock::now())?;
-        let mut settings = read_settings_export(&transaction)?;
-        settings.retain(|row| row["key"].as_str().is_some_and(is_backup_setting));
-        for row in &mut settings {
-            if let Some(record) = row["key"].as_str().and_then(|key| records.get(key)) {
-                row[HISTORY] = record.history(revision(row));
+        let mut unread = Vec::new();
+        let mut save_unread = |table: &str, records: BTreeMap<String, Record>| {
+            for (name, record) in records {
+                unread.extend(old_copy::unread(table, &name, &record));
             }
+        };
+        for table in USER_BACKUP_TABLES {
+            let TableRows { rows, records } = backup_rows(&transaction, &mut doc, table)?;
+            tables.insert((*table).into(), synced_rows(&transaction, table, rows)?.into());
+            save_unread(table, records);
         }
+        for table in extra_tables(&doc)? {
+            save_unread(&table, document::records_at(&mut doc, &table, app_infra::clock::now())?);
+        }
+
+        // SQLite may still show the last readable value. Keep every setting
+        // without a matching projection in the backup as document fields.
+        let mut records = document::records_at(&mut doc, SETTINGS, app_infra::clock::now())?;
+        let mut settings = read_settings_export(&transaction)?;
+        settings.retain_mut(|row| {
+            let Some(key) = row["key"].as_str() else {
+                return false;
+            };
+            let Some(record) = records.get(key) else {
+                return false;
+            };
+            if !is_backup_setting(key) || row["value"] != setting_value(key, record) {
+                return false;
+            }
+            let history = record.history(row["rev"].as_u64().unwrap_or(0));
+            records.remove(key);
+            row[HISTORY] = history;
+            true
+        });
+        save_unread(SETTINGS, records);
         tables.insert(SETTINGS.into(), settings.into());
-        Ok(backup_document(Value::String(now()), Value::Object(tables)))
+        let mut backup = backup_document(Value::String(now()), Value::Object(tables));
+        backup[UNREAD] = serde_json::to_value(unread)?;
+        Ok(backup)
     }
 
     /// The committed heads digest and latest device timestamp, without opening Automerge.
@@ -120,6 +151,7 @@ fn restore_state(
     state: &mut AutoCommit,
     head: Option<&mut AutoCommit>,
 ) -> Result<(), DataError> {
+    document::check_format(state)?;
     user_document::refresh(transaction)?;
     let mut doc = user_document::load(transaction)?;
     if let Some(head) = head {
@@ -131,15 +163,20 @@ fn restore_state(
     let mut edits = Vec::new();
     for table in USER_BACKUP_TABLES {
         // The copy's courses are resolved first: they can move this store's.
-        let restored = user_document::rows_of(transaction, state, table)?;
-        let held = user_document::rows_of(transaction, &mut doc, table)?;
+        let TableRows { rows: restored, records: unread } = backup_rows(transaction, state, table)?;
+        let TableRows { rows: held, records } =
+            user_document::read_table(transaction, &mut doc, table)?;
         for (id, copy) in &restored {
             let current = held.get(id);
             if !copy.readable || !not_deleted(&copy.row) {
                 continue;
             }
             let previous = current.map(|held| &held.row);
-            let next = user_document::units(transaction, table, &copy.row)?;
+            let mut next = user_document::units(transaction, table, &copy.row)?;
+            if let Some(current) = current {
+                let before = user_document::synced(transaction, table, &current.row)?;
+                keep_new_fields(table, &before, &copy.record, &mut next);
+            }
             // What the copy says was cleared and this device never saw is
             // cleared here too: an older copy could still bring it.
             let known = |unit: &str| current.is_some_and(|held| held.record.0.contains_key(unit));
@@ -158,73 +195,160 @@ fn restore_state(
             )?);
         }
         for (id, current) in &held {
-            let gone = |copy: &user_document::Held| copy.readable && !not_deleted(&copy.row);
-            if current.readable && not_deleted(&current.row) && restored.get(id).is_none_or(gone) {
+            let gone = |copy: &Held| copy.readable && !not_deleted(&copy.row);
+            let written = current.names.iter().any(|name| unread.contains_key(name));
+            if current.readable
+                && not_deleted(&current.row)
+                && !written
+                && restored.get(id).is_none_or(gone)
+            {
                 let held = Some(current);
                 edits.push(user_document::deletion(transaction, table, id, held, &current.row)?);
             }
         }
+        for (name, copy) in unread {
+            edits.extend(field_edits(table, &name, records.get(&name), &copy));
+        }
     }
-    edits.extend(restored_settings(transaction, state)?);
+    for table in extra_tables(state)? {
+        let now = app_infra::clock::now();
+        let held = document::records_at(&mut doc, &table, now)?;
+        for (name, copy) in document::records_at(state, &table, now)? {
+            edits.extend(field_edits(&table, &name, held.get(&name), &copy));
+        }
+    }
+    edits.extend(restored_settings(&mut doc, state)?);
     user_document::write(transaction, &mut doc, edits, (&device, Origin::Restore))?;
     course_keys::settle(transaction)?;
     Ok(())
 }
 
-fn restored_settings(
+/// Keep each raw record only if none of the readable rows represents it.
+fn backup_rows(
     transaction: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+) -> Result<TableRows, DataError> {
+    let mut found = user_document::read_table(transaction, doc, table)?;
+    for held in found.rows.values().filter(|held| held.readable) {
+        for name in &held.names {
+            found.records.remove(name);
+        }
+    }
+    Ok(found)
+}
+
+fn extra_tables(doc: &AutoCommit) -> Result<BTreeSet<String>, DataError> {
+    let mut tables = document::tables(doc)?;
+    tables.retain(|table| table != SETTINGS && !USER_BACKUP_TABLES.contains(&table.as_str()));
+    Ok(tables)
+}
+
+/// An older copy cannot clear a field it never knew. A recorded null can.
+fn keep_new_fields(kind: &str, before: &Value, copy: &Record, next: &mut Units) {
+    local_edit::keep_unread(kind, before, next);
+    next.retain(|unit, _| copy.0.get(unit).is_none_or(|edit| !edit.value.is_null()));
+}
+
+fn setting_value(key: &str, record: &Record) -> Value {
+    record.row(key).remove("value").unwrap_or(Value::Null)
+}
+
+/// Restore just the fields named in the copy, including explicit clears.
+/// This also works for a record that has no readable row here.
+fn field_edits(
+    table: &str,
+    name: &str,
+    current: Option<&Record>,
+    copy: &Record,
+) -> Vec<(String, Value)> {
+    let mut edits = Vec::new();
+    for (unit, edit) in copy.0.iter().filter(|(unit, _)| *unit != DELETED) {
+        let value = current
+            .and_then(|current| current.0.get(unit))
+            .map(|edit| &edit.value);
+        if value != Some(&edit.value) {
+            edits.push((field_key(table, name, unit), edit.value.clone()));
+        }
+    }
+    // Writing other fields after a deletion would bring the record back.
+    let deleted = copy.deleted_at();
+    if deleted != current.and_then(Record::deleted_at) || (deleted.is_some() && !edits.is_empty()) {
+        edits.push((field_key(table, name, DELETED), json!(deleted)));
+    }
+    edits
+}
+
+/// What the settings of `state` change in `doc`.
+fn restored_settings(
+    doc: &mut AutoCommit,
     state: &mut AutoCommit,
 ) -> Result<Vec<(String, Value)>, DataError> {
-    let kept = document::records_at(state, SETTINGS, app_infra::clock::now())?;
-    let local = read_settings_export(transaction)?;
+    let now = app_infra::clock::now();
+    let kept = document::records_at(state, SETTINGS, now)?;
+    let held = document::records_at(doc, SETTINGS, now)?;
+    let previous = |key: &str| Some(Value::Object(held.get(key)?.row(key)));
     let mut edits = Vec::new();
     // A synced preference the copy lacks was at its default then (it gets a
     // record only once changed), so it goes back to it. Any other setting the
     // copy lacks keeps its current value.
-    let defaults = empty_workspace();
+    let defaults = empty_document();
     for (key, pointer) in SYNCED_PREFERENCES {
-        let current = local.iter().find(|row| row["key"] == *key);
-        let Some(current) = current.filter(|_| !kept.contains_key(*key)) else {
+        let Some(current) = previous(key).filter(|_| !kept.contains_key(*key)) else {
             continue;
         };
         let default = defaults["settings"].pointer(pointer).cloned();
         let default = default.unwrap_or(Value::Null);
         edits.extend(user_document::setting_edits(
             key,
-            Some(current),
+            Some(&current),
             user_document::setting_units(key, &default),
         ));
     }
     for (key, record) in &kept {
-        if !is_backup_setting(key) {
+        // Preferences are single fields with a local fallback, even when this
+        // client cannot display them. An invalid academic setup has no fallback.
+        if synced_preference(key).is_some() || !is_backup_setting(key) {
+            edits.extend(field_edits(SETTINGS, key, held.get(key), record));
             continue;
         }
-        let value = record.row(key).remove("value").unwrap_or(Value::Null);
-        validate_setting(key, &value)?;
-        let current = local.iter().find(|row| row["key"] == key.as_str());
-        edits.extend(user_document::setting_edits(key, current, record.units()));
+        validate_setting(key, &setting_value(key, record))?;
+        let before = previous(key);
+        let mut next = record.units();
+        if let Some(before) = &before {
+            keep_new_fields(key, before, record, &mut next);
+        }
+        edits.extend(user_document::setting_edits(key, before.as_ref(), next));
     }
     Ok(edits)
 }
 
-/// `table`'s rows as synced copies carry them (`course_keys::to_synced`).
+/// `table`'s rows as synced copies carry them (`course_keys::to_synced`), from
+/// what the document `held` of them. A history entry without its value is a
+/// clear on restore, so both come from the same record, including the fields
+/// absent from SQLite.
 fn synced_rows(
     transaction: &Transaction<'_>,
-    doc: &mut AutoCommit,
     table: &str,
+    mut held: BTreeMap<String, Held>,
 ) -> Result<Vec<Value>, DataError> {
-    let records = document::records_at(doc, table, app_infra::clock::now())?;
     let mut rows = Vec::new();
-    for row in read_rows(transaction, table)? {
-        let id = &string_field(&row, "id")?.to_owned();
-        let name = user_document::record_name(transaction, table, id, None, &row)?;
-        let mut row = current_shape(table, row);
+    let mut statement = transaction.prepare(&format!("SELECT id, rev FROM {table} ORDER BY id"))?;
+    let mut visible = statement.query([])?;
+    while let Some(stored) = visible.next()? {
+        let id: String = stored.get(0)?;
+        let rev: u64 = stored.get(1)?;
+        let before = held
+            .remove(&id)
+            .ok_or_else(|| DataError::storage(format!("missing document record in {table}")))?;
+        let mut row = before.row;
+        row["rev"] = rev.into();
+        row[HISTORY] = before.record.history(rev);
         course_keys::to_synced(transaction, table, &mut row)?;
-        // A course is known by its own id until it has a key.
-        if let Some(record) = records.get(&name).or_else(|| records.get(id)) {
-            row[HISTORY] = record.history(revision(&row));
-        }
         rows.push(row);
+    }
+    if held.values().any(|held| held.readable) {
+        return Err(DataError::storage(format!("missing row in {table}")));
     }
     Ok(rows)
 }

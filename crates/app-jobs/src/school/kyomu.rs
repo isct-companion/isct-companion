@@ -20,7 +20,7 @@ use app_rules::{
 use app_school::hosts::NetError;
 use app_school::kyomu;
 use app_school::session::auth::SchoolAuthProfile;
-use app_school::session::{Attempt, Operation, Site};
+use app_school::session::{Attempt, Operation, Permit, Site};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -84,93 +84,32 @@ pub(crate) async fn read_kyomu_page(
     lease: &Lease,
 ) -> KeyEnd {
     let source = page_source(&lease.key.key);
-    let Some(kind) = PAGES
-        .iter()
-        .map(|page| page.kind)
-        .find(|kind| *kind == lease.key.key)
-    else {
+    let page = PAGES.iter().find(|page| page.kind == lease.key.key);
+    let Some(kind) = page.map(|page| page.kind) else {
         return KeyEnd::failed(ReadFailure::Unsupported, source, "not a 教務Web page");
     };
     let Some(permit) = readers.sessions.permit(SchoolAuthProfile::TokyoTech) else {
         return denied_read(&readers.sessions, SchoolAuthProfile::TokyoTech, source);
     };
-    // The declared page is read with the registered list beside it, in one
-    // operation: only the scope that list has now may drop declared courses
-    // (`d/h8nbng`); a list that proves no scope lets the page only add. The
-    // list commits with the page as the registrations key's own read
-    // (`keys::read_beside`). Either request failing ends the whole key,
-    // as one read, for the planner to hold or back off like any other.
-    let read_page = async |page: &'static str| {
-        let read = readers
-            .sessions
-            .run(
-                Site::Kyomu,
-                &permit,
-                lease.deadline(),
-                &mut KyomuPage {
-                    kind: page,
-                    menu: &readers.kyomu_menu,
-                },
-            )
-            .await;
-        match read {
-            Ok(_) if lease.is_cancelled() || permit.is_cancelled() => {
-                Err(KeyEnd::Cancelled { source: source.clone() })
-            }
-            Ok(payload) => Ok(payload),
-            Err(error) => {
-                Err(session_end(error, SchoolAuthProfile::TokyoTech, source.clone(), |error| {
-                    if !matches!(error, NetError::HostPaused { .. } | NetError::Cancelled) {
-                        emit(IngestState::Error, 0, error.to_string());
-                    }
-                    net_end(error, source.clone())
-                }))
-            }
-        }
+    let read = PageRead {
+        readers,
+        emit,
+        lease,
+        permit: &permit,
+        source: &source,
     };
-    let beside = if kind == "declared" {
-        match read_page("registrations").await {
-            Ok(registered) => Some(registered),
-            Err(end) => return end,
-        }
-    } else {
-        None
-    };
-    // Between the two pages: a read that needs the lane more goes first.
-    if beside.is_some() {
-        lease.checkpoint().await;
-        if lease.is_cancelled() {
-            return KeyEnd::Cancelled { source };
-        }
-    }
-    let payload = match read_page(kind).await {
-        Ok(payload) => payload,
+
+    let fetched = match read.fetch(kind).await {
+        Ok(fetched) => fetched,
         Err(end) => return end,
     };
-    let unavailable = payload.status == "unavailable";
-    let message = payload.message.clone();
-    let record_source = source.clone();
-    let beside_read = beside.is_some();
-    let landed = lease
-        .land(
-            CommitTo::Workspace(Some(WorkspaceChangeSource::SchoolPull)),
-            move |transaction, run| {
-                let scope = beside.as_ref().and_then(registration_scope);
-                if let Some(registered) = &beside {
-                    let landed = store_page(
-                        transaction,
-                        registered,
-                        scope.as_ref(),
-                        page_source("registrations"),
-                    )?;
-                    let registrations = Key::new(Dataset::KyomuPage, "registrations");
-                    sync_state::record_run(transaction, &run.row(&registrations, &landed))?;
-                }
-                store_page(transaction, &payload, scope.as_ref(), record_source)
-            },
-        )
-        .await;
+    let beside_read = fetched.beside.is_some();
+    let unavailable = fetched.page.status == "unavailable";
+    let message = fetched.page.message.clone();
+    // Committed while the permit holds: a sign-out or reset waits for it.
+    let landed = read.land(fetched).await;
     drop(permit);
+
     match landed {
         Ok(changed) => {
             if beside_read {
@@ -191,6 +130,92 @@ pub(crate) async fn read_kyomu_page(
             ingest_end(error, source)
         }
         Err(Unlanded::Stopped(error)) => KeyEnd::failed(ReadFailure::Stopped, source, error),
+    }
+}
+
+/// What one read of a key fetched, ready to commit.
+struct Fetched {
+    page: KyomuPayload,
+    /// The registered list the declared page was read with.
+    beside: Option<KyomuPayload>,
+}
+
+/// One leased read of a page, under the account's permit.
+struct PageRead<'a> {
+    readers: &'a SchoolReaders,
+    emit: &'a (dyn Fn(IngestState, usize, String) + Sync),
+    lease: &'a Lease,
+    permit: &'a Permit,
+    source: &'a str,
+}
+
+impl PageRead<'_> {
+    /// The declared page is read with the registered list beside it, in one
+    /// operation: only the scope that list has now may drop declared courses
+    /// (`d/h8nbng`); a list that proves no scope lets the page only add. The
+    /// list commits with the page as the registrations key's own read
+    /// (`keys::read_beside`). Either request failing ends the whole key,
+    /// as one read, for the planner to hold or back off like any other.
+    async fn fetch(&self, kind: &'static str) -> Result<Fetched, KeyEnd> {
+        let mut beside = None;
+        if kind == "declared" {
+            beside = Some(self.page("registrations").await?);
+            // Between the two pages: a read that needs the lane more goes first.
+            self.lease.checkpoint().await;
+            if self.lease.is_cancelled() {
+                return Err(self.cancelled());
+            }
+        }
+        let page = self.page(kind).await?;
+        Ok(Fetched { page, beside })
+    }
+
+    async fn page(&self, kind: &'static str) -> Result<KyomuPayload, KeyEnd> {
+        let mut page = KyomuPage {
+            kind,
+            menu: &self.readers.kyomu_menu,
+        };
+        let read = self
+            .readers
+            .sessions
+            .run(Site::Kyomu, self.permit, self.lease.deadline(), &mut page)
+            .await;
+        match read {
+            Ok(_) if self.lease.is_cancelled() || self.permit.is_cancelled() => {
+                Err(self.cancelled())
+            }
+            Ok(payload) => Ok(payload),
+            Err(error) => {
+                let source = || self.source.to_string();
+                Err(session_end(error, SchoolAuthProfile::TokyoTech, source(), |error| {
+                    if !matches!(error, NetError::HostPaused { .. } | NetError::Cancelled) {
+                        (self.emit)(IngestState::Error, 0, error.to_string());
+                    }
+                    net_end(error, source())
+                }))
+            }
+        }
+    }
+
+    fn cancelled(&self) -> KeyEnd {
+        KeyEnd::Cancelled { source: self.source.to_string() }
+    }
+
+    /// Commits the page and the list read beside it in one transaction.
+    async fn land(&self, fetched: Fetched) -> Result<usize, Unlanded<IngestError>> {
+        let source = self.source.to_string();
+        let target = CommitTo::Workspace(Some(WorkspaceChangeSource::SchoolPull));
+        let landed = self.lease.land(target, move |transaction, run| {
+            let scope = fetched.beside.as_ref().and_then(registration_scope);
+            if let Some(registered) = &fetched.beside {
+                let source = page_source("registrations");
+                let landed = store_page(transaction, registered, scope.as_ref(), source)?;
+                let registrations = Key::new(Dataset::KyomuPage, "registrations");
+                sync_state::record_run(transaction, &run.row(&registrations, &landed))?;
+            }
+            store_page(transaction, &fetched.page, scope.as_ref(), source)
+        });
+        landed.await
     }
 }
 

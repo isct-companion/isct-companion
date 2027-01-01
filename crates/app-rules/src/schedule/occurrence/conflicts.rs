@@ -15,18 +15,20 @@ pub(crate) fn mark_conflicts(blocks: &mut [Occurrence]) -> Result<(), RuleError>
             {
                 continue;
             }
-            if overlap(&blocks[i], &blocks[j])? {
-                blocks[i].conflict = Some(true);
-                blocks[j].conflict = Some(true);
-                // Name the other block so a red block says what it clashes with.
-                if blocks[i].course_id.is_none() || blocks[i].course_id != blocks[j].course_id {
-                    let (left, right) = (blocks[i].title.clone(), blocks[j].title.clone());
-                    for (block, name) in [(i, right), (j, left)] {
-                        let names = blocks[block].conflict_with.get_or_insert_with(Vec::new);
-                        if !names.contains(&name) {
-                            names.push(name);
-                        }
-                    }
+            if !overlap(&blocks[i], &blocks[j])? {
+                continue;
+            }
+            blocks[i].conflict = Some(true);
+            blocks[j].conflict = Some(true);
+            if blocks[i].course_id.is_some() && blocks[i].course_id == blocks[j].course_id {
+                continue;
+            }
+            // Name the other block so a red block says what it clashes with.
+            let (left, right) = (blocks[i].title.clone(), blocks[j].title.clone());
+            for (block, name) in [(i, right), (j, left)] {
+                let names = blocks[block].conflict_with.get_or_insert_with(Vec::new);
+                if !names.contains(&name) {
+                    names.push(name);
                 }
             }
         }

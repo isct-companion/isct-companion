@@ -2,14 +2,19 @@
 //! agent's own terms: an offering or event by its id. The app's other changes
 //! are tools as they are (`registry::CHANGES`). Each write runs in one
 //! transaction and rechecks agent access there.
-use super::reads::IdArgs;
-use super::registry::{Effect, Tool};
-use super::{non_empty, parse_term, text, visible_rows, AgentError, Context};
+use super::registry::{Effect, IdArgs, Tool};
+use super::{non_empty, parse_term, AgentError, Context};
+use crate::workspace::reads::{CATALOG_PLANS, EVENTS};
+use crate::workspace::WorkspaceEdit;
 use app_local::store::DataError;
-use app_rules::workspace::{dates::Term, records::string};
+use app_rules::workspace::{
+    contracts::{PersonalEvent, PlanItem, SyncMeta, Workspace},
+    dates::Term,
+    records::EditedRow,
+    rows::{self, Stored},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 #[derive(Deserialize, JsonSchema)]
@@ -39,29 +44,27 @@ impl Tool for PlanAdd {
 
     fn run(cx: &Context<'_>, args: PlanAddArgs) -> Result<PlanAdded, AgentError> {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
-        Ok(cx.store.agent_write(
-            crate::workspace::reads::CATALOG_PLANS,
-            |write, latest_workspace| {
-                crate::workspace::add_catalog_courses(
-                    write,
-                    latest_workspace,
-                    vec![offering_id.to_owned()],
-                )?;
-                let plans = write.rows("plan_items")?;
+        Ok(cx
+            .store
+            .agent_write(CATALOG_PLANS, |write, before, school| {
+                let edit = WorkspaceEdit { write, before, school };
+                edit.add_catalog_courses(vec![offering_id.to_owned()])?;
+
+                let plans = write.all::<PlanItem>()?.into_iter();
+                let of_offering = plans.filter(|plan| {
+                    !plan.is_deleted() && plan.offering_id.as_deref() == Some(offering_id)
+                });
                 // Two devices can each hold a row for one placement.
-                let terms: BTreeSet<_> = plans
-                    .iter()
-                    .filter(|row| row["deletedAt"].is_null() && row["offeringId"] == offering_id)
-                    .map(|row| string(row, "termId"))
-                    .collect::<Result<_, _>>()?;
+                let terms: BTreeSet<_> = of_offering.map(|plan| plan.term_id).collect();
                 let first = terms
                     .first()
                     .ok_or_else(|| DataError::storage("the offering was not planned"))?;
                 let course_id = write.offering_course_id(Term::parse(first)?.year, offering_id)?;
-                let terms = terms.into_iter().map(str::to_owned).collect();
-                Ok(PlanAdded { course_id, terms })
-            },
-        )?)
+                Ok(PlanAdded {
+                    course_id,
+                    terms: terms.into_iter().collect(),
+                })
+            })?)
     }
 }
 
@@ -93,14 +96,13 @@ impl Tool for PlanRemove {
         let offering_id = non_empty(&args.offering_id, "offeringId")?;
         let term = non_empty(&args.term, "term")?;
         parse_term(term)?;
-        let removed = cx.store.agent_write(&[], |write, _| {
-            let plans = write.rows("plan_items")?;
-            let removed = crate::workspace::remove_catalog_plans(
-                write,
-                plans
-                    .iter()
-                    .filter(|row| row["offeringId"] == offering_id && row["termId"] == term),
-            )?;
+        let removed = cx.store.agent_write(&[], |write, before, school| {
+            let plans = write.all::<PlanItem>()?;
+            let of_term = plans.iter().filter(|plan| {
+                plan.offering_id.as_deref() == Some(offering_id) && plan.term_id == term
+            });
+            let edit = WorkspaceEdit { write, before, school };
+            let removed = edit.remove_catalog_plans(of_term)?;
             if removed == 0 {
                 return Err(DataError::InvalidInput(format!(
                     "offering {offering_id} is not planned for {term}"
@@ -146,18 +148,20 @@ impl Tool for WeeklyEventCreate {
     fn run(cx: &Context<'_>, event: NewEvent) -> Result<EventWritten, AgentError> {
         let term = non_empty(&event.term, "term")?;
         parse_term(term)?;
-        let draft = json!({
-            "title": non_empty(&event.title, "title")?,
-            "days": event.days,
-            "startTime": non_empty(&event.start_time, "startTime")?,
-            "endTime": non_empty(&event.end_time, "endTime")?,
-            "room": event.room,
-        });
-        let id = cx
-            .store
-            .agent_write(crate::workspace::reads::EVENTS, |write, current| {
-                crate::workspace::save_event(write, current, &draft, term, None)
-            })?;
+        let event = PersonalEvent {
+            meta: SyncMeta::default(),
+            kind: "event".into(),
+            term_id: term.to_owned(),
+            title: non_empty(&event.title, "title")?.to_owned(),
+            room: event.room.unwrap_or_default(),
+            days: event.days,
+            start_time: non_empty(&event.start_time, "startTime")?.to_owned(),
+            end_time: non_empty(&event.end_time, "endTime")?.to_owned(),
+            color: None,
+        };
+        let id = cx.store.agent_write(EVENTS, |write, before, school| {
+            WorkspaceEdit { write, before, school }.save_event(event, None)
+        })?;
         Ok(EventWritten { id })
     }
 }
@@ -195,25 +199,24 @@ impl Tool for WeeklyEventUpdate {
 
     fn run(cx: &Context<'_>, change: EventChange) -> Result<EventWritten, AgentError> {
         let id = non_empty(&change.id, "id")?;
-        cx.store
-            .agent_write(crate::workspace::reads::EVENTS, |write, current| {
-                let mut row = live_event(current, id)?;
-                let editing = app_rules::workspace::records::EditedRow::current(&row)?;
-                let fields = [
-                    ("title", change.title.clone().map(Value::from)),
-                    ("days", change.days.clone().map(Value::from)),
-                    ("startTime", change.start_time.clone().map(Value::from)),
-                    ("endTime", change.end_time.clone().map(Value::from)),
-                    ("room", change.room.clone().map(Value::from)),
-                ];
-                for (key, value) in fields {
-                    if let Some(value) = value {
-                        row[key] = value;
-                    }
-                }
-                let term = text(&row, "termId").unwrap_or_default().to_string();
-                crate::workspace::save_event(write, current, &row, &term, Some(editing))
-            })?;
+        cx.store.agent_write(EVENTS, |write, before, school| {
+            let mut event = live_event(before, id)?.clone();
+            let editing = EditedRow::current(&event.meta)?;
+            let EventChange {
+                id: _,
+                title,
+                days,
+                start_time,
+                end_time,
+                room,
+            } = &change;
+            event.title = title.clone().unwrap_or(event.title);
+            event.days = days.clone().unwrap_or(event.days);
+            event.start_time = start_time.clone().unwrap_or(event.start_time);
+            event.end_time = end_time.clone().unwrap_or(event.end_time);
+            event.room = room.clone().unwrap_or(event.room);
+            WorkspaceEdit { write, before, school }.save_event(event, Some(&editing))
+        })?;
         Ok(EventWritten { id: id.into() })
     }
 }
@@ -231,20 +234,17 @@ impl Tool for WeeklyEventDelete {
 
     fn run(cx: &Context<'_>, IdArgs { id }: IdArgs) -> Result<EventWritten, AgentError> {
         let id = non_empty(&id, "id")?;
-        cx.store
-            .agent_write(crate::workspace::reads::EVENTS, |write, current| {
-                live_event(current, id)?;
-                crate::workspace::delete_event(write, current, id)
-            })?;
+        cx.store.agent_write(EVENTS, |write, before, school| {
+            live_event(before, id)?;
+            WorkspaceEdit { write, before, school }.delete_event(id)
+        })?;
         Ok(EventWritten { id: id.into() })
     }
 }
 
 /// A weekly personal event that has not been deleted, in the write's own
 /// snapshot.
-fn live_event(workspace: &Value, id: &str) -> Result<Value, DataError> {
-    visible_rows(workspace, "events")
-        .into_iter()
-        .find(|row| text(row, "id") == Some(id))
+fn live_event<'a>(workspace: &'a Workspace, id: &str) -> Result<&'a PersonalEvent, DataError> {
+    rows::by_id(&workspace.events, id)
         .ok_or_else(|| DataError::InvalidInput("event was not found".into()))
 }

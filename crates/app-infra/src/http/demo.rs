@@ -1,3 +1,5 @@
+//! The demo's one network gate: its clients resolve public hosts only.
+
 /// Hosts the demo's HTTP clients may resolve: public Isct-Data and the
 /// announcements. The demo never checks for updates, so it reads no release
 /// listing or notes.

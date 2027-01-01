@@ -9,8 +9,8 @@
 //! `owner` is another run lost its executor. No write transaction is held
 //! across a network wait.
 use super::{
-    Operation, OperationState, Preparation, SnapshotFile, SubmissionError, CHECK_FIRST,
-    RECEIPT_RETENTION,
+    checks::CHECK_FIRST, operation::Operation, preparation::SnapshotFile, OperationState,
+    Preparation, SubmissionError, RECEIPT_RETENTION,
 };
 use app_local::store::{
     ledger_store::{
@@ -47,10 +47,7 @@ impl Ledger {
     }
 
     pub(super) fn preparation(&self, id: &str) -> Result<Option<Preparation>, SubmissionError> {
-        self.0
-            .preparation(id)?
-            .map(|value| decode(&value))
-            .transpose()
+        decode_found(self.0.preparation(id)?)
     }
 
     /// Records `preparation` with its snapshot references, in one
@@ -93,9 +90,7 @@ impl Ledger {
         check: impl FnOnce(&Preparation) -> Result<(), SubmissionError>,
     ) -> Result<Claim, SubmissionError> {
         let claimed = self.0.claim(preparation_id, owner, |recorded| {
-            let recorded = recorded
-                .map(|value| decode::<Preparation>(&value))
-                .transpose()?;
+            let recorded: Option<Preparation> = decode_found(recorded)?;
             let Some(preparation) = recorded.filter(|found| found.expires_at > now) else {
                 return Ok(None);
             };
@@ -148,10 +143,7 @@ impl Ledger {
     }
 
     pub(super) fn operation(&self, id: &str) -> Result<Option<Operation>, SubmissionError> {
-        self.0
-            .operation(id)?
-            .map(|value| decode(&value))
-            .transpose()
+        decode_found(self.0.operation(id)?)
     }
 
     /// The latest write of `preparation`.
@@ -159,10 +151,7 @@ impl Ledger {
         &self,
         preparation: &str,
     ) -> Result<Option<Operation>, SubmissionError> {
-        self.0
-            .latest_for(preparation)?
-            .map(|value| decode(&value))
-            .transpose()
+        decode_found(self.0.latest_for(preparation)?)
     }
 
     /// The write not settled yet for one account and assignment.
@@ -171,11 +160,8 @@ impl Ledger {
         identity: &LmsIdentity,
         assign_id: u64,
     ) -> Result<Vec<Operation>, SubmissionError> {
-        decode_operations(
-            &self
-                .0
-                .unsettled(&identity.site, identity.user_id, assign_id)?,
-        )
+        let LmsIdentity { site, user_id } = identity;
+        decode_operations(&self.0.unsettled(site, *user_id, assign_id)?)
     }
 
     /// Unsettled writes another run owned: their executor is gone.
@@ -205,15 +191,14 @@ impl Ledger {
             .collect()
     }
 
-    /// When an unknown write is read next. `queue` sets `at` only where no
-    /// check is queued; otherwise `at` replaces the time and counts a check.
-    pub(super) fn schedule_check(
-        &self,
-        operation: &str,
-        at: i64,
-        queue: bool,
-    ) -> Result<(), SubmissionError> {
-        Ok(self.0.schedule_check(operation, at, queue)?)
+    /// Reads an unknown write at `at`, unless a check is queued already.
+    pub(super) fn queue_check(&self, operation: &str, at: i64) -> Result<(), SubmissionError> {
+        Ok(self.0.schedule_check(operation, at, true)?)
+    }
+
+    /// Reads an unknown write again at `at`, and counts the check it had.
+    pub(super) fn put_off_check(&self, operation: &str, at: i64) -> Result<(), SubmissionError> {
+        Ok(self.0.schedule_check(operation, at, false)?)
     }
 
     /// When the next check or refresh is due, in Unix seconds.
@@ -271,6 +256,10 @@ fn file_rows(files: &[SnapshotFile]) -> Vec<FileRow> {
 
 fn decode<T: DeserializeOwned>(value: &str) -> Result<T, SubmissionError> {
     Ok(serde_json::from_str(value)?)
+}
+
+fn decode_found<T: DeserializeOwned>(value: Option<String>) -> Result<Option<T>, SubmissionError> {
+    value.map(|value| decode(&value)).transpose()
 }
 
 fn decode_operations(values: &[String]) -> Result<Vec<Operation>, SubmissionError> {

@@ -106,6 +106,7 @@ pub(crate) fn load(connection: &Connection) -> Result<AutoCommit, DataError> {
     if !deltas.is_empty() {
         doc.load_incremental(&deltas)
             .map_err(app_rules::error::RuleError::from)?;
+        document::check_format(&doc)?;
     }
     if info(connection)?.0 != document::version(&mut doc) {
         return Err(DataError::storage("incomplete user document changes"));

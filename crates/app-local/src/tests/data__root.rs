@@ -96,14 +96,49 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         rusqlite::Connection::open(&path)
             .unwrap()
             .execute_batch(&format!(
-                "INSERT OR REPLACE INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
-                   VALUES('lms-course:42','{{}}','hash','2026-10-01T00:00:00Z','school',1);
-                 INSERT OR REPLACE INTO dataset_state(dataset,key) VALUES('kyomu.page','grades');
+                "INSERT OR REPLACE INTO dataset_state(dataset,key) VALUES('kyomu.page','grades');
                  PRAGMA user_version={};",
                 migrations::store_version(user, school)
             ))
             .unwrap();
     };
+    // The rows of formats before 19/20 were JSON.
+    let json_rows = r#"
+        DROP TABLE lms_courses;
+        CREATE TABLE lms_courses (
+          id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
+          updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
+          source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
+          lms_id INTEGER GENERATED ALWAYS AS (json_extract(value,'$.lmsId')) VIRTUAL
+        );
+        CREATE INDEX lms_courses_by_lms_id ON lms_courses(lms_id);
+        INSERT INTO lms_courses(id,value,hash,updated_at,updated_by,rev)
+          VALUES('lms-course:42','{"id":"lms-course:42","lmsId":42,"offeringId":null,
+            "shortname":"CSC.T273[2026]","title":{"en":"Compilers"},"year":2026,"quarters":["3Q"],
+            "url":"https://lms.s.isct.ac.jp/2025/course/view.php?id=42","hidden":false,
+            "timetables":{},"sections":[],"rev":1,"updatedAt":"2026-10-01T00:00:00Z",
+            "updatedBy":"lms"}','hash','2026-10-01T00:00:00Z','lms',1);
+        DROP TABLE offerings;
+        CREATE TABLE offerings (
+          id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
+          updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
+          source TEXT, deleted_at TEXT, last_seen_at TEXT, missing_since TEXT,
+          year INTEGER GENERATED ALWAYS AS (json_extract(value,'$.year')) VIRTUAL
+        );
+        CREATE INDEX offerings_by_year ON offerings(year);
+        INSERT INTO offerings(id,value,hash,updated_at,updated_by,rev)
+          VALUES('202501234','{"id":"202501234","year":2025,"quarters":["1Q"],"code":"PHY.Q206",
+            "title":{"ja":"量子力学"},"instructors":[{"ja":"佐藤"}],
+            "credits":{"lecture":2,"exercise":0,"lab":0},"instructionLanguage":"ja",
+            "format":{"kinds":["lecture"]},"intensive":false,"syllabusUrl":"https://example.org",
+            "schedule":[{"kind":"weekly","day":1,"periods":[3,4],"room":{"ja":""}},
+              {"kind":"on-demand","room":{"ja":""}}],
+            "kyomu":{"group":"A","mark":"required","category":"","prerequisite":false,
+              "fetchedAt":"2025-04-01"},
+            "sourceKey":"kyomu:2025:offering:PHY.Q206","rev":1,
+            "updatedAt":"2025-10-01T00:00:00Z","updatedBy":"catalog",
+            "lastSeenAt":"2025-10-01T00:00:00Z"}','h','2025-10-01T00:00:00Z','catalog',1);
+    "#;
     let count = |sql: &str| -> i64 {
         rusqlite::Connection::open(&path)
             .unwrap()
@@ -131,12 +166,9 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .unwrap()
             .execute_batch(&format!(
                 "DROP TABLE subjects; DROP TABLE subject_codes; DROP TABLE catalog_files;
-                 DROP TABLE room_table; DROP TABLE syllabus_files; {older}
+                 DROP TABLE room_table; DROP TABLE syllabus_files; {older} {json_rows}
                  CREATE TABLE timetable_courses(id TEXT PRIMARY KEY);
                  CREATE TABLE memberships(id TEXT PRIMARY KEY);
-                 INSERT OR REPLACE INTO offerings(id,value,hash,updated_at,updated_by,rev)
-                   VALUES('202501234','{{\"id\":\"202501234\",\"year\":2025}}','h',
-                          '2025-10-01T00:00:00Z','catalog',1);
                  INSERT INTO dataset_state(dataset,key,fetched_at)
                    VALUES('catalog.official','2025/PHY','2025-10-01T00:00:00Z');
                  INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome)
@@ -170,8 +202,8 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         // 教務's offerings stay until Isct-Data's file of their year replaces them.
         assert!(store.catalog_offering("202501234").unwrap().is_some());
         // From 9/10 on the stored rows are the same, so only the catalog is
-        // read again, and whole: its offerings do not say yet whether their
-        // syllabus is written.
+        // read again, and whole: below 17/18 its offerings do not say yet
+        // whether their syllabus is written.
         let mut states: Vec<_> = store
             .freshness(None)
             .unwrap()
@@ -180,10 +212,11 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
             .collect();
         states.sort();
         let same = written >= 9;
+        let whole = written >= 17;
         assert_eq!(
             states,
             [
-                ("courses/2026".into(), None, false),
+                ("courses/2026".into(), whole.then(|| "v".into()), whole),
                 ("exams/2026".into(), Some("v".into()), same),
                 ("grades".into(), None, same),
             ],
@@ -240,7 +273,7 @@ fn school_tables_of_another_format_are_emptied_and_the_rest_refused() {
         }))
     ));
     assert_eq!(
-        count("SELECT count(*) FROM lms_courses"),
+        count("SELECT count(*) FROM personal_events"),
         1,
         "a refused store is left as it was"
     );

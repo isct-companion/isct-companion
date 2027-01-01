@@ -1,3 +1,5 @@
+//! The clouds this shell syncs with: Drive through Core, and on Apple's side
+//! CloudKit (`icloud`).
 pub(crate) use app_core::cloud::CloudProvider;
 use app_core::{
     cloud::{

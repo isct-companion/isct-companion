@@ -5,7 +5,7 @@ use app_infra::{oauth::OAuthError, tasks::RuntimeTaskError};
 use app_local::backup::BackupError;
 use app_rules::{
     error::{Coded, ErrorCode},
-    workspace::backup::BACKUP_SCHEMA_VERSION,
+    merge::document::FORMAT,
 };
 use std::collections::HashMap;
 
@@ -74,10 +74,9 @@ impl From<OAuthError> for CloudSyncError {
 impl From<DocumentError> for CloudSyncError {
     fn from(error: DocumentError) -> Self {
         match error {
-            DocumentError::NewerFormat { found } => Self::NewerFormat(FormatMismatch {
-                found,
-                supported: BACKUP_SCHEMA_VERSION,
-            }),
+            DocumentError::NewerFormat { found } => {
+                Self::NewerFormat(FormatMismatch { found, supported: FORMAT })
+            }
             error => Self::Document(error),
         }
     }

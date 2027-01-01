@@ -8,12 +8,11 @@ use crate::rooms::Rooms;
 use crate::schedule::agenda_layout::place_on_grid;
 use crate::schedule::alternation;
 use crate::schedule::axis::{axis_for_occurrences, TimetableAxis};
-use crate::workspace::contracts::PersonalEvent;
+use crate::workspace::contracts::{PersonalEvent, Workspace};
 use crate::workspace::dates::{add_days, Term};
 use crate::workspace::periods::teaching_periods;
 use crate::workspace::rows;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -74,14 +73,14 @@ pub struct CourseConflict {
 /// The days from Monday a week of `term` shows: Monday to Friday, on to
 /// Saturday or Sunday when a course or a weekly event of the quarter meets
 /// then every week.
-pub(crate) fn week_length(workspace: &Value, term: &str) -> u8 {
+pub(crate) fn week_length(workspace: &Workspace, term: &str) -> u8 {
     let courses = scheduled_courses(workspace, term);
     let course_days = courses
         .iter()
         .flat_map(|course| &course.meetings)
         .flat_map(|meeting| &meeting.days)
         .copied();
-    let event_days = term_events(workspace, term).flat_map(|event| event.days);
+    let event_days = term_events(workspace, term).flat_map(|event| event.days.iter().copied());
     course_days
         .chain(event_days)
         .filter(|day| (6..=7).contains(day))
@@ -90,14 +89,14 @@ pub(crate) fn week_length(workspace: &Value, term: &str) -> u8 {
 }
 
 fn term_events<'a>(
-    workspace: &'a Value,
+    workspace: &'a Workspace,
     term: &'a str,
-) -> impl Iterator<Item = PersonalEvent> + 'a {
-    rows::all::<PersonalEvent>(workspace).filter(move |event| event.term_id == term)
+) -> impl Iterator<Item = &'a PersonalEvent> {
+    rows::visible(&workspace.events).filter(move |event| event.term_id == term)
 }
 
 pub(crate) fn planning_week(
-    workspace: &Value,
+    workspace: &Workspace,
     rooms: &Rooms,
     term: &str,
 ) -> Result<PlanningWeek, RuleError> {
@@ -192,11 +191,11 @@ fn course_conflict(own: &Occurrence, other: &Occurrence, day: u8) -> Option<Cour
 }
 
 /// The latest quarter before `term` with weekly events, and how many.
-fn carry_over(workspace: &Value, term: &str) -> Option<EventCarryOver> {
+fn carry_over(workspace: &Workspace, term: &str) -> Option<EventCarryOver> {
     let mut earlier = BTreeMap::<String, usize>::new();
-    for event in rows::all::<PersonalEvent>(workspace) {
+    for event in rows::visible(&workspace.events) {
         if event.term_id.as_str() < term {
-            *earlier.entry(event.term_id).or_default() += 1;
+            *earlier.entry(event.term_id.clone()).or_default() += 1;
         }
     }
     let (term_id, count) = earlier.pop_last()?;

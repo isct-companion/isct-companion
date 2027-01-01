@@ -1,3 +1,4 @@
+//! The application log, the feedback form and the project's pages.
 use crate::{failed, require_local_main, CommandError};
 use app_core::error::ErrorCode;
 
@@ -108,7 +109,6 @@ pub(crate) fn device_description(webview: tauri::Webview) -> Result<String, Comm
 }
 
 /// The retained log as text, for the Save dialog.
-
 #[tauri::command]
 pub(crate) fn export_application_logs(
     webview: tauri::Webview,

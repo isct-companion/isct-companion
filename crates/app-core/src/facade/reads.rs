@@ -10,7 +10,6 @@ use crate::{
 use app_jobs::public::{references::ReferenceError, syllabus};
 use app_rules::{
     finder::{FinderPage, FinderRequest},
-    text::locale::ContentLanguage,
     views::{query::WorkspaceQuery, syllabus::CourseSyllabus, widgets::WidgetDestination},
 };
 use std::sync::Arc;
@@ -44,7 +43,7 @@ impl Core {
         let Some(offering) = app_rules::school::syllabus::syllabus_offering(url) else {
             return Ok(CourseSyllabus::SchoolPage);
         };
-        let language = ContentLanguage::of(&*self.store.load_fields(&[])?);
+        let language = self.store.load_fields(&[])?.settings.language();
         syllabus::read(&self.store, &offering, language).await
     }
 

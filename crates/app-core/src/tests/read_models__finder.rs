@@ -1,18 +1,37 @@
 use super::*;
 use app_local::{
     ingest::subscriptions,
-    test_support::{isct_data, offering, science},
+    test_support::{isct_data, offering, science, seed},
 };
+use app_rules::test_support::typed;
 use app_rules::{
     finder::{FinderAction, FinderClash, FinderRowView, Suggestion},
     school::{departments::SyllabusDepartment, subjects::SubjectIndex},
-    workspace::{records::text_or_empty as text, study_profile::CourseEligibilityStatus},
+    workspace::{
+        contracts::Offering, records::text_or_empty as text, study_profile::CourseEligibilityStatus,
+    },
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+fn stored(offerings: &[Value]) -> Vec<Offering> {
+    let stored = |row: &Value| {
+        let mut row = row.clone();
+        for (field, value) in [
+            ("rev", json!(1)),
+            ("updatedAt", json!("")),
+            ("updatedBy", json!("")),
+        ] {
+            row[field] = value;
+        }
+        serde_json::from_value(row).unwrap()
+    };
+    offerings.iter().map(stored).collect()
+}
+
 fn finder(workspace: &Value, offerings: &[Value], request: FinderRequest) -> FinderPage {
-    finder_page(workspace, offerings.to_vec(), SubjectIndex::default(), request).unwrap()
+    let workspace = typed(workspace);
+    finder_page(&workspace, stored(offerings), SubjectIndex::default(), request).unwrap()
 }
 
 fn ids(rows: &[FinderRowView]) -> Vec<&str> {
@@ -136,8 +155,8 @@ fn clashes(
 ) -> BTreeMap<String, Vec<String>> {
     let term = &workspace["currentTerm"];
     finder_page(
-        workspace,
-        offerings,
+        &typed(workspace),
+        stored(&offerings),
         SubjectIndex::default(),
         serde_json::from_value(json!({"year":2026,"term":term,"keys":keys})).unwrap(),
     )
@@ -227,14 +246,14 @@ fn clashes_follow_the_clock_the_timetable_draws() {
 
 /// A planned course as the store holds it, with the fields a write adds.
 fn planned(id: &str, term: &str) -> Value {
-    let mut course = app_rules::merge::catalog::planned_catalog_course(
-        &science(id),
+    let course = app_rules::merge::catalog::planned_catalog_course(
+        &stored(&[science(id)])[0],
         id,
         term,
         ContentLanguage::En,
         &app_rules::workspace::periods::default_teaching_periods(),
-    )
-    .unwrap();
+    );
+    let mut course = json!(course);
     course["rev"] = 1.into();
     course["updatedAt"] = "2026-04-01T00:00:00Z".into();
     course["updatedBy"] = "test".into();
@@ -258,8 +277,8 @@ fn teacher_room_and_overlap_filters_run_on_the_stored_catalog() {
         )
         .unwrap();
         finder_page(
-            &json!({"currentTerm":"2026-3Q"}),
-            courses.clone(),
+            &typed(&json!({"currentTerm":"2026-3Q"})),
+            stored(&courses),
             SubjectIndex::default(),
             request,
         )
@@ -415,7 +434,7 @@ fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects
             "keys":[], "input":"PHY.M204", "limit":1000
         }))
         .unwrap();
-        finder_page(&workspace, offerings.clone(), subjects(), request).unwrap()
+        finder_page(&typed(&workspace), stored(&offerings), subjects(), request).unwrap()
     };
     let mark = |page: &FinderPage| {
         page.rows
@@ -435,6 +454,53 @@ fn isct_data_study_guide_marks_reach_offerings_through_code_aliases_and_subjects
     assert_eq!(index.subject("ENT.G311"), index.subject("LAW.X301"));
     assert!(index.same_subject("LAW.X301").contains(&"ENT.G311"));
     assert_eq!(index.same_subject("NOT.A000"), ["NOT.A000"]);
+}
+
+/// The cache loads its own view of the store. The guide's list is a field of its
+/// own there, which the workspaces the other tests build cannot show missing.
+#[test]
+fn a_search_of_the_store_shows_the_study_guide_marks() {
+    let folder = crate::test_support::folder("isct-finder-marks");
+    let store = DataStore::initialize_dir(folder).unwrap().0;
+    let offering = json!({
+        "id":"202600002", "year":2026, "quarters":["3Q"], "code":"CSC.T241",
+        "title":{"en":"Systems"}, "instructors":[], "credits":{"lecture":2,"exercise":0,"lab":0},
+        "instructionLanguage":"ja", "format":{"kinds":["lecture"]}, "media":{},
+        "academicUnit":{}, "intensive":false, "fetchedAt":{}, "schedule":[],
+        "syllabusUrl":"https://syllabus.s.isct.ac.jp/courses/202600002"
+    });
+    store.catalog_upsert_offerings(&[offering]).unwrap();
+    store
+        .put_workspace_setting("preference.departmentId", json!("cs"))
+        .unwrap();
+    let cache = FinderCache::default();
+    let mark = |keys: Value| {
+        let request = json!({"year":2026,"term":"2026-3Q","includeIneligible":true,
+            "keys":keys,"input":"","limit":10});
+        let page = cache
+            .query(&store, serde_json::from_value(request).unwrap())
+            .unwrap();
+        let row = page.rows.into_iter().next()?;
+        row.recommended.map(|mark| (mark.group, mark.mark))
+    };
+    assert_eq!(mark(json!([])), None);
+
+    // The list arrives with a later read of the guides; the cache follows it.
+    seed(
+        &store,
+        "recommended_courses",
+        &json!({
+            "id":"cohort:2026:recommended:cs:CSC.T241:A", "departmentId":"cs", "admissionYear":2026,
+            "cohortYear":2026, "departmentRowId":"cohort:2026:department:cs",
+            "provenance":{"source":[]}, "code":"CSC.T241", "group":"A", "mark":"required",
+            "category":{"ja":"専門科目"}, "level":200, "title":{"en":"Systems"},
+            "credits":{"lecture":2,"exercise":0,"lab":0}, "competencies":[], "content":[],
+            "sourcePages":[12], "sourceKind":"table"
+        }),
+    );
+    let required = Some(("A".to_owned(), Some("required".to_owned())));
+    assert_eq!(mark(json!([])), required);
+    assert_eq!(mark(json!(["必修"])), required);
 }
 
 /// The departments the finder and study profile list (`departments.json`)

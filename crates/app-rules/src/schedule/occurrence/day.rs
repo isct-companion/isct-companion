@@ -7,11 +7,8 @@ use crate::error::RuleError;
 use crate::rooms::RoomText;
 use crate::schedule::agenda_layout::finalize_agenda;
 use crate::schedule::exams::ExamView;
-use crate::workspace::contracts::PersonalEvent;
 use crate::workspace::periods::canonical_clock;
 use crate::workspace::rows;
-#[cfg(test)]
-use serde_json::Value;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AgendaOptions {
@@ -110,10 +107,9 @@ impl CourseSessions<'_> {
     ) -> Result<Vec<Occurrence>, RuleError> {
         let mut blocks = self.blocks_on(date, options.include_cancelled_courses)?;
         if options.include_personal {
-            let events: Vec<_> = rows::all::<PersonalEvent>(self.workspace)
-                .filter(|event| event.term_id == self.term)
-                .collect();
-            blocks.extend(personal_occurrences(date, events.iter())?);
+            let events =
+                rows::visible(&self.workspace.events).filter(|event| event.term_id == self.term);
+            blocks.extend(personal_occurrences(date, events)?);
         }
         finalize_agenda(blocks, &self.periods)
     }
@@ -141,7 +137,6 @@ pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
         } else {
             OccurrenceKind::Exam
         },
-        term_id: None,
         course_id: Some(id.clone()),
         date: exam.date.clone(),
         title: exam.title.clone(),
@@ -150,29 +145,20 @@ pub(super) fn published_block(exam: &ExamView) -> Option<Occurrence> {
         room_label: exam.room_label.clone(),
         room_place: exam.room_place.clone(),
         periods: exam.periods,
-        start_time: start.clone(),
-        end_time: end.clone(),
-        end_date: None,
+        start_time: start,
+        end_time: end,
         color: exam.color.clone(),
-        conflict: None,
-        dim: None,
         cancelled: cancelled.then_some(true),
-        conflict_with: None,
         overridden: exam.edited.then_some(true),
-        alternation: None,
-        planned: None,
         quiz: (exam.kind == "quiz").then_some(true),
         source_changed: exam.conflict.is_some().then_some(true),
-        usual_room: None,
-        grid: None,
-        room_editable: None,
-        mark: None,
+        ..Occurrence::default()
     })
 }
 
 #[cfg(test)]
 pub(crate) fn occurrences_on_date(
-    workspace: &Value,
+    workspace: &crate::workspace::contracts::Workspace,
     term: &str,
     date: &str,
     options: AgendaOptions,

@@ -1,8 +1,9 @@
 use super::*;
-use serde_json::json;
+use crate::test_support::typed;
+use serde_json::{json, Value};
 
 /// A workspace whose study history is regular first-grade entries.
-fn history(entries: &[(&str, &str)]) -> Value {
+fn history(entries: &[(&str, &str)]) -> Workspace {
     let enrollments: Vec<Value> = entries
         .iter()
         .map(|(stage, admitted_term)| {
@@ -10,7 +11,7 @@ fn history(entries: &[(&str, &str)]) -> Value {
                    "admittedTerm":admitted_term})
         })
         .collect();
-    json!({"academicProfile":{"studyEnrollments":enrollments}})
+    typed(&json!({"academicProfile":{"studyEnrollments":enrollments}}))
 }
 
 /// Each row is one decision the 2026 study guides fix for a study history, a
@@ -21,7 +22,7 @@ fn history(entries: &[(&str, &str)]) -> Value {
 fn eligibility_follows_the_2026_guides_for_each_stage_and_term() {
     use super::CourseEligibilityReason as R;
     use super::CourseEligibilityStatus::{Allowed, Ineligible, Unknown};
-    let admission_year_only = json!({"academicProfile":{"admissionYear":2026}});
+    let admission_year_only = typed(&json!({"academicProfile":{"admissionYear":2026}}));
     let shared_term = history(&[("undergraduate", "2026-1Q"), ("master", "2026-1Q")]);
     let undergraduate = history(&[("undergraduate", "2026-1Q")]);
     let then_master = history(&[("master", "2026-3Q"), ("undergraduate", "2026-1Q")]);
@@ -79,7 +80,7 @@ fn eligibility_follows_the_2026_guides_for_each_stage_and_term() {
         (&doctoral_2027, "2027-2Q", "ENT.A631", Unknown, R::RuleYearUnsupported),
     ];
     for (workspace, term, code, status, reason) in cases {
-        let result = catalog_course_eligibility(workspace, term, &json!({"code":code}));
+        let result = PlannedTerm::new(workspace, term).eligibility_of_code(code);
         assert_eq!((result.status, result.reason), (status, reason), "{term} {code}");
     }
 }

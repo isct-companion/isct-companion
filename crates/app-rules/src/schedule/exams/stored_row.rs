@@ -1,44 +1,31 @@
 //! Where every change to an exam starts and ends: the exam as published, the
 //! row that keeps what the person already stored, and whether anything
 //! personal is left to store. Nothing here writes the row.
-use super::adoption::{effective_change, existing_override};
-use super::correction::{base_record, base_schedule, removed_view};
-use super::published::{published_row, source_view_with, TermCourses};
+use super::adoption::{effective_change, own_row};
+use super::published::{published_row, TermCourses, TermExams};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
-use crate::workspace::contracts::ScheduleChange;
-use crate::workspace::periods::teaching_periods;
-use serde_json::{Map, Value};
-
-pub(super) const EXAM_SCHEDULE_FIELDS: [&str; 5] =
-    ["date", "startTime", "endTime", "periods", "room"];
+use crate::workspace::contracts::{ExamBase, ScheduleChange, TargetKind, Workspace};
 
 /// The exam as published, before the user's corrections: a row of the
 /// timetable, or the last published facts of a corrected exam that left it.
 /// None when `key` names no exam, such as a class session.
-pub(super) fn published_source(
-    workspace: &Value,
+pub(super) fn published_source<'a>(
+    workspace: &'a Workspace,
     school: &SchoolReads,
     key: &str,
-) -> Result<Option<(ExamView, TermCourses)>, RuleError> {
+) -> Result<Option<(ExamView, TermCourses<'a>)>, RuleError> {
     if let Some((exam, term)) = published_row(school, key) {
-        let courses = TermCourses::new(workspace, &term);
-        let view = source_view_with(
-            &school.rooms,
-            exam,
-            &term,
-            &teaching_periods(workspace).unwrap_or_default(),
-            &courses,
-        );
-        return Ok(Some((view, courses)));
+        let exams = TermExams::new(workspace, &school.rooms, &term);
+        return Ok(Some((exams.published(exam), exams.courses)));
     }
-    let change = existing_override(workspace, key)?.filter(ScheduleChange::names_exam);
+    let change = own_row(workspace, key).map(|row| &row.change);
+    let change = change.filter(|change| change.names_exam());
     Ok(change.and_then(|change| {
         let term = &change.base.as_ref()?.term;
-        let courses = TermCourses::new(workspace, term);
-        let view = removed_view(&change, &school.rooms, term, &courses)?;
-        Some((view, courses))
+        let exams = TermExams::new(workspace, &school.rooms, term);
+        Some((exams.removed(change)?, exams.courses))
     }))
 }
 
@@ -46,47 +33,47 @@ pub(super) fn published_source(
 /// published schedule stays until the user edits the schedule itself, so a
 /// conflict outlives marking or linking the exam.
 pub(super) fn override_base(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     source: &ExamView,
-) -> Result<Map<String, Value>, RuleError> {
-    let stored = effective_change(workspace, school, &source.key)?;
-    let existing = stored.as_ref().map(|stored| stored.row);
-    let mut row = Map::new();
-    row.insert("targetKey".into(), source.key.clone().into());
-    row.insert("targetKind".into(), "exam".into());
-    for field in ["courseId", "title", "mark"] {
-        if let Some(value) = existing
-            .and_then(|row| row.get(field))
-            .filter(|v| !v.is_null())
-        {
-            row.insert(field.into(), value.clone());
-        }
+) -> ScheduleChange {
+    let stored = effective_change(workspace, school, &source.key).map(|row| &row.change);
+    let base = stored.and_then(|change| change.base.as_ref());
+    let schedule = base.map_or_else(|| source.source.clone(), ExamBase::schedule);
+    let stored = stored.cloned().unwrap_or_default();
+    ScheduleChange {
+        target_key: source.key.clone(),
+        target_kind: Some(TargetKind::Exam.into()),
+        base: Some(source.base_record(schedule)),
+        hidden: false,
+        exam: None,
+        ..stored
     }
-    for field in EXAM_SCHEDULE_FIELDS {
-        if let Some(value) = existing.and_then(|row| row.get(field)) {
-            row.insert(field.into(), value.clone());
-        }
-    }
-    let base = stored
-        .as_ref()
-        .and_then(|stored| stored.change.base.as_ref());
-    let schedule = base.map_or_else(|| source.source.clone(), base_schedule);
-    row.insert("base".into(), base_record(source, &schedule));
-    row.insert("hidden".into(), false.into());
-    Ok(row)
 }
 
-pub(super) fn finish_override(row: Map<String, Value>) -> Result<Option<Value>, RuleError> {
-    let personal = row.contains_key("courseId")
-        || row.contains_key("mark")
-        || EXAM_SCHEDULE_FIELDS
-            .into_iter()
-            .chain(["title"])
-            .any(|field| row.contains_key(field));
-    if !personal {
-        return Ok(None);
+impl ScheduleChange {
+    /// Takes away the person's own date, times and room of an exam.
+    pub(super) fn clear_schedule(&mut self) {
+        self.date = None;
+        self.start_time = None;
+        self.end_time = None;
+        self.periods = None;
+        self.room = None;
     }
-    // The record write applies `ScheduleChange::validate`.
-    Ok(Some(Value::Object(row)))
+
+    /// The correction to store, if it still says anything personal. The record
+    /// write applies `ScheduleChange::validate`.
+    pub(super) fn if_personal(self) -> Option<Self> {
+        let says = [
+            self.course_id.is_some(),
+            self.mark.is_some(),
+            self.date.is_some(),
+            self.start_time.is_some(),
+            self.end_time.is_some(),
+            self.periods.is_some(),
+            self.room.is_some(),
+            self.title.is_some(),
+        ];
+        says.contains(&true).then_some(self)
+    }
 }

@@ -111,6 +111,17 @@ pub struct Target {
     pub added: bool,
 }
 
+impl Target {
+    pub(crate) fn published(slot: Slot) -> Self {
+        Self { slot, added: false }
+    }
+
+    /// A lesson the person added.
+    pub(crate) fn own(slot: Slot) -> Self {
+        Self { slot, added: true }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Exam {
@@ -212,6 +223,25 @@ impl Delta {
             "nearby" => self.nearby = from.nearby,
             field => self.copy_field(field, from),
         }
+    }
+
+    /// The day the lesson `target` shows on with the change: a marked exam's
+    /// own, else the one it moves to.
+    pub(crate) fn shown_day(&self, target: &Target) -> NaiveDate {
+        let moved = self.when.as_ref().map(|when| when.mine.date);
+        self.exam_day().or(moved).unwrap_or(target.slot.date)
+    }
+
+    /// The day the person's exam has of its own.
+    pub(crate) fn exam_day(&self) -> Option<NaiveDate> {
+        self.exam.as_ref()?.mine.as_ref()?.date
+    }
+
+    /// Whether `other` says the same of `unit`.
+    pub(crate) fn agrees_on(&self, unit: &str, other: &Self) -> bool {
+        let mut taken = self.clone();
+        taken.copy_unit(unit, other);
+        taken == *self
     }
 
     pub(crate) fn active(&self) -> bool {

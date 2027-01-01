@@ -5,6 +5,8 @@ use app_infra::http;
 pub use http::{NetError, NetRequest, Response};
 
 #[cfg(any(test, not(feature = "demo")))]
+use http::{Budget, HostClient};
+#[cfg(any(test, not(feature = "demo")))]
 use std::time::Duration;
 use url::Url;
 
@@ -67,17 +69,24 @@ impl Host {
         Host::ALL.iter().copied().find(|host| host.name() == name)
     }
 
-    /// Concurrent requests and the fixed spacing between request starts.
     #[cfg(any(test, not(feature = "demo")))]
-    pub(crate) const fn budget(self) -> (usize, Duration) {
+    pub(crate) const fn budget(self) -> Budget {
+        const SINGLE: Budget = Budget {
+            concurrent: 1,
+            spacing: Duration::from_millis(300),
+        };
         match self {
-            Host::Moodle => (4, Duration::from_millis(60)),
-            Host::Kyomu | Host::GetAccess | Host::GetAccessRouter | Host::ScienceAccount => {
-                (1, Duration::from_millis(300))
-            }
+            Host::Moodle => Budget {
+                concurrent: 4,
+                spacing: Duration::from_millis(60),
+            },
+            Host::Kyomu | Host::GetAccess | Host::GetAccessRouter | Host::ScienceAccount => SINGLE,
             #[cfg(feature = "campus-vpn")]
-            Host::CampusVpn => (1, Duration::from_millis(300)),
-            Host::IsctData => (2, Duration::ZERO),
+            Host::CampusVpn => SINGLE,
+            Host::IsctData => Budget {
+                concurrent: 2,
+                spacing: Duration::ZERO,
+            },
         }
     }
 }
@@ -101,7 +110,11 @@ impl Http {
             } else {
                 builder
             };
-            (host.name(), host.budget(), builder)
+            HostClient {
+                host: host.name(),
+                budget: host.budget(),
+                builder,
+            }
         }))
         .map(Self)
     }

@@ -18,6 +18,12 @@ pub struct Feed {
     pub facts: Option<Published>,
 }
 
+impl Feed {
+    pub(crate) fn stating(source: Source, slot: Slot, facts: Published) -> Self {
+        Self { source, slot, facts: Some(facts) }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Availability {
     Waiting,

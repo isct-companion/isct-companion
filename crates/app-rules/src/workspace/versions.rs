@@ -34,6 +34,16 @@ fn canonical_number(number: &Number) -> Value {
     Number::from_f64(value).map_or(Value::Null, Value::Number)
 }
 
+/// Writes every whole number without a fraction, as canonical JSON does.
+pub fn canonical_numbers(value: &mut Value) {
+    match value {
+        Value::Object(object) => object.values_mut().for_each(canonical_numbers),
+        Value::Array(values) => values.iter_mut().for_each(canonical_numbers),
+        Value::Number(number) if number.is_f64() => *value = canonical_number(number),
+        _ => {}
+    }
+}
+
 fn canonicalize(value: &Value) -> Value {
     match value {
         Value::Object(object) => {

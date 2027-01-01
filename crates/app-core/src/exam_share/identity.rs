@@ -32,6 +32,11 @@ struct FirebaseClaims {
 }
 
 impl SessionToken {
+    /// Too near its end to send a request with.
+    pub(super) fn expires_soon(&self) -> bool {
+        self.expires <= app_infra::clock::now().timestamp() + 60
+    }
+
     pub(super) fn new(saved: SavedSession, id_token: String) -> Result<Self, ExamError> {
         // Firebase issued this token directly over HTTPS. Never use claims
         // from a token read out of the vault or supplied by a shell.

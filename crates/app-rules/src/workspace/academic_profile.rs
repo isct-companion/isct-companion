@@ -2,231 +2,166 @@
 //! record of the person fills into a fresh one.
 use crate::error::RuleError;
 use crate::school::departments::SyllabusDepartment;
-use crate::workspace::dates::parse_civil_date;
-use crate::workspace::periods::{validate_teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text_or_empty};
-use crate::workspace::study_profile::{
-    canonicalize_study_enrollments, StudyEnrollment, ADMISSION_YEARS,
+use crate::workspace::contracts::{
+    AcademicProfile, AcademicYearConfig, GradePathEntry, QuarterStarts,
 };
+use crate::workspace::dates::parse_civil_date;
+use crate::workspace::periods::validate_teaching_periods;
+use crate::workspace::records::{array, text_or_empty};
+use crate::workspace::study_profile::{canonicalize_study_enrollments, ADMISSION_YEARS};
 use chrono::{Datelike, NaiveDate};
-use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use serde_json::{json, Value};
 
-pub(crate) fn validate_academic_profile(profile: &Value) -> Result<Value, RuleError> {
-    let input = profile
-        .as_object()
-        .ok_or_else(|| RuleError::InvalidInput("Academic profile must be an object".into()))?;
-    let name = input
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| RuleError::InvalidInput("Academic profile needs a name".into()))?
-        .trim();
-    if input
-        .get("admissionYear")
-        .is_some_and(|v| !v.is_null() && v.as_i64().is_none_or(|y| !ADMISSION_YEARS.contains(&y)))
-    {
-        return Err(RuleError::InvalidInput(
-            "Academic profile has an invalid admission year".into(),
-        ));
+/// The profile as it would be saved, or why it cannot be.
+pub(crate) fn validate_academic_profile(
+    profile: &AcademicProfile,
+) -> Result<AcademicProfile, RuleError> {
+    let invalid = |why: String| Err(RuleError::InvalidInput(why));
+    let name = profile.name.trim();
+    if name.is_empty() {
+        return invalid("Academic profile needs a name".into());
     }
-    let grade_path =
-        required_array(input, "gradePath", "Academic profile needs a grade path array")?;
-    let mut grades = HashSet::new();
-    let mut normalized_grades = Vec::new();
-    for (index, row) in grade_path.iter().enumerate() {
-        let object = row.as_object().ok_or_else(|| {
-            RuleError::InvalidInput(format!("Grade path entry {} must be an object", index + 1))
-        })?;
-        let grade = object
-            .get("grade")
-            .and_then(Value::as_str)
-            .filter(|v| !v.trim().is_empty())
-            .ok_or_else(|| {
-                RuleError::InvalidInput(format!(
-                    "Grade path entry {} needs a grade label",
-                    index + 1
-                ))
-            })?
-            .trim();
-        let year = object
-            .get("academicYear")
-            .and_then(Value::as_i64)
-            .filter(|v| *v >= 1900)
-            .ok_or_else(|| {
-                RuleError::InvalidInput(format!(
-                    "Grade path entry {} has an invalid academic year",
-                    index + 1
-                ))
-            })?;
-        if !grades.insert(grade.to_owned()) {
-            return Err(RuleError::InvalidInput("Grade labels must be unique".into()));
-        }
-        normalized_grades.push(serde_json::json!({"grade":grade,"academicYear":year}));
+    let admission_year = profile.admission_year;
+    if admission_year.is_some_and(|year| !ADMISSION_YEARS.contains(&i64::from(year))) {
+        return invalid("Academic profile has an invalid admission year".into());
     }
-    let years = required_array(input, "years", "Academic profile needs a configured years array")?;
-    let mut configured = HashSet::new();
-    let mut normalized_years = Vec::new();
-    for (index, row) in years.iter().enumerate() {
-        let object = row.as_object().ok_or_else(|| {
-            RuleError::InvalidInput(format!("Configured year {} must be an object", index + 1))
-        })?;
-        let year = object
-            .get("academicYear")
-            .and_then(Value::as_i64)
-            .filter(|v| *v >= 1900)
-            .ok_or_else(|| {
-                RuleError::InvalidInput(format!(
-                    "Configured year {} has an invalid academic year",
-                    index + 1
-                ))
-            })?;
-        if !configured.insert(year) {
-            return Err(RuleError::InvalidInput("Configured academic years must be unique".into()));
+
+    let mut grade_path = Vec::new();
+    for (index, entry) in (1..).zip(&profile.grade_path) {
+        let grade = entry.grade.trim();
+        if grade.is_empty() {
+            return invalid(format!("Grade path entry {index} needs a grade label"));
         }
-        let starts = object
-            .get("quarterStarts")
-            .and_then(Value::as_object)
-            .ok_or_else(|| {
-                RuleError::InvalidInput(format!(
-                    "Configured year {} needs quarter starts",
-                    index + 1
-                ))
-            })?;
-        let values: Vec<_> = ["1Q", "2Q", "3Q", "4Q"]
+        if entry.academic_year < 1900 {
+            return invalid(format!("Grade path entry {index} has an invalid academic year"));
+        }
+        if grade_path
             .iter()
-            .map(|q| starts.get(*q).and_then(Value::as_str))
-            .collect();
-        if values
-            .iter()
-            .any(|v| v.is_none_or(|v| parse_civil_date(v).is_err()))
+            .any(|known: &GradePathEntry| known.grade == grade)
         {
-            return Err(RuleError::InvalidInput(format!(
-                "Configured year {} needs valid starts for 1Q–4Q",
-                index + 1
-            )));
+            return invalid("Grade labels must be unique".into());
         }
-        if values.windows(2).any(|w| w[1] <= w[0]) {
-            return Err(RuleError::InvalidInput(format!(
-                "Configured year {} quarter starts must be chronological",
-                index + 1
-            )));
+        grade_path.push(GradePathEntry {
+            grade: grade.to_owned(),
+            academic_year: entry.academic_year,
+        });
+    }
+
+    let mut years = Vec::new();
+    for (index, config) in (1..).zip(&profile.years) {
+        let year = config.academic_year;
+        if year < 1900 {
+            return invalid(format!("Configured year {index} has an invalid academic year"));
         }
-        // Like the published calendars: a year's quarters start within that
-        // academic year, so quarters of different years never overlap.
-        let (first, next) = (format!("{year}-04-01"), format!("{}-04-01", year + 1));
-        if values
+        if years
             .iter()
-            .flatten()
-            .any(|v| *v < first.as_str() || *v >= next.as_str())
+            .any(|known: &AcademicYearConfig| known.academic_year == year)
         {
-            return Err(RuleError::InvalidInput(format!(
-                "Configured year {} quarter starts must fall within academic year {year}",
-                index + 1
-            )));
+            return invalid("Configured academic years must be unique".into());
         }
-        normalized_years.push(serde_json::json!({"academicYear":year,"quarterStarts":starts}));
+        validate_quarter_starts(index, config)?;
+        years.push(config.clone());
     }
-    normalized_years.sort_by_key(|r| r.get("academicYear").and_then(Value::as_i64));
-    let mut output = Map::new();
-    output.insert("name".into(), Value::String(name.into()));
-    if let Some(year) = input.get("admissionYear").filter(|v| !v.is_null()) {
-        output.insert("admissionYear".into(), year.clone());
-    }
-    output.insert("gradePath".into(), Value::Array(normalized_grades));
-    output.insert("years".into(), Value::Array(normalized_years));
-    let periods: Option<Vec<TeachingPeriod>> =
-        serde_json::from_value(input.get("teachingPeriods").cloned().unwrap_or(Value::Null))
-            .map_err(|error| RuleError::InvalidInput(error.to_string()))?;
-    if let Some(table) = &periods {
+    years.sort_by_key(|config| config.academic_year);
+
+    if let Some(table) = &profile.teaching_periods {
         validate_teaching_periods(table)?;
     }
-    output.insert(
-        "teachingPeriods".into(),
-        serde_json::to_value(periods)
-            .map_err(|error| RuleError::Compatibility(error.to_string()))?,
-    );
-    let mut enrollments: Vec<StudyEnrollment> = serde_json::from_value(
-        input
-            .get("studyEnrollments")
-            .filter(|value| !value.is_null())
-            .cloned()
-            .unwrap_or_else(|| Value::Array(vec![])),
-    )
-    .map_err(|error| RuleError::InvalidInput(error.to_string()))?;
-    canonicalize_study_enrollments(&mut enrollments)?;
-    output.insert(
-        "studyEnrollments".into(),
-        serde_json::to_value(enrollments)
-            .map_err(|error| RuleError::Compatibility(error.to_string()))?,
-    );
-    Ok(Value::Object(output))
+    let mut study_enrollments = profile.study_enrollments.clone().unwrap_or_default();
+    canonicalize_study_enrollments(&mut study_enrollments)?;
+    Ok(AcademicProfile {
+        name: name.to_owned(),
+        admission_year,
+        study_enrollments: Some(study_enrollments),
+        teaching_periods: profile.teaching_periods.clone(),
+        grade_path,
+        years,
+    })
 }
-fn required_array<'a>(
-    input: &'a Map<String, Value>,
-    key: &str,
-    message: &str,
-) -> Result<&'a Vec<Value>, RuleError> {
-    input
-        .get(key)
-        .and_then(Value::as_array)
-        .ok_or_else(|| RuleError::InvalidInput(message.into()))
+
+/// The quarters of the `index`th configured year start in order. Like the
+/// published calendars, a year's quarters start within that academic year, so
+/// quarters of different years never overlap.
+fn validate_quarter_starts(index: usize, config: &AcademicYearConfig) -> Result<(), RuleError> {
+    let invalid = |why: String| Err(RuleError::InvalidInput(why));
+    let QuarterStarts { q1, q2, q3, q4 } = &config.quarter_starts;
+    let starts = [q1, q2, q3, q4].map(String::as_str);
+    if starts.iter().any(|start| parse_civil_date(start).is_err()) {
+        return invalid(format!("Configured year {index} needs valid starts for 1Q–4Q"));
+    }
+    if starts.windows(2).any(|pair| pair[1] <= pair[0]) {
+        return invalid(format!("Configured year {index} quarter starts must be chronological"));
+    }
+    let year = config.academic_year;
+    let (first, next) = (format!("{year}-04-01"), format!("{}-04-01", i64::from(year) + 1));
+    let inside = |start: &&str| *start >= first.as_str() && *start < next.as_str();
+    if !starts.iter().all(inside) {
+        return invalid(format!(
+            "Configured year {index} quarter starts must fall within academic year {year}"
+        ));
+    }
+    Ok(())
 }
 
 /// Fills the department and a fresh study profile from the 教務 academic
 /// identity; choices the person made win.
-pub fn apply_school_identity(workspace: &mut Value, identity: &Value) {
-    if text_or_empty(&workspace["settings"], "departmentId").is_empty() {
-        if let Some(department) = SyllabusDepartment::all()
-            .iter()
-            .find(|d| d.name.ja.as_deref() == identity["department"].as_str())
-        {
-            workspace["settings"]["departmentId"] = department.id.clone().into();
+pub fn apply_school_identity(document: &mut Value, identity: &Value) {
+    if text_or_empty(&document["settings"], "departmentId").is_empty() {
+        let name = identity["department"].as_str();
+        let mut departments = SyllabusDepartment::all().iter();
+        if let Some(department) = departments.find(|row| row.name.ja.as_deref() == name) {
+            document["settings"]["departmentId"] = department.id.clone().into();
         }
     }
-    if let Ok(date) = NaiveDate::parse_from_str(text_or_empty(identity, "admittedOn"), "%Y-%m-%d") {
-        let programme = text_or_empty(identity, "programme");
-        let stage = if programme.contains("学士") {
-            "undergraduate"
-        } else if programme.contains("修士") {
-            "master"
-        } else if programme.contains("博士") {
-            "doctoral"
-        } else if programme.contains("専門職") {
-            "professional"
-        } else {
-            "unknown"
-        };
-        // Existing user choices win; a fresh profile uses the official entry date.
-        if workspace["academicProfile"]["admissionYear"].is_null() {
-            workspace["academicProfile"]["admissionYear"] = date.year().into();
-        }
-        if array(&workspace["academicProfile"], "studyEnrollments").is_empty() && stage != "unknown"
-        {
-            let quarter = match date.month() {
-                4..=6 => 1,
-                7..=9 => 2,
-                10..=12 => 3,
-                _ => 4,
-            };
-            let year = date.year() - i32::from(date.month() < 4);
-            let category = text_or_empty(identity, "entryCategory");
-            let kind = if category.contains("編入") {
-                "transfer"
-            } else if ["前期日程", "後期日程", "一般", "推薦", "総合型"]
-                .iter()
-                .any(|v| category.contains(v))
-            {
-                "regular"
-            } else {
-                "unknown"
-            };
-            let mut enrollment =
-                json!({"stage":stage,"entryKind":kind,"admittedTerm":format!("{year}-{quarter}Q")});
-            if kind == "regular" {
-                enrollment["entryGrade"] = json!(1);
-            }
-            workspace["academicProfile"]["studyEnrollments"] = json!([enrollment]);
+
+    let admitted = text_or_empty(identity, "admittedOn");
+    let Ok(admitted) = NaiveDate::parse_from_str(admitted, "%Y-%m-%d") else {
+        return;
+    };
+    let profile = &mut document["academicProfile"];
+    if profile["admissionYear"].is_null() {
+        profile["admissionYear"] = admitted.year().into();
+    }
+    if array(profile, "studyEnrollments").is_empty() {
+        if let Some(enrollment) = school_enrollment(identity, admitted) {
+            profile["studyEnrollments"] = json!([enrollment]);
         }
     }
+}
+
+/// The enrollment 教務 states; none for a programme of no known stage.
+fn school_enrollment(identity: &Value, admitted: NaiveDate) -> Option<Value> {
+    let programme = text_or_empty(identity, "programme");
+    let stages = [
+        ("学士", "undergraduate"),
+        ("修士", "master"),
+        ("博士", "doctoral"),
+        ("専門職", "professional"),
+    ];
+    let (_, stage) = stages
+        .into_iter()
+        .find(|(name, _)| programme.contains(name))?;
+
+    let quarter = match admitted.month() {
+        4..=6 => 1,
+        7..=9 => 2,
+        10..=12 => 3,
+        _ => 4,
+    };
+    let year = admitted.year() - i32::from(admitted.month() < 4);
+    let category = text_or_empty(identity, "entryCategory");
+    let regular = ["前期日程", "後期日程", "一般", "推薦", "総合型"];
+    let kind = if category.contains("編入") {
+        "transfer"
+    } else if regular.iter().any(|name| category.contains(name)) {
+        "regular"
+    } else {
+        "unknown"
+    };
+    let mut enrollment =
+        json!({"stage": stage, "entryKind": kind, "admittedTerm": format!("{year}-{quarter}Q")});
+    if kind == "regular" {
+        enrollment["entryGrade"] = json!(1);
+    }
+    Some(enrollment)
 }

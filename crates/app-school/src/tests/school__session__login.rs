@@ -12,11 +12,11 @@
 //!
 //! The one case that runs by default is the OTP window rule, which needs no
 //! school.
-use super::*;
+use super::{otp::pick_window, *};
 use crate::{
-    hosts::Http,
-    session::auth::{SchoolAuthProfile, SchoolAuthService},
-    session::{Operation, SchoolSessions, Site, KEY_DEADLINE},
+    hosts::{Host, Http},
+    session::auth::{OtpWindow, SchoolAuthService, SchoolCredentials},
+    session::{Operation, SchoolSessions, Site, KEY_DEADLINE, OTP_MARGIN},
 };
 use app_infra::vault::test_support::MemoryVault;
 use std::sync::Arc;

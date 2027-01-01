@@ -1,8 +1,12 @@
+use super::record::{select, upsert};
+use super::record_json::from_row;
 use super::*;
 use app_rules::freshness::{Key, KeyState};
 use app_rules::school::subjects::SubjectIndex;
+use app_rules::text::locale::Localized;
 use app_rules::workspace::contracts::Offering;
-use app_rules::workspace::records::string_field;
+use rusqlite::Params;
+use std::cmp::Ordering;
 
 impl DataStore {
     #[cfg(any(test, feature = "test-support", feature = "demo"))]
@@ -13,16 +17,14 @@ impl DataStore {
     }
 
     /// Merges offerings inside the caller's transaction, so an import commits
-    /// its rows and its freshness together. One call takes a whole import:
-    /// each call that changes a row reads the search index's row ids again.
+    /// its rows and its freshness together.
     pub fn catalog_upsert_offerings_in(
         transaction: &Transaction<'_>,
         offerings: impl IntoIterator<Item = Value>,
     ) -> Result<usize, DataError> {
         let mut changed = 0;
-        let mut fts_rowids = FtsRowIds::default();
         for offering in offerings {
-            changed += usize::from(upsert_offering_in(transaction, offering, &mut fts_rowids)?);
+            changed += usize::from(upsert_offering_in(transaction, offering)?);
         }
         Ok(changed)
     }
@@ -79,158 +81,128 @@ pub fn known_course_files(
     Ok(files)
 }
 
-/// Bookkeeping fields every write sets anew; they do not make a row differ.
-const ROW_METADATA: [&str; 4] = ["rev", "updatedAt", "updatedBy", "lastSeenAt"];
-
-fn same_content(incoming: &Value, stored: &Value) -> bool {
-    let strip = |value: &Value| {
-        let mut value = value.clone();
-        if let Some(object) = value.as_object_mut() {
-            for field in ROW_METADATA {
-                object.remove(field);
-            }
-        }
-        value
-    };
-    strip(incoming) == strip(stored)
+/// An unchanged import differs only in bookkeeping stamps. Compare the
+/// typed records without allocating two JSON trees for each offering.
+fn same_content(incoming: &Offering, mut stored: Offering) -> bool {
+    stored.meta.rev = incoming.meta.rev;
+    stored.meta.updated_at.clone_from(&incoming.meta.updated_at);
+    stored.meta.updated_by.clone_from(&incoming.meta.updated_by);
+    stored.last_seen_at.clone_from(&incoming.last_seen_at);
+    &stored == incoming
 }
 
-/// `offering_id -> FTS rowids` for one catalog batch, read on its first use, so
-/// updates delete by rowid instead of scanning the unindexed `offering_id`.
-#[derive(Default)]
-struct FtsRowIds(Option<HashMap<String, Vec<i64>>>);
-
-impl FtsRowIds {
-    fn load(
-        &mut self,
-        transaction: &Transaction<'_>,
-    ) -> Result<&mut HashMap<String, Vec<i64>>, DataError> {
-        match &mut self.0 {
-            Some(map) => Ok(map),
-            empty => {
-                let mut map: HashMap<String, Vec<i64>> = HashMap::new();
-                let mut statement =
-                    transaction.prepare("SELECT rowid, offering_id FROM offerings_fts")?;
-                let mut rows = statement.query([])?;
-                while let Some(row) = rows.next()? {
-                    map.entry(row.get(1)?).or_default().push(row.get(0)?);
-                }
-                Ok(empty.insert(map))
-            }
-        }
-    }
-}
-
-/// Merges one offering into `offerings` and its search index.
+/// Merges one offering into `offerings` and its search index. A source that
+/// lists a row again brings it back from missing; a row whose content did not
+/// change is not written.
 fn upsert_offering_in(
     transaction: &Transaction<'_>,
     mut offering: Value,
-    fts_rowids: &mut FtsRowIds,
 ) -> Result<bool, DataError> {
-    let offering_id = string_field(&offering, "id")?.to_string();
-    let existing: Option<String> = transaction
-        .query_row("SELECT value FROM offerings WHERE id=?1", [&offering_id], |row| row.get(0))
-        .optional()?;
-    let existing = existing
-        .map(|raw| serde_json::from_str::<Value>(&raw))
-        .transpose()?;
     let timestamp = now();
-    // A source that lists a row again brings it back from missing; a row
-    // whose content did not change is not written.
-    let revived = transaction.execute(
-        "UPDATE offerings SET missing_since=NULL WHERE id=?1 AND missing_since IS NOT NULL",
-        [&offering_id],
-    )? > 0;
-    if existing
-        .as_ref()
-        .is_some_and(|existing| same_content(&offering, existing))
-    {
-        return Ok(revived);
-    }
     let object = offering
         .as_object_mut()
         .ok_or_else(|| "offering must be an object".to_string())?;
     object.entry("rev").or_insert(Value::from(1));
-    object
-        .entry("updatedAt")
-        .or_insert(Value::String(timestamp.clone()));
-    object
-        .entry("updatedBy")
-        .or_insert(Value::String("catalog".into()));
-    object
-        .entry("lastSeenAt")
-        .or_insert(Value::String(timestamp.clone()));
-    serde_json::from_value::<Offering>(offering.clone())
-        .map_err(|error| format!("offering validation failed: {error}"))?;
-    let changed = upsert_row(transaction, "offerings", &offering, true)?;
-    index_offering(transaction, &offering, fts_rowids)?;
-    Ok(changed || revived)
+    for (field, value) in [
+        ("updatedAt", timestamp.as_str()),
+        ("updatedBy", "catalog"),
+        ("lastSeenAt", timestamp.as_str()),
+    ] {
+        object.entry(field).or_insert_with(|| value.into());
+    }
+    let offering: Offering = from_row(&offering)?;
+    let stored = select::<Offering>(transaction, "WHERE t.id=?1", [&offering.meta.id])?.pop();
+    if let Some(stored) = stored {
+        if same_content(&offering, stored) {
+            return Ok(false);
+        }
+    }
+    upsert(transaction, &offering)?;
+    index_offering(transaction, &offering)?;
+    Ok(true)
+}
+
+/// Rebuild the derived index when upgrading from independent FTS row ids.
+pub(super) fn rebuild_index(tx: &Transaction<'_>) -> Result<(), DataError> {
+    tx.execute("DELETE FROM offerings_fts", [])?;
+    super::record::scan::<Offering>(tx, |offering| index_offering(tx, &offering))?;
+    Ok(())
 }
 
 /// Replaces one offering's search index row.
-fn index_offering(
-    transaction: &Transaction<'_>,
-    offering: &Value,
-    fts_rowids: &mut FtsRowIds,
-) -> Result<(), DataError> {
-    let id = string_field(offering, "id")?;
-    let code = offering
-        .get("code")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let title_ja = offering
-        .pointer("/title/ja")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let title_en = offering
-        .pointer("/title/en")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let instructors_ja = offering
-        .get("instructors")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|name| name.get("ja").and_then(Value::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let instructors_en = offering
-        .get("instructors")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|name| name.get("en").and_then(Value::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let rowids = fts_rowids.load(transaction)?;
-    if let Some(existing) = rowids.remove(id) {
-        for rowid in existing {
-            transaction
-                .execute("DELETE FROM offerings_fts WHERE rowid=?1", [rowid])
-                .map_err(DataError::from)?;
-        }
-    }
+fn index_offering(transaction: &Transaction<'_>, offering: &Offering) -> rusqlite::Result<()> {
+    let id = &offering.meta.id;
+    let names = |language: fn(&Localized) -> &Option<String>| {
+        let names = offering
+            .instructors
+            .iter()
+            .filter_map(|name| language(name).as_deref());
+        names.collect::<Vec<_>>().join(" ")
+    };
+    let title = &offering.title;
+    // An explicit INTEGER PRIMARY KEY survives VACUUM. This replaces a
+    // full scan of the search index on every changed batch.
     transaction
-        .execute(
-            "INSERT INTO offerings_fts
-                     (offering_id, code, title_ja, title_en, instructors_ja, instructors_en)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, code, title_ja, title_en, instructors_ja, instructors_en],
-        )
-        .map_err(DataError::from)?;
-    rowids
-        .entry(id.to_owned())
-        .or_default()
-        .push(transaction.last_insert_rowid());
+        .prepare_cached(
+            "INSERT OR REPLACE INTO offerings_fts
+         (rowid,offering_id,code,title_ja,title_en,instructors_ja,instructors_en)
+         SELECT row_id,id,code,?2,?3,?4,?5 FROM offerings WHERE id=?1",
+        )?
+        .execute(params![
+            id,
+            title.ja.as_deref().unwrap_or_default(),
+            title.en.as_deref().unwrap_or_default(),
+            names(|name| &name.ja),
+            names(|name| &name.en),
+        ])?;
     Ok(())
+}
+
+/// The live offerings the condition picks, as the catalog is listed.
+fn listed(
+    connection: &Connection,
+    condition: &str,
+    params: impl Params,
+) -> Result<Vec<Offering>, DataError> {
+    let live = format!("WHERE t.deleted_at IS NULL AND t.missing_since IS NULL {condition}");
+    let mut found = select::<Offering>(connection, &live, params)?;
+    found.sort_by(in_list_order);
+    Ok(found)
+}
+
+/// The order the catalog is listed in, which the finder keeps for courses of
+/// one code: by course file, the courses given in classes first, then what
+/// tells two of them apart. It is the order of the JSON text the rows once
+/// were, so a name ends in the quote it had there: `1 再履修` is before `1`.
+fn in_list_order(a: &Offering, b: &Offering) -> Ordering {
+    let name = |a: &str, b: &str| a.bytes().chain(*b"\"").cmp(b.bytes().chain(*b"\""));
+    let optional = |a: &Option<String>, b: &Option<String>| match (a, b) {
+        (Some(a), Some(b)) => name(a, b),
+        _ => a.is_none().cmp(&b.is_none()),
+    };
+    let credits = |offering: &Offering| {
+        let split = &offering.credits;
+        [split.exercise, split.lab, split.lecture]
+    };
+    optional(&a.catalog_file, &b.catalog_file)
+        .then_with(|| optional(&a.class, &b.class))
+        .then_with(|| name(&a.code, &b.code))
+        .then_with(|| {
+            credits(a)
+                .partial_cmp(&credits(b))
+                .unwrap_or(Ordering::Equal)
+        })
+        .then_with(|| optional(&a.format.delivery, &b.format.delivery))
+        .then_with(|| a.format.kinds.cmp(&b.format.kinds))
+        .then_with(|| a.meta.id.cmp(&b.meta.id))
 }
 
 impl DataStore {
     #[cfg(feature = "agent")]
-    pub fn catalog_search(&self, query: &str) -> Result<Vec<Value>, DataError> {
+    pub fn catalog_search(&self, query: &str) -> Result<Vec<Offering>, DataError> {
         let connection = self.open()?;
         if query.trim().is_empty() {
-            return catalog_list(&connection);
+            return listed(&connection, "", []);
         }
         let expression = query
             .split_whitespace()
@@ -238,89 +210,31 @@ impl DataStore {
             .map(|token| format!("{token}*"))
             .collect::<Vec<_>>()
             .join(" ");
-        let mut statement = connection
-            .prepare(
-                "SELECT o.value FROM offerings_fts f
-                 JOIN offerings o ON o.id=f.offering_id AND o.deleted_at IS NULL AND o.missing_since IS NULL
-                 WHERE offerings_fts MATCH ?1
-                 ORDER BY rank LIMIT 100",
-            )
-            .map_err(DataError::from)?;
-        let rows = statement
-            .query_map([expression], |row| row.get::<_, String>(0))
-            .map_err(DataError::from)?
-            .map(|row| {
-                serde_json::from_str(&row.map_err(DataError::from)?)
-                    .map_err(|_| DataError::storage("offering contains invalid JSON"))
-            })
-            .collect();
-        rows
+        let found = select::<Offering>(
+            &connection,
+            "JOIN offerings_fts f ON f.rowid=t.row_id
+             WHERE t.deleted_at IS NULL AND t.missing_since IS NULL AND offerings_fts MATCH ?1
+             ORDER BY f.rank LIMIT 100",
+            [&expression],
+        )?;
+        Ok(found)
     }
 
-    /// The live offerings of one academic year through `offerings_by_year`,
-    /// ordered by their stored text as [`Self::catalog_search`] lists them.
-    pub fn catalog_year(&self, year: u16) -> Result<Vec<Value>, DataError> {
-        let connection = self.open()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT value FROM offerings
-                 WHERE year=?1 AND deleted_at IS NULL AND missing_since IS NULL
-                 ORDER BY value",
-            )
-            .map_err(DataError::from)?;
-        let rows = statement
-            .query_map([year], |row| row.get::<_, String>(0))
-            .map_err(DataError::from)?
-            .map(|row| {
-                serde_json::from_str(&row.map_err(DataError::from)?)
-                    .map_err(|_| DataError::storage("catalog row contains invalid JSON"))
-            })
-            .collect();
-        rows
+    /// The live offerings of one academic year through `offerings_by_year`.
+    pub fn catalog_year(&self, year: u16) -> Result<Vec<Offering>, DataError> {
+        listed(&*self.open()?, "AND t.year=?1", [year])
     }
 
-    pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Value>, DataError> {
+    pub(crate) fn catalog_offering(&self, id: &str) -> Result<Option<Offering>, DataError> {
         let connection = self.open()?;
         catalog_offering_in(&connection, id)
     }
 }
 
-#[cfg(feature = "agent")]
-/// Every live catalog row.
-fn catalog_list(connection: &Connection) -> Result<Vec<Value>, DataError> {
-    let mut statement = connection
-        .prepare(
-            "SELECT value FROM offerings
-             WHERE deleted_at IS NULL AND missing_since IS NULL
-             ORDER BY 1",
-        )
-        .map_err(DataError::from)?;
-    let rows = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(DataError::from)?
-        .map(|row| {
-            serde_json::from_str(&row.map_err(DataError::from)?)
-                .map_err(|_| DataError::storage("catalog row contains invalid JSON"))
-        })
-        .collect();
-    rows
-}
-
 pub(super) fn catalog_offering_in(
     connection: &Connection,
     id: &str,
-) -> Result<Option<Value>, DataError> {
-    let raw: Option<String> = connection
-        .query_row(
-            "SELECT value FROM offerings
-             WHERE id=?1 AND deleted_at IS NULL AND missing_since IS NULL",
-            [id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(DataError::from)?;
-    raw.map(|raw| {
-        serde_json::from_str(&raw).map_err(|_| DataError::storage("offering contains invalid JSON"))
-    })
-    .transpose()
+) -> Result<Option<Offering>, DataError> {
+    let live = "WHERE t.id=?1 AND t.deleted_at IS NULL AND t.missing_since IS NULL";
+    Ok(select::<Offering>(connection, live, [id])?.pop())
 }

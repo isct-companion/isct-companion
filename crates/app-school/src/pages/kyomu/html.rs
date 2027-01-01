@@ -316,6 +316,22 @@ pub(super) struct TableData {
     pub rows: Vec<Vec<String>>,
 }
 
+impl TableData {
+    /// The first column whose header contains `label`.
+    pub(super) fn column(&self, label: &str) -> Option<usize> {
+        self.headers
+            .iter()
+            .position(|header| header.contains(label))
+    }
+
+    /// The rows with some text that are not the "no data" row.
+    pub(super) fn filled_rows(&self) -> impl Iterator<Item = &[String]> {
+        self.rows.iter().map(Vec::as_slice).filter(|row| {
+            row.iter().any(|cell| !cell.is_empty()) && !explicit_empty(&row.join(" "))
+        })
+    }
+}
+
 /// `tableData(table, knownHeaderRows)`: the semantic header of each column
 /// and the data rows below the header.
 pub(super) fn table_data(table: ElementRef<'_>, known_header_rows: usize) -> TableData {
@@ -407,8 +423,9 @@ pub(super) fn js_number(raw: &str) -> Value {
 }
 
 /// The `jwc` query value of a link resolved against the page URL, or "".
-pub(super) fn jwc(base: Option<&url::Url>, href: Option<&str>) -> String {
-    base.and_then(|base| base.join(href.unwrap_or("")).ok())
+pub(super) fn jwc(base: &url::Url, href: Option<&str>) -> String {
+    base.join(href.unwrap_or(""))
+        .ok()
         .and_then(|url| {
             url.query_pairs()
                 .find(|(key, _)| key == "jwc")

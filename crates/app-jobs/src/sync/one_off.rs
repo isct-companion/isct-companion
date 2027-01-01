@@ -16,7 +16,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 type Output = Result<RemoteSubmission, TransportError>;
-type Outcome = Result<Output, ReadRefused>;
+pub(super) type Outcome = Result<Output, ReadRefused>;
 type Work = Box<dyn FnOnce() -> BoxFuture<'static, Output> + Send>;
 
 /// A one-off read the engine admits like a key: the same holds, the lane's
@@ -45,12 +45,32 @@ pub(super) struct Pending {
 }
 
 impl Queue {
+    pub(super) fn waits_for(&self, lane: Lane) -> bool {
+        self.waiting
+            .iter()
+            .any(|pending| pending.request.lane == lane)
+    }
+
+    /// Takes the first read queued for `lane`.
+    pub(super) fn take(&mut self, lane: Lane) -> Option<Pending> {
+        let index = self
+            .waiting
+            .iter()
+            .position(|pending| pending.request.lane == lane)?;
+        self.waiting.remove(index)
+    }
+
+    /// Answers everyone who waits for the read `key`.
+    pub(super) fn answer(&mut self, key: &str, outcome: Outcome) {
+        if let Some(sender) = self.answers.remove(key) {
+            sender.send_replace(Some(outcome));
+        }
+    }
+
     /// Answer queued reads and cancel running ones, which answer themselves.
     pub(super) fn cancel(&mut self) {
-        for pending in self.waiting.drain(..) {
-            if let Some(sender) = self.answers.remove(&pending.request.key) {
-                sender.send_replace(Some(Err(ReadRefused::Cancelled)));
-            }
+        for pending in std::mem::take(&mut self.waiting) {
+            self.answer(&pending.request.key, Err(ReadRefused::Cancelled));
         }
         for cancel in self.running.values() {
             cancel.cancel();
@@ -135,9 +155,7 @@ impl PlanEngine {
             let mut state = self.0.state.guard();
             state.requests.running.remove(&request.key);
             state.free_slot(request.lane);
-            if let Some(sender) = state.requests.answers.remove(&request.key) {
-                sender.send_replace(Some(outcome));
-            }
+            state.requests.answer(&request.key, outcome);
         }
         self.0.wake.notify_one();
     }

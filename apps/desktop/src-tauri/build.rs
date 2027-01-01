@@ -1,3 +1,13 @@
+use std::{
+    collections::BTreeMap,
+    env,
+    error::Error,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
 /// The desktop tools, in page order, and the Rust targets each is built for: the
 /// one place a tool's platforms are named. Each tool is a Tauri plugin of the
 /// same name (`src/plugins/`); the code tests the tool, not the system
@@ -52,8 +62,6 @@ fn plugin(tool: &str) -> tauri_build::InlinedPlugin {
 }
 
 fn build_macos_bridge() {
-    use std::{env, path::PathBuf, process::Command};
-
     let sources = [
         "../../apple-widgets/macOS/WidgetBridge.swift",
         "../../apple-shared/NetworkPath.swift",
@@ -62,7 +70,7 @@ fn build_macos_bridge() {
     for source in sources {
         println!("cargo::rerun-if-changed={source}");
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is missing"));
+    let out = out_dir();
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("Target architecture is missing");
     let arch = match arch.as_str() {
         "aarch64" => "arm64",
@@ -97,103 +105,138 @@ fn build_macos_bridge() {
     println!("cargo::rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }
 
-// Native controls and the Windows print queue use the shared UI catalogs
-// without a running WebView.
-fn write_native_text(os: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
+/// The shared UI catalog of one language.
+struct Catalog {
+    language: &'static str,
+    words: BTreeMap<String, String>,
+}
 
-    let platform_fields: &[(&str, &str)] = match os {
-        "macos" => &[
-            ("keep", "window.close.keepInDock"),
-            ("background", "window.background.dock"),
-        ],
-        "windows" => &[
-            ("keep", "window.close.minimizeToTray"),
-            ("tray_show", "tray.show"),
-            ("background", "window.background.tray"),
-        ],
-        _ => return Ok(()),
-    };
-    let fields = [
-        ("title", "window.close.prompt.title"),
-        ("message", "window.close.prompt.message"),
-        ("quit", "common.quit"),
-        ("cancel", "common.cancel"),
-        ("remember", "window.close.prompt.remember"),
-    ];
-    let mut source = String::new();
-    for (language, name) in [("en", "EN"), ("ja", "JA"), ("zh", "ZH")] {
-        let mut catalog = BTreeMap::new();
+impl Catalog {
+    fn read(language: &'static str) -> Result<Self, Box<dyn Error>> {
+        let mut words = BTreeMap::new();
         for suffix in [".json", ".common.json"] {
             let path = format!("../../../resources/locales/{language}{suffix}");
             println!("cargo::rerun-if-changed={path}");
-            catalog.extend(serde_json::from_slice::<BTreeMap<String, String>>(&fs::read(path)?)?);
+            words.extend(serde_json::from_slice::<BTreeMap<String, String>>(&fs::read(path)?)?);
         }
+        Ok(Self { language, words })
+    }
+
+    fn word(&self, key: &str) -> Result<&str, String> {
+        let word = self.words.get(key);
+        word.map(String::as_str)
+            .ok_or_else(|| format!("{}: missing {key}", self.language))
+    }
+
+    /// A struct's fields, each with the word of its key.
+    fn write_fields(
+        &self,
+        source: &mut String,
+        fields: &[(&str, &str)],
+    ) -> Result<(), Box<dyn Error>> {
+        for (field, key) in fields {
+            writeln!(source, "        {field}: {:?},", self.word(key)?)?;
+        }
+        Ok(())
+    }
+
+    /// `name: &[(key, word), ..],` with the words of the keys `wanted`.
+    fn write_table(
+        &self,
+        source: &mut String,
+        name: &str,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<(), Box<dyn Error>> {
+        writeln!(source, "    {name}: &[")?;
+        for (key, word) in self.words.iter().filter(|(key, _)| wanted(key)) {
+            writeln!(source, "        ({key:?}, {word:?}),")?;
+        }
+        writeln!(source, "    ],")?;
+        Ok(())
+    }
+}
+
+const WINDOW_TEXT: [(&str, &str); 5] = [
+    ("title", "window.close.prompt.title"),
+    ("message", "window.close.prompt.message"),
+    ("quit", "common.quit"),
+    ("cancel", "common.cancel"),
+    ("remember", "window.close.prompt.remember"),
+];
+
+const SIGN_IN_TEXT: [(&str, &str); 6] = [
+    ("title", "schoolWeb.signIn.title"),
+    ("retry", "schoolWeb.signIn.retry"),
+    ("user", "schoolWeb.signIn.user"),
+    ("password", "schoolWeb.signIn.password"),
+    ("sign_in", "schoolWeb.signIn.button"),
+    ("cancel", "common.cancel"),
+];
+
+// Native controls and the Windows print queue use the shared UI catalogs
+// without a running WebView.
+fn write_native_text(os: &str) -> Result<(), Box<dyn Error>> {
+    let mut source = String::new();
+    for (language, name) in [("en", "EN"), ("ja", "JA"), ("zh", "ZH")] {
+        let catalog = Catalog::read(language)?;
         writeln!(source, "static {name}: NativeText = NativeText {{")?;
-        writeln!(source, "    window: WindowText {{")?;
-        for &(field, key) in fields.iter().chain(platform_fields) {
-            let value = catalog
-                .get(key)
-                .ok_or_else(|| format!("{language}: missing {key}"))?;
-            writeln!(source, "        {field}: {value:?},")?;
-        }
-        writeln!(source, "    }},")?;
-        let verify = if os == "macos" {
-            "settings.secrets.promptAction"
-        } else {
-            "settings.secrets.promptTitle"
-        };
-        let reason = catalog
-            .get(verify)
-            .ok_or_else(|| format!("{language}: missing {verify}"))?;
-        writeln!(source, "    verify_owner: {reason:?},")?;
-        if os == "macos" {
-            writeln!(source, "    sign_in: SignInText {{")?;
-            for (field, key) in [
-                ("title", "schoolWeb.signIn.title"),
-                ("retry", "schoolWeb.signIn.retry"),
-                ("user", "schoolWeb.signIn.user"),
-                ("password", "schoolWeb.signIn.password"),
-                ("sign_in", "schoolWeb.signIn.button"),
-                ("cancel", "common.cancel"),
-            ] {
-                let value = catalog
-                    .get(key)
-                    .ok_or_else(|| format!("{language}: missing {key}"))?;
-                writeln!(source, "        {field}: {value:?},")?;
-            }
-            // The school sites' names, which Core names by key
-            // (`app_core::school::school_site_name_key`).
-            writeln!(source, "        sites: &[")?;
-            for (key, value) in &catalog {
-                if key.starts_with("web.site.")
-                    || key == "webRouter.tokyoTechPortal"
-                    || key == "common.syllabus"
-                {
-                    writeln!(source, "            ({key:?}, {value:?}),")?;
-                }
-            }
-            writeln!(source, "        ],")?;
-            writeln!(source, "    }},")?;
-        }
-        if os == "windows" {
-            // Core supplies the print result keys at runtime.
-            writeln!(source, "    campus_print: &[")?;
-            for (key, value) in &catalog {
-                if key.starts_with("campusPrint.") || key.starts_with("tools.campusPrinter.") {
-                    writeln!(source, "        ({key:?}, {value:?}),")?;
-                }
-            }
-            writeln!(source, "    ],")?;
-            let leave = catalog
-                .get("web.leaveThisPage")
-                .ok_or_else(|| format!("{language}: missing web.leaveThisPage"))?;
-            writeln!(source, "    leave_page: {leave:?},")?;
+        match os {
+            "macos" => write_macos_text(&mut source, &catalog)?,
+            "windows" => write_windows_text(&mut source, &catalog)?,
+            _ => return Ok(()),
         }
         writeln!(source, "}};")?;
     }
-    fs::write(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("native_text.rs"), source)?;
+    fs::write(out_dir().join("native_text.rs"), source)?;
     Ok(())
+}
+
+fn write_macos_text(source: &mut String, catalog: &Catalog) -> Result<(), Box<dyn Error>> {
+    writeln!(source, "    window: WindowText {{")?;
+    catalog.write_fields(source, &WINDOW_TEXT)?;
+    let in_dock = [
+        ("keep", "window.close.keepInDock"),
+        ("background", "window.background.dock"),
+    ];
+    catalog.write_fields(source, &in_dock)?;
+    writeln!(source, "    }},")?;
+    let reason = catalog.word("settings.secrets.promptAction")?;
+    writeln!(source, "    verify_owner: {reason:?},")?;
+    writeln!(source, "    sign_in: SignInText {{")?;
+    catalog.write_fields(source, &SIGN_IN_TEXT)?;
+    // The school sites' names, which Core names by key
+    // (`app_core::school::school_site_name_key`).
+    catalog.write_table(source, "sites", |key| {
+        key.starts_with("web.site.")
+            || key == "webRouter.tokyoTechPortal"
+            || key == "common.syllabus"
+    })?;
+    writeln!(source, "    }},")?;
+    Ok(())
+}
+
+fn write_windows_text(source: &mut String, catalog: &Catalog) -> Result<(), Box<dyn Error>> {
+    writeln!(source, "    window: WindowText {{")?;
+    catalog.write_fields(source, &WINDOW_TEXT)?;
+    let in_tray = [
+        ("keep", "window.close.minimizeToTray"),
+        ("tray_show", "tray.show"),
+        ("background", "window.background.tray"),
+    ];
+    catalog.write_fields(source, &in_tray)?;
+    writeln!(source, "    }},")?;
+    let reason = catalog.word("settings.secrets.promptTitle")?;
+    writeln!(source, "    verify_owner: {reason:?},")?;
+    // Core supplies the print result keys at runtime.
+    catalog.write_table(source, "campus_print", |key| {
+        key.starts_with("campusPrint.") || key.starts_with("tools.campusPrinter.")
+    })?;
+    writeln!(source, "    leave_page: {:?},", catalog.word("web.leaveThisPage")?)?;
+    Ok(())
+}
+
+fn out_dir() -> PathBuf {
+    PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR is missing"))
 }
 
 /// The identifier `scripts/desktop/tauri.mjs` gives development builds.
@@ -202,14 +245,37 @@ const DEV_IDENTIFIER: &str = "app.isctcompanion.dev";
 const DEMO_IDENTIFIER: &str = "app.isctcompanion.demo";
 
 fn main() {
-    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    let target = std::env::var("TARGET").expect("Rust target is missing");
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if os == "macos" {
         build_macos_bridge();
     }
     if let Err(error) = write_native_text(&os) {
         panic!("Generating native desktop text failed: {error}");
     }
+    let demo_build = env::var_os("CARGO_FEATURE_DEMO").is_some();
+    let tools = declare_tools(demo_build);
+    let isolated = declare_isolated_dev(demo_build);
+    declare_icloud(&os, isolated);
+    // Windows reads the Matrix card with LiteRT. tool-matrix's build fetched the
+    // pinned DLL; stage it where tauri.windows.conf.json bundles it beside
+    // the executable (before tauri_build checks that the resource exists).
+    if os == "windows" {
+        if let Some(dll) = env::var_os("DEP_LITERT_DLL") {
+            let staged = Path::new("vendor/litert");
+            fs::create_dir_all(staged).expect("Creating vendor/litert failed");
+            fs::copy(dll, staged.join("libLiteRt.dll")).expect("Staging libLiteRt.dll failed");
+        }
+    }
+    let attributes =
+        tauri_build::Attributes::new().plugins(tools.iter().map(|tool| (*tool, plugin(tool))));
+    if let Err(error) = tauri_build::try_build(attributes) {
+        panic!("{error:#}");
+    }
+}
+
+/// Tells the code which tools this binary has (`cfg(tool = ..)`).
+fn declare_tools(demo_build: bool) -> Vec<&'static str> {
+    let target = env::var("TARGET").expect("Rust target is missing");
     let ids = TOOLS
         .iter()
         .map(|(id, _)| format!("\"{id}\""))
@@ -217,7 +283,6 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(tool, values({}))", ids.join(", "));
     // The demo app has no campus tools: on launch the VPN plugin would watch
     // the helper the release app installed, and the scene shows no tools.
-    let demo_build = std::env::var_os("CARGO_FEATURE_DEMO").is_some();
     let tools = TOOLS
         .iter()
         .filter(|(_, targets)| !demo_build && targets.contains(&target.as_str()))
@@ -227,16 +292,19 @@ fn main() {
         println!("cargo::rustc-cfg=tool=\"{tool}\"");
     }
     println!("cargo::rustc-env=ISCT_DESKTOP_TOOLS={}", tools.join(","));
+    tools
+}
 
-    // `scripts/desktop/tauri.mjs` gives development builds (`tauri dev`, and a
-    // debug bundle without the team profile) their own identifier and
-    // productName, so their data folder, single-instance lock and credential
-    // service are not the release app's. The Tauri CLI hands that override to
-    // the build as TAURI_CONFIG; code that would touch the release app's state
-    // is compiled out with `isolated_dev`.
+/// `scripts/desktop/tauri.mjs` gives development builds (`tauri dev`, and a
+/// debug bundle without the team profile) their own identifier and
+/// productName, so their data folder, single-instance lock and credential
+/// service are not the release app's. The Tauri CLI hands that override to
+/// the build as TAURI_CONFIG; code that would touch the release app's state
+/// is compiled out with `isolated_dev`.
+fn declare_isolated_dev(demo_build: bool) -> bool {
     println!("cargo::rustc-check-cfg=cfg(isolated_dev)");
     println!("cargo::rerun-if-env-changed=TAURI_CONFIG");
-    let identifier = std::env::var("TAURI_CONFIG").ok().map(|config| {
+    let identifier = env::var("TAURI_CONFIG").ok().map(|config| {
         let config: serde_json::Value =
             serde_json::from_str(&config).expect("TAURI_CONFIG is not JSON");
         config["identifier"].as_str().unwrap_or_default().to_owned()
@@ -254,33 +322,21 @@ fn main() {
     if isolated {
         println!("cargo::rustc-cfg=isolated_dev");
     }
+    isolated
+}
 
-    // CloudKit traps (SIGILL) instead of returning an error in a binary that
-    // lacks the iCloud container entitlement. Unsigned macOS debug builds lack
-    // it; `scripts/desktop/tauri.mjs` sets ISCT_APPLE_ENTITLED when it signs the
-    // bundle with the entitlements and a provisioning profile that grants them.
-    // Development builds never get it: their identifier is not the profile's.
+/// CloudKit traps (SIGILL) instead of returning an error in a binary that
+/// lacks the iCloud container entitlement. Unsigned macOS debug builds lack
+/// it; `scripts/desktop/tauri.mjs` sets ISCT_APPLE_ENTITLED when it signs the
+/// bundle with the entitlements and a provisioning profile that grants them.
+/// Development builds never get it: their identifier is not the profile's.
+fn declare_icloud(os: &str, isolated: bool) {
     println!("cargo::rustc-check-cfg=cfg(icloud)");
     println!("cargo::rerun-if-env-changed=ISCT_APPLE_ENTITLED");
-    let apple = std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "apple");
-    let debug = std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
-    let entitled = std::env::var("ISCT_APPLE_ENTITLED").is_ok_and(|value| value == "1");
+    let apple = env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|vendor| vendor == "apple");
+    let debug = env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
+    let entitled = env::var("ISCT_APPLE_ENTITLED").is_ok_and(|value| value == "1");
     if apple && !isolated && (os != "macos" || !debug || entitled) {
         println!("cargo::rustc-cfg=icloud");
-    }
-    // Windows reads the Matrix card with LiteRT. tool-matrix's build fetched the
-    // pinned DLL; stage it where tauri.windows.conf.json bundles it beside
-    // the executable (before tauri_build checks that the resource exists).
-    if os == "windows" {
-        if let Some(dll) = std::env::var_os("DEP_LITERT_DLL") {
-            let staged = std::path::Path::new("vendor/litert");
-            std::fs::create_dir_all(staged).expect("Creating vendor/litert failed");
-            std::fs::copy(dll, staged.join("libLiteRt.dll")).expect("Staging libLiteRt.dll failed");
-        }
-    }
-    let attributes =
-        tauri_build::Attributes::new().plugins(tools.iter().map(|tool| (*tool, plugin(tool))));
-    if let Err(error) = tauri_build::try_build(attributes) {
-        panic!("{error:#}");
     }
 }

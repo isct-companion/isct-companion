@@ -15,18 +15,13 @@ pub enum ContentLanguage {
 }
 
 impl ContentLanguage {
-    /// `settings.contentLanguage` when it names a language; on automatic,
+    /// The setting `content_language` when it names a language; on automatic,
     /// Japanese for a Japanese or Chinese UI and English otherwise.
-    pub fn of(workspace: &Value) -> Self {
-        let setting = |key: &str| {
-            workspace
-                .pointer(&format!("/settings/{key}"))
-                .and_then(Value::as_str)
-        };
-        match setting("contentLanguage") {
+    pub fn chosen(content_language: Option<&str>, locale: &str) -> Self {
+        match content_language {
             Some("ja") => Self::Ja,
             Some("en") => Self::En,
-            _ if matches!(setting("locale"), Some("ja" | "zh")) => Self::Ja,
+            _ if matches!(locale, "ja" | "zh") => Self::Ja,
             _ => Self::En,
         }
     }
@@ -41,7 +36,7 @@ impl ContentLanguage {
 
 /// School text as Isct-Data publishes it and the stored records keep it:
 /// Japanese, English, or both. Either may be missing.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(deny_unknown_fields)]
 pub struct Localized {
@@ -57,6 +52,21 @@ impl Localized {
     /// This text in `language`, by [`pick`]'s rule.
     pub fn pick(&self, language: ContentLanguage) -> Option<&str> {
         choose(self.ja.as_deref(), self.en.as_deref(), language)
+    }
+
+    /// This text in `language` alone.
+    pub(crate) fn of(&self, language: ContentLanguage) -> Option<&str> {
+        match language {
+            ContentLanguage::Ja => self.ja.as_deref(),
+            ContentLanguage::En => self.en.as_deref(),
+        }
+    }
+
+    pub(crate) fn of_mut(&mut self, language: ContentLanguage) -> &mut Option<String> {
+        match language {
+            ContentLanguage::Ja => &mut self.ja,
+            ContentLanguage::En => &mut self.en,
+        }
     }
 }
 

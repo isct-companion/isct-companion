@@ -109,8 +109,9 @@ impl WorkspaceChange {
             Registrations => {
                 fields(false, &["registrations"], &["registrations", "registrationStates"])
             }
-            // No read model computes from the department and recommended
-            // lists; a `Records` query that names them loads them itself.
+            // A `Records` query that names one of these lists loads it itself,
+            // and so does the course finder, the only read model that computes
+            // from one (`finder_fields`).
             Finder => Some(Fields {
                 projected: true,
                 workspace: &[],
@@ -185,9 +186,9 @@ pub fn loaded_fields(changes: impl IntoIterator<Item = WorkspaceChange>) -> BTre
     loaded
 }
 
-/// The field `name` names among those a view can load, including those no
-/// query computes from (`Fields::listed`), for a `Records` query that loads
-/// only what it names.
+/// The field `name` names among those a view can load, including those
+/// `loaded_fields` leaves out (`Fields::listed`), for a `Records` query that
+/// loads only what it names.
 pub(crate) fn loadable(name: &str) -> Option<&'static str> {
     loaded_fields(WorkspaceChange::ALL)
         .into_iter()
@@ -231,8 +232,8 @@ struct Fields {
     projected: bool,
     workspace: &'static [&'static str],
     records: &'static [&'static str],
-    /// Fields the change alters that no query computes from: they are
-    /// fed (a `Records` query naming them reads again) but not loaded.
+    /// Fields the change alters that `loaded_fields` leaves out: they are fed
+    /// (what names them reads again), and loaded only by what names them.
     listed: &'static [&'static str],
 }
 

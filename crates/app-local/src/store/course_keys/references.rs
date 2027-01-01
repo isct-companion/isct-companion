@@ -2,8 +2,6 @@
 
 use super::super::*;
 use app_rules::workspace::dates::parse_civil_date;
-use app_rules::workspace::records::{content_value, string_field};
-use app_rules::workspace::versions::content_hash;
 
 const SYNCED_TABLES: &[&str] = &[
     "manual_memberships",
@@ -65,24 +63,11 @@ pub(super) fn move_cached(
     into: &str,
 ) -> Result<(), DataError> {
     for table in CACHE_TABLES {
-        let rows = read_json_rows(
-            transaction,
-            table,
-            &format!("SELECT value FROM {table} WHERE json_extract(value, '$.courseId')=?1"),
-            [from],
+        // Without its hash the next read writes the row again, as its own.
+        transaction.execute(
+            &format!("UPDATE {table} SET course_id=?2, hash='' WHERE course_id=?1"),
+            [from, into],
         )?;
-        for mut row in rows {
-            row["courseId"] = into.into();
-            let hash = content_hash(&content_value(&row))?;
-            transaction.execute(
-                &format!("UPDATE {table} SET value=?2, hash=?3 WHERE id=?1"),
-                params![
-                    string_field(&row, "id")?,
-                    serde_json::to_string(&row)?,
-                    hash
-                ],
-            )?;
-        }
     }
     Ok(())
 }

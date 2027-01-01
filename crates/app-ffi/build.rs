@@ -1,5 +1,6 @@
 //! Project the existing serde contract into foreign records without duplicating schemas.
 //! Core remains independent of UniFFI. Only ABI representation changes live here.
+use proc_macro2::TokenStream;
 use quote::{quote, ToTokens};
 use std::{
     env, fs,
@@ -38,6 +39,36 @@ fn serde_skip(attr: &Attribute) -> bool {
     skip
 }
 
+/// Stored records a read model carries as they are. The shells take them as
+/// JSON, as they do the contract types.
+const STORED: [&str; 6] = [
+    "AcademicProfile",
+    "CalendarState",
+    "OfficialDay",
+    "OwnDay",
+    "Shown",
+    "SubscriptionViews",
+];
+fn is_stored(ident: &syn::Ident) -> bool {
+    STORED.iter().any(|name| ident == name)
+}
+
+fn ends_with(path: &syn::Path, name: &str) -> bool {
+    path.segments.last().is_some_and(|part| part.ident == name)
+}
+
+/// Whether a value of the type at `path` crosses as JSON.
+fn is_json(path: &syn::Path) -> bool {
+    let parts = &path.segments;
+    let is_value = path.is_ident("Value")
+        || (parts.len() == 2 && parts[0].ident == "serde_json" && parts[1].ident == "Value");
+    // Persisted document inputs keep their existing SDK JSON representation.
+    // Core validates them against its typed serde contracts on entry.
+    let is_contract = parts.first().is_some_and(|part| part.ident == "crate")
+        && parts.iter().any(|part| part.ident == "contracts");
+    is_value || is_contract || parts.last().is_some_and(|part| is_stored(&part.ident))
+}
+
 struct ForeignTypes;
 impl VisitMut for ForeignTypes {
     fn visit_attribute_mut(&mut self, _: &mut Attribute) {}
@@ -50,55 +81,16 @@ impl VisitMut for ForeignTypes {
             }
             Type::Reference(_) => *ty = syn::parse_quote!(String),
             Type::Tuple(_) => *ty = syn::parse_quote!(JsonValue),
-            Type::Path(path) if path.path.is_ident("Value") => *ty = syn::parse_quote!(JsonValue),
-            Type::Path(path)
-                if path.path.segments.len() == 2
-                    && path.path.segments[0].ident == "serde_json"
-                    && path.path.segments[1].ident == "Value" =>
-            {
-                *ty = syn::parse_quote!(JsonValue)
-            }
+            Type::Path(path) if is_json(&path.path) => *ty = syn::parse_quote!(JsonValue),
             // Timestamps cross as their RFC 3339 serde text; UniFFI has no chrono type.
-            Type::Path(path)
-                if path
-                    .path
-                    .segments
-                    .last()
-                    .is_some_and(|part| part.ident == "DateTime") =>
-            {
+            Type::Path(path) if ends_with(&path.path, "DateTime") => {
                 *ty = syn::parse_quote!(String)
             }
-            // Persisted document inputs keep their existing SDK JSON representation.
-            // Core validates them against its typed serde contracts on entry.
-            Type::Path(path)
-                if path
-                    .path
-                    .segments
-                    .first()
-                    .is_some_and(|part| part.ident == "crate")
-                    && path
-                        .path
-                        .segments
-                        .iter()
-                        .any(|part| part.ident == "contracts") =>
-            {
-                *ty = syn::parse_quote!(JsonValue);
-            }
             // Core shares large values behind `Arc`; serde writes the value itself.
-            Type::Path(path)
-                if path
-                    .path
-                    .segments
-                    .last()
-                    .is_some_and(|part| part.ident == "Arc") =>
-            {
-                if let Some(PathArguments::AngleBracketed(arguments)) =
-                    path.path.segments.last().map(|part| &part.arguments)
-                {
-                    if let Some(GenericArgument::Type(inner)) = arguments.args.first() {
-                        *ty = inner.clone();
-                        self.visit_type_mut(ty);
-                    }
+            Type::Path(path) if ends_with(&path.path, "Arc") => {
+                if let Some(inner) = first_argument(&path.path) {
+                    *ty = inner;
+                    self.visit_type_mut(ty);
                 }
             }
             Type::Path(path) if path.path.is_ident("usize") => *ty = syn::parse_quote!(u64),
@@ -115,6 +107,18 @@ impl VisitMut for ForeignTypes {
         }
     }
 }
+
+/// `T` of `Arc<T>`.
+fn first_argument(path: &syn::Path) -> Option<Type> {
+    let PathArguments::AngleBracketed(arguments) = &path.segments.last()?.arguments else {
+        return None;
+    };
+    match arguments.args.first()? {
+        GenericArgument::Type(inner) => Some(inner.clone()),
+        _ => None,
+    }
+}
+
 /// Sync names that would shadow platform types in the foreign shells
 /// (SwiftUI `View`/`Label`, Apple's `Network` module, `android.net.Network`).
 /// Only the Rust identifier changes; serde field and variant names, and so the
@@ -186,7 +190,7 @@ fn read_items(path: &Path) -> Result<Vec<Item>, Box<dyn std::error::Error>> {
 
 /// The stable codes of Core's `codes!` table, as the foreign enum of the same
 /// type: a code added there reaches the shells with no second list.
-fn error_codes(path: &Path) -> Result<proc_macro2::TokenStream, Box<dyn std::error::Error>> {
+fn error_codes(path: &Path) -> Result<TokenStream, Box<dyn std::error::Error>> {
     let table = read_items(path)?
         .into_iter()
         .find_map(|item| match item {
@@ -205,74 +209,213 @@ fn error_codes(path: &Path) -> Result<proc_macro2::TokenStream, Box<dyn std::err
     })
 }
 
+/// Whether an item is part of the serde contract: public, and not carried as
+/// JSON. Service handles and private implementation state never enter metadata.
+fn is_wire_type(vis: &syn::Visibility, ident: &syn::Ident, attributes: &[Attribute]) -> bool {
+    matches!(vis, syn::Visibility::Public(_))
+        && !is_stored(ident)
+        && (derives(attributes, "Serialize") || derives(attributes, "Deserialize"))
+}
+
+fn derives(attributes: &[Attribute], name: &str) -> bool {
+    attributes.iter().any(|attribute| {
+        attribute.path().is_ident("derive")
+            && attribute.to_token_stream().to_string().contains(name)
+    })
+}
+
+/// A file that gives the shells only some of its types.
+fn is_left_out(file: &str, ident: &syn::Ident) -> bool {
+    let taken: &[&str] = match file {
+        "../../app-rules/src/finder/contracts.rs" => &["FinderRowView", "Suggestion"],
+        "../../app-rules/src/school/lms.rs" => &["ResolvedFile"],
+        _ => return false,
+    };
+    !taken.iter().any(|name| ident == name)
+}
+
+/// The foreign form of one declaration in `file`; `None` for what stays in Core.
+fn foreign_item(file: &str, mut item: Item) -> Option<TokenStream> {
+    if file == WEB_VIEW_PORT {
+        SchoolWebView.visit_item_mut(&mut item);
+    }
+    match item {
+        Item::Struct(item)
+            if matches!(item.fields, syn::Fields::Named(_))
+                && is_wire_type(&item.vis, &item.ident, &item.attrs)
+                && !is_left_out(file, &item.ident) =>
+        {
+            Some(foreign_record(file, item))
+        }
+        Item::Enum(item)
+            if is_wire_type(&item.vis, &item.ident, &item.attrs)
+                && !is_left_out(file, &item.ident) =>
+        {
+            Some(foreign_enum(file, item))
+        }
+        _ => None,
+    }
+}
+
+fn foreign_record(file: &str, mut item: syn::ItemStruct) -> TokenStream {
+    foreign_attributes(&mut item.attrs, syn::parse_quote!(uniffi::Record));
+    if item.ident == "Task" {
+        item.ident = syn::parse_quote!(CloudTask);
+    }
+    if SYNC_FILES.contains(&file) {
+        rename_sync(&mut item.ident);
+        SyncRenames.visit_item_struct_mut(&mut item);
+    }
+    // A field serde skips stays in Core: records cross as serde text.
+    if let syn::Fields::Named(fields) = &mut item.fields {
+        fields.named = std::mem::take(&mut fields.named)
+            .into_iter()
+            .filter(|field| !field.attrs.iter().any(serde_skip))
+            .collect();
+    }
+    foreign_fields(&mut item.fields);
+    quote!(#item)
+}
+
+fn foreign_enum(file: &str, mut item: syn::ItemEnum) -> TokenStream {
+    if SYNC_FILES.contains(&file) {
+        rename_sync(&mut item.ident);
+        SyncRenames.visit_item_enum_mut(&mut item);
+    }
+    foreign_attributes(&mut item.attrs, syn::parse_quote!(uniffi::Enum));
+    for variant in &mut item.variants {
+        attrs(&mut variant.attrs);
+        foreign_fields(&mut variant.fields);
+    }
+    quote!(#item)
+}
+
+/// Replaces an item's derives with the foreign ones, `kind` among them.
+fn foreign_attributes(attributes: &mut Vec<Attribute>, kind: syn::Path) {
+    let has_default = derives(attributes, "Default");
+    attrs(attributes);
+    attributes.insert(0, syn::parse_quote!(#[derive(Clone, Debug, Serialize, Deserialize, #kind)]));
+    if has_default {
+        attributes.insert(0, syn::parse_quote!(#[derive(Default)]));
+    }
+}
+
+fn foreign_fields(fields: &mut syn::Fields) {
+    for field in fields {
+        attrs(&mut field.attrs);
+        ForeignTypes.visit_type_mut(&mut field.ty);
+    }
+}
+
+fn rename_sync(ident: &mut syn::Ident) {
+    if let Some(renamed) = sync_name(ident) {
+        *ident = renamed;
+    }
+}
+
+/// The files of Core's contract, beside `app-core/src`.
+const FILES: [&str; 65] = [
+    "workspace/mod.rs",
+    "exam_share/model.rs",
+    "../../app-rules/src/workspace/changes.rs",
+    "../../app-rules/src/announcements/mod.rs",
+    "../../app-rules/src/workspace/study_profile.rs",
+    "../../app-rules/src/views/query.rs",
+    "../../app-rules/src/views/overview.rs",
+    "../../app-rules/src/schedule/course_scope.rs",
+    "../../app-rules/src/workspace/records.rs",
+    "../../app-rules/src/workspace/session_mark.rs",
+    "../../app-rules/src/workspace/periods.rs",
+    "../../app-rules/src/workspace/checks.rs",
+    "../../app-rules/src/workspace/class_groups.rs",
+    "../../app-rules/src/workspace/notifications.rs",
+    "../../app-rules/src/schedule/axis.rs",
+    "../../app-rules/src/views/course_detail.rs",
+    "../../app-rules/src/views/preferences.rs",
+    "../../app-rules/src/views/course_content.rs",
+    "../../app-rules/src/schedule/lesson_plan.rs",
+    "../../app-rules/src/views/lms_html.rs",
+    "../../app-rules/src/views/exam_courses.rs",
+    "../../app-rules/src/schedule/exams/view.rs",
+    "../../app-rules/src/schedule/exams/link.rs",
+    "../../app-rules/src/views/search.rs",
+    "../../app-rules/src/views/event_form.rs",
+    "../../app-rules/src/schedule/class_room.rs",
+    "../../app-rules/src/views/lecture_list.rs",
+    "../../app-rules/src/schedule/calendar.rs",
+    "../../app-rules/src/schedule/occurrence/mod.rs",
+    "../../app-rules/src/schedule/alternation.rs",
+    "../../app-rules/src/schedule/tasks.rs",
+    "../../app-rules/src/views/assignment_board.rs",
+    "../../app-rules/src/views/today.rs",
+    "../../app-rules/src/views/today_agenda.rs",
+    "../../app-rules/src/views/timetable.rs",
+    "../../app-rules/src/schedule/reminders/mod.rs",
+    "../../app-rules/src/schedule/reminders/delivery.rs",
+    "../../app-rules/src/views/ics.rs",
+    "../../app-rules/src/finder/mod.rs",
+    "../../app-rules/src/finder/contracts.rs",
+    "../../app-school/src/session/auth/mod.rs",
+    "saved_secrets.rs",
+    "../../app-jobs/src/events.rs",
+    "../../app-jobs/src/school/kyomu.rs",
+    "../../app-school/src/session/mod.rs",
+    "../../app-school/src/session/reach.rs",
+    "../../app-school/src/browser/mod.rs",
+    "../../app-rules/src/school/styles.rs",
+    WEB_VIEW_PORT,
+    "../../app-school/src/browser/otp_types.rs",
+    "../../app-rules/src/school/site.rs",
+    "../../app-jobs/src/cloud/state.rs",
+    "../../app-jobs/src/cloud/credentials.rs",
+    "../../app-local/src/store/restore_preview.rs",
+    "../../app-jobs/src/engine/mod.rs",
+    "../../app-jobs/src/engine/wake.rs",
+    "../../app-jobs/src/school/intents.rs",
+    "../../app-jobs/src/school/holds.rs",
+    "../../app-jobs/src/status/mod.rs",
+    "reset.rs",
+    "../../app-jobs/src/public/updates/model.rs",
+    "course_files/materials.rs",
+    "../../app-rules/src/files/viewer.rs",
+    "../../app-local/src/files/storage.rs",
+    "../../app-rules/src/school/lms.rs",
+];
+
+/// Files whose child modules hold part of the contract: a child's declarations
+/// take the place of its `mod` line.
+const CHILDREN: [(&str, &[&str]); 4] = [
+    ("../../app-rules/src/schedule/occurrence/mod.rs", &["contracts", "planning"]),
+    ("../../app-rules/src/finder/mod.rs", &["catalog", "clash", "conditions"]),
+    (
+        "../../app-school/src/session/auth/mod.rs",
+        &["credentials", "matrix", "status", "totp"],
+    ),
+    ("../../app-school/src/session/mod.rs", &["presentation", "snapshot"]),
+];
+
+/// What `file` and its [`CHILDREN`] declare, in order.
+fn declarations(core: &Path, file: &str) -> Result<Vec<Item>, Box<dyn std::error::Error>> {
+    let path = core.join(file);
+    let children = CHILDREN
+        .iter()
+        .find(|(parent, _)| *parent == file)
+        .map_or(&[][..], |(_, children)| *children);
+    let mut items = Vec::new();
+    for item in read_items(&path)? {
+        match &item {
+            Item::Mod(module) if children.iter().any(|child| module.ident == child) => {
+                let child = path.with_file_name(format!("{}.rs", module.ident));
+                items.extend(read_items(&child)?);
+            }
+            _ => items.push(item),
+        }
+    }
+    Ok(items)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let core = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../app-core/src");
-    let files = [
-        "workspace/mod.rs",
-        "exam_share/model.rs",
-        "../../app-rules/src/workspace/changes.rs",
-        "../../app-rules/src/announcements/mod.rs",
-        "../../app-rules/src/workspace/study_profile.rs",
-        "../../app-rules/src/views/query.rs",
-        "../../app-rules/src/views/overview.rs",
-        "../../app-rules/src/schedule/course_scope.rs",
-        "../../app-rules/src/workspace/records.rs",
-        "../../app-rules/src/workspace/periods.rs",
-        "../../app-rules/src/workspace/checks.rs",
-        "../../app-rules/src/workspace/class_groups.rs",
-        "../../app-rules/src/workspace/notifications.rs",
-        "../../app-rules/src/schedule/axis.rs",
-        "../../app-rules/src/views/course_detail.rs",
-        "../../app-rules/src/views/preferences.rs",
-        "../../app-rules/src/views/course_content.rs",
-        "../../app-rules/src/schedule/lesson_plan.rs",
-        "../../app-rules/src/views/lms_html.rs",
-        "../../app-rules/src/views/exam_courses.rs",
-        "../../app-rules/src/schedule/exams/view.rs",
-        "../../app-rules/src/schedule/exams/link.rs",
-        "../../app-rules/src/views/search.rs",
-        "../../app-rules/src/views/event_form.rs",
-        "../../app-rules/src/schedule/class_room.rs",
-        "../../app-rules/src/views/lecture_list.rs",
-        "../../app-rules/src/schedule/calendar.rs",
-        "../../app-rules/src/schedule/occurrence/mod.rs",
-        "../../app-rules/src/schedule/alternation.rs",
-        "../../app-rules/src/schedule/tasks.rs",
-        "../../app-rules/src/views/assignment_board.rs",
-        "../../app-rules/src/views/today.rs",
-        "../../app-rules/src/views/today_agenda.rs",
-        "../../app-rules/src/views/timetable.rs",
-        "../../app-rules/src/schedule/reminders/mod.rs",
-        "../../app-rules/src/schedule/reminders/delivery.rs",
-        "../../app-rules/src/views/ics.rs",
-        "../../app-rules/src/finder/mod.rs",
-        "../../app-rules/src/finder/contracts.rs",
-        "../../app-school/src/session/auth/mod.rs",
-        "saved_secrets.rs",
-        "../../app-jobs/src/events.rs",
-        "../../app-jobs/src/school/kyomu.rs",
-        "../../app-school/src/session/mod.rs",
-        "../../app-school/src/session/reach.rs",
-        "../../app-school/src/browser/mod.rs",
-        "../../app-rules/src/school/styles.rs",
-        WEB_VIEW_PORT,
-        "../../app-school/src/browser/otp_types.rs",
-        "../../app-rules/src/school/site.rs",
-        "../../app-jobs/src/cloud/state.rs",
-        "../../app-jobs/src/cloud/credentials.rs",
-        "../../app-local/src/store/restore_preview.rs",
-        "../../app-jobs/src/engine/mod.rs",
-        "../../app-jobs/src/engine/wake.rs",
-        "../../app-jobs/src/school/intents.rs",
-        "../../app-jobs/src/school/holds.rs",
-        "../../app-jobs/src/status/mod.rs",
-        "reset.rs",
-        "../../app-jobs/src/public/updates/model.rs",
-        "course_files/materials.rs",
-        "../../app-rules/src/files/viewer.rs",
-        "../../app-local/src/files/storage.rs",
-        "../../app-rules/src/school/lms.rs",
-    ];
     // Serde predicates keep Core's map name after ForeignTypes projects the field to HashMap.
     let mut output = quote! {
         use crate::json::JsonValue;
@@ -281,131 +424,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use crate::error::CoreFailure;
     };
     output.extend(error_codes(&core.join("../../app-rules/src/error.rs"))?);
+
     // The map's read models exist only in builds that have the map.
     let campus_map = env::var_os("CARGO_FEATURE_CAMPUS_MAP").map(|_| "campus_map/mod.rs");
-    for name in files.into_iter().chain(campus_map) {
-        let path = core.join(name);
-        let mut items = Vec::new();
-        for item in read_items(&path)? {
-            if let Item::Mod(module) = &item {
-                // Insert the selected child where its declarations were in the parent.
-                let child = module.ident.to_string();
-                if matches!(
-                    (name, child.as_str()),
-                    ("../../app-rules/src/schedule/occurrence/mod.rs", "contracts" | "planning")
-                        | ("../../app-rules/src/finder/mod.rs", "catalog" | "clash" | "conditions")
-                        | (
-                            "../../app-school/src/session/auth/mod.rs",
-                            "credentials" | "matrix" | "status" | "totp"
-                        )
-                        | ("../../app-school/src/session/mod.rs", "presentation" | "snapshot")
-                ) {
-                    items.extend(read_items(&path.with_file_name(format!("{child}.rs")))?);
-                    continue;
-                }
-            }
-            items.push(item);
-        }
-        for mut item in items {
-            if name == WEB_VIEW_PORT {
-                SchoolWebView.visit_item_mut(&mut item);
-            }
-            match item {
-                Item::Struct(mut item)
-                    if matches!(item.fields, syn::Fields::Named(_))
-                        && matches!(item.vis, syn::Visibility::Public(_))
-                        && item.attrs.iter().any(|a| {
-                            a.path().is_ident("derive")
-                                && a.to_token_stream().to_string().contains("Serialize")
-                                || a.path().is_ident("derive")
-                                    && a.to_token_stream().to_string().contains("Deserialize")
-                        }) =>
-                {
-                    if name == "../../app-rules/src/finder/contracts.rs"
-                        && item.ident != "FinderRowView"
-                    {
-                        continue;
-                    }
-                    if name == "../../app-rules/src/school/lms.rs" && item.ident != "ResolvedFile" {
-                        continue;
-                    }
-                    // Service handles and private implementation state never enter metadata.
-                    let default = item.attrs.iter().any(|a| {
-                        a.path().is_ident("derive")
-                            && a.to_token_stream().to_string().contains("Default")
-                    });
-                    attrs(&mut item.attrs);
-                    item.attrs.insert(0, syn::parse_quote!(#[derive(Clone, Debug, Serialize, Deserialize, uniffi::Record)]));
-                    if default {
-                        item.attrs.insert(0, syn::parse_quote!(#[derive(Default)]));
-                    }
-                    if item.ident == "Task" {
-                        item.ident = syn::parse_quote!(CloudTask);
-                    }
-                    if SYNC_FILES.contains(&name) {
-                        if let Some(renamed) = sync_name(&item.ident) {
-                            item.ident = renamed;
-                        }
-                        SyncRenames.visit_item_struct_mut(&mut item);
-                    }
-                    // A field serde skips stays in Core: records cross as serde text.
-                    if let syn::Fields::Named(fields) = &mut item.fields {
-                        fields.named = std::mem::take(&mut fields.named)
-                            .into_iter()
-                            .filter(|field| !field.attrs.iter().any(serde_skip))
-                            .collect();
-                    }
-                    for field in &mut item.fields {
-                        attrs(&mut field.attrs);
-                        ForeignTypes.visit_type_mut(&mut field.ty);
-                    }
-                    output.extend(quote!(#item));
-                }
-                Item::Enum(mut item)
-                    if matches!(item.vis, syn::Visibility::Public(_))
-                        && item.attrs.iter().any(|a| {
-                            a.path().is_ident("derive")
-                                && a.to_token_stream().to_string().contains("Serialize")
-                                || a.path().is_ident("derive")
-                                    && a.to_token_stream().to_string().contains("Deserialize")
-                        }) =>
-                {
-                    let default = item.attrs.iter().any(|a| {
-                        a.path().is_ident("derive")
-                            && a.to_token_stream().to_string().contains("Default")
-                    });
-                    if name == "../../app-rules/src/finder/contracts.rs"
-                        && item.ident != "Suggestion"
-                    {
-                        continue;
-                    }
-                    if name == "../../app-rules/src/school/lms.rs" {
-                        continue;
-                    }
-                    if SYNC_FILES.contains(&name) {
-                        if let Some(renamed) = sync_name(&item.ident) {
-                            item.ident = renamed;
-                        }
-                        SyncRenames.visit_item_enum_mut(&mut item);
-                    }
-                    attrs(&mut item.attrs);
-                    item.attrs.insert(0, syn::parse_quote!(#[derive(Clone, Debug, Serialize, Deserialize, uniffi::Enum)]));
-                    if default {
-                        item.attrs.insert(0, syn::parse_quote!(#[derive(Default)]));
-                    }
-                    for variant in &mut item.variants {
-                        attrs(&mut variant.attrs);
-                        for field in &mut variant.fields {
-                            attrs(&mut field.attrs);
-                            ForeignTypes.visit_type_mut(&mut field.ty);
-                        }
-                    }
-                    output.extend(quote!(#item));
-                }
-                _ => {}
-            }
-        }
+    for file in FILES.into_iter().chain(campus_map) {
+        let items = declarations(&core, file)?.into_iter();
+        output.extend(items.filter_map(|item| foreign_item(file, item)));
     }
+
     output.extend(quote!(
         fn false_value(value: &bool) -> bool {
             !*value

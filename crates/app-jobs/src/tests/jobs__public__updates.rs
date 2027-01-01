@@ -1,4 +1,11 @@
-use super::*;
+use super::{listing::*, *};
+
+/// First-launch settings with `chosen` over them.
+fn settings(chosen: serde_json::Value) -> Settings {
+    let mut settings = app_rules::workspace::initial::initial_settings();
+    app_rules::workspace::settings::apply_preferences(&mut settings, chosen);
+    serde_json::from_value(settings).unwrap()
+}
 
 #[test]
 fn update_offers_respect_versions_and_user_preferences() {
@@ -8,17 +15,17 @@ fn update_offers_respect_versions_and_user_preferences() {
     assert!(!newer_release("1.1.3-dev.20261021120000+g0041bff", "v1.1.3").unwrap());
     assert!(newer_release("1.0.0-rc.3.dev.20261021120000", "v1.0.0").unwrap());
     assert!(matches!(newer_release("1.0.0", "broken"), Err(AppUpdateError::Version(_))));
-    assert!(!automatic_updates(&serde_json::json!({"settings":{}})));
-    assert!(automatic_updates(&serde_json::json!({"settings":{"automaticAppUpdates":true}})));
+    assert!(!automatic_updates(&settings(serde_json::json!({}))));
+    assert!(automatic_updates(&settings(serde_json::json!({"automaticAppUpdates":true}))));
 
     // Checks are on until the person turns them off; then nothing is
     // offered in the prompt.
-    let unset = serde_json::json!({"settings":{}});
-    let off = serde_json::json!({"settings":{"appUpdateChecks":false}});
+    let unset = settings(serde_json::json!({}));
+    let off = settings(serde_json::json!({"appUpdateChecks":false}));
     assert!(prompts(&unset, "1.3.2"));
     assert!(!prompts(&off, "1.3.2"));
     // A skipped release is not offered again; the next one is.
-    let skipped = serde_json::json!({"settings":{"skippedAppVersion":"v1.3.2"}});
+    let skipped = settings(serde_json::json!({"skippedAppVersion":"v1.3.2"}));
     assert!(!prompts(&skipped, "1.3.2"));
     assert!(prompts(&skipped, "v1.3.3"));
 }

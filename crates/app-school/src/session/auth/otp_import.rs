@@ -76,101 +76,122 @@ pub fn import_otp(raw: &str) -> Result<Vec<OtpImportAccount>, OtpImportError> {
     if raw.len() > 64 * 1024 {
         return Err(OtpImportError::Invalid);
     }
-    // A bare Base32 secret, as TitechApp's Export OTP Secret copies it: checked
-    // here like a link, so every shell rejects a wrong paste before Connect.
     if !raw.contains("://") {
-        let setup = raw.replace([' ', '-'], "");
-        super::otp_config(&setup).map_err(|_| OtpImportError::Invalid)?;
-        return Ok(vec![OtpImportAccount {
-            label: String::new(),
-            issuer: String::new(),
-            setup,
-        }]);
+        return Ok(vec![bare_secret(raw)?]);
     }
     let url = Url::parse(raw).map_err(|_| OtpImportError::Invalid)?;
     match (url.scheme(), url.host_str()) {
-        ("otpauth", Some("totp")) => {
-            super::otp_config(raw).map_err(|_| OtpImportError::Invalid)?;
-            let label = percent_encoding::percent_decode_str(url.path().trim_start_matches('/'))
-                .decode_utf8()
-                .map_err(|_| OtpImportError::Invalid)?
-                .into_owned();
-            let issuer = url
-                .query_pairs()
-                .find(|(key, _)| key == "issuer")
-                .map(|(_, v)| v.into_owned())
-                .unwrap_or_default();
-            Ok(vec![OtpImportAccount { label, issuer, setup: raw.into() }])
-        }
-        ("otpauth-migration", Some("offline")) => {
-            let encoded = url
-                .query_pairs()
-                .find(|(key, _)| key == "data")
-                .map(|(_, v)| v.into_owned())
-                .ok_or(OtpImportError::Invalid)?;
-            let bytes = general_purpose::STANDARD
-                .decode(&encoded)
-                .or_else(|_| general_purpose::URL_SAFE.decode(&encoded))
-                .map_err(|_| OtpImportError::Invalid)?;
-            let payload =
-                Migration::decode(bytes.as_slice()).map_err(|_| OtpImportError::Invalid)?;
-            if payload.batch_size > 1 || payload.batch_index != 0 {
-                return Err(OtpImportError::MultiplePages);
-            }
-            // Google Authenticator writes version 1, and version 2 since 2024
-            // with the same account fields.
-            if !(1..=2).contains(&payload.version)
-                || payload.batch_size != 1
-                || payload.accounts.is_empty()
-                || payload.accounts.len() > 50
-            {
-                return Err(OtpImportError::Invalid);
-            }
-            payload
-                .accounts
-                .into_iter()
-                .map(|entry| {
-                    if entry.kind != 2 {
-                        return Err(OtpImportError::Unsupported);
-                    }
-                    let algorithm = match entry.algorithm {
-                        1 => "SHA1",
-                        2 => "SHA256",
-                        3 => "SHA512",
-                        _ => return Err(OtpImportError::Unsupported),
-                    };
-                    let digits = match entry.digits {
-                        1 => "6",
-                        2 => "8",
-                        _ => return Err(OtpImportError::Unsupported),
-                    };
-                    if !(10..=128).contains(&entry.secret.len())
-                        || entry.name.len() > 512
-                        || entry.issuer.len() > 512
-                    {
-                        return Err(OtpImportError::Invalid);
-                    }
-                    let mut setup =
-                        Url::parse("otpauth://totp/").map_err(|_| OtpImportError::Invalid)?;
-                    setup.set_path(&entry.name);
-                    setup.query_pairs_mut().extend_pairs([
-                        ("secret", data_encoding::BASE32_NOPAD.encode(&entry.secret).as_str()),
-                        ("issuer", entry.issuer.as_str()),
-                        ("algorithm", algorithm),
-                        ("digits", digits),
-                        ("period", "30"),
-                    ]);
-                    let setup = setup.to_string();
-                    super::otp_config(&setup).map_err(|_| OtpImportError::Invalid)?;
-                    Ok(OtpImportAccount {
-                        label: entry.name,
-                        issuer: entry.issuer,
-                        setup,
-                    })
-                })
-                .collect()
-        }
+        ("otpauth", Some("totp")) => Ok(vec![setup_link(raw, &url)?]),
+        ("otpauth-migration", Some("offline")) => Migration::parse(&url)?.accounts(),
         _ => Err(OtpImportError::Invalid),
+    }
+}
+
+/// A bare Base32 secret, as TitechApp's Export OTP Secret copies it: checked
+/// here like a link, so every shell rejects a wrong paste before Connect.
+fn bare_secret(raw: &str) -> Result<OtpImportAccount, OtpImportError> {
+    let setup = raw.replace([' ', '-'], "");
+    super::otp_config(&setup).map_err(|_| OtpImportError::Invalid)?;
+    Ok(OtpImportAccount {
+        label: String::new(),
+        issuer: String::new(),
+        setup,
+    })
+}
+
+/// An `otpauth://totp/` link of one account.
+fn setup_link(raw: &str, url: &Url) -> Result<OtpImportAccount, OtpImportError> {
+    super::otp_config(raw).map_err(|_| OtpImportError::Invalid)?;
+    let label = percent_encoding::percent_decode_str(url.path().trim_start_matches('/'))
+        .decode_utf8()
+        .map_err(|_| OtpImportError::Invalid)?
+        .into_owned();
+    Ok(OtpImportAccount {
+        label,
+        issuer: query_value(url, "issuer").unwrap_or_default(),
+        setup: raw.into(),
+    })
+}
+
+fn query_value(url: &Url, name: &str) -> Option<String> {
+    url.query_pairs()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.into_owned())
+}
+
+impl Migration {
+    /// The one page of a Google Authenticator export of one account or more.
+    fn parse(url: &Url) -> Result<Self, OtpImportError> {
+        let encoded = query_value(url, "data").ok_or(OtpImportError::Invalid)?;
+        let bytes = general_purpose::STANDARD
+            .decode(&encoded)
+            .or_else(|_| general_purpose::URL_SAFE.decode(&encoded))
+            .map_err(|_| OtpImportError::Invalid)?;
+        let export = Self::decode(bytes.as_slice()).map_err(|_| OtpImportError::Invalid)?;
+        if export.batch_size > 1 || export.batch_index != 0 {
+            return Err(OtpImportError::MultiplePages);
+        }
+        // Google Authenticator writes version 1, and version 2 since 2024
+        // with the same account fields.
+        if !(1..=2).contains(&export.version)
+            || export.batch_size != 1
+            || export.accounts.is_empty()
+            || export.accounts.len() > 50
+        {
+            return Err(OtpImportError::Invalid);
+        }
+        Ok(export)
+    }
+
+    fn accounts(self) -> Result<Vec<OtpImportAccount>, OtpImportError> {
+        self.accounts
+            .into_iter()
+            .map(Parameters::into_account)
+            .collect()
+    }
+}
+
+impl Parameters {
+    /// The account with its setup as an `otpauth://` link. Time-based codes
+    /// only, of a kind the school's sign-in can use.
+    fn into_account(self) -> Result<OtpImportAccount, OtpImportError> {
+        if self.kind != 2 {
+            return Err(OtpImportError::Unsupported);
+        }
+        let algorithm = match self.algorithm {
+            1 => "SHA1",
+            2 => "SHA256",
+            3 => "SHA512",
+            _ => return Err(OtpImportError::Unsupported),
+        };
+        let digits = match self.digits {
+            1 => "6",
+            2 => "8",
+            _ => return Err(OtpImportError::Unsupported),
+        };
+        if !(10..=128).contains(&self.secret.len())
+            || self.name.len() > 512
+            || self.issuer.len() > 512
+        {
+            return Err(OtpImportError::Invalid);
+        }
+
+        let mut setup = Url::parse("otpauth://totp/").map_err(|_| OtpImportError::Invalid)?;
+        setup.set_path(&self.name);
+        setup.query_pairs_mut().extend_pairs([
+            ("secret", data_encoding::BASE32_NOPAD.encode(&self.secret).as_str()),
+            ("issuer", self.issuer.as_str()),
+            ("algorithm", algorithm),
+            ("digits", digits),
+            ("period", "30"),
+        ]);
+        let setup = setup.to_string();
+        super::otp_config(&setup).map_err(|_| OtpImportError::Invalid)?;
+        Ok(OtpImportAccount {
+            label: self.name,
+            issuer: self.issuer,
+            setup,
+        })
     }
 }
 

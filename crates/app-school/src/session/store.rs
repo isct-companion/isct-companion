@@ -10,7 +10,7 @@
 use super::{
     hold::{Failures, Hold},
     jar::Jar,
-    Inner, Snapshot,
+    Account, Inner, Permit, Snapshot,
 };
 use crate::session::auth::SchoolAuthProfile;
 use app_infra::web_view::WebCookie;
@@ -48,6 +48,26 @@ impl Saved {
     }
 }
 
+impl Account {
+    /// Puts a session read back in place, unless a sign-in made a newer one.
+    fn install(&self, saved: Saved) {
+        self.identity.restore_limits(saved.hold, saved.failures);
+        if let Some(identity) = saved.identity {
+            let snapshot = Snapshot { cookies: identity.cookies };
+            let Some(generation) = self.identity.restore(snapshot, identity.invalid) else {
+                return;
+            };
+            for site in &self.sites {
+                let jar = saved.sites.get(site.site.key());
+                if let Some(jar) = jar.and_then(|jar| Jar::load(jar)) {
+                    site.install_restored(jar, generation);
+                }
+            }
+        }
+        log::info!(target: "app_school::session", "restored the saved session profile={:?}", self.profile);
+    }
+}
+
 impl Inner {
     /// Reads the account's vault items once: its session and the refusals
     /// kept on this device. The read holds a permit until what it read is
@@ -68,36 +88,9 @@ impl Inner {
                 let Some(blocking) = account.owner.permit_of(permit.generation()) else {
                     return;
                 };
-                let auth = self.auth.clone();
-                let loaded = tokio::task::spawn_blocking(move || {
-                    let _permit = blocking;
-                    if let Err(error) = auth.load_refusals() {
-                        log::warn!(target: "app_school::session", "refusals not read: {error}");
-                    }
-                    let saved = auth.load_session(profile).ok().flatten()?;
-                    Saved::decode(&saved)
-                })
-                .await
-                .ok()
-                .flatten();
-                let Some(saved) = loaded else { return };
-                account.identity.restore_limits(saved.hold, saved.failures);
-                if let Some(identity) = saved.identity {
-                    let snapshot = Snapshot {
-                        cookies: identity.cookies,
-                    };
-                    let Some(generation) = account.identity.restore(snapshot, identity.invalid)
-                    else {
-                        return;
-                    };
-                    for site in &account.sites {
-                        let jar = saved.sites.get(site.site.key());
-                        if let Some(jar) = jar.and_then(|jar| Jar::load(jar)) {
-                            site.install_restored(jar, generation);
-                        }
-                    }
+                if let Some(saved) = self.load_saved(profile, blocking).await {
+                    account.install(saved);
                 }
-                log::info!(target: "app_school::session", "restored the saved session profile={profile:?}");
             })
             .await;
         // The jars and refusals are known now, no longer unchecked.
@@ -105,6 +98,20 @@ impl Inner {
             self.changed();
         }
         self.publish();
+    }
+
+    /// What the vault holds of the account, read with `permit` held.
+    async fn load_saved(&self, profile: SchoolAuthProfile, permit: Permit) -> Option<Saved> {
+        let auth = self.auth.clone();
+        let loaded = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            if let Err(error) = auth.load_refusals() {
+                log::warn!(target: "app_school::session", "refusals not read: {error}");
+            }
+            let saved = auth.load_session(profile).ok().flatten()?;
+            Saved::decode(&saved)
+        });
+        loaded.await.ok().flatten()
     }
 
     fn session(&self, profile: SchoolAuthProfile) -> Option<Saved> {

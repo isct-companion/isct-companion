@@ -6,9 +6,8 @@ use app_rules::{
     error::RuleError,
     schedule::school_reads::SchoolReads,
     views::query::{self, WorkspaceQuery, WorkspaceQueryResult},
-    workspace::changes::WorkspaceChange,
+    workspace::{changes::WorkspaceChange, contracts::Workspace},
 };
-use serde_json::Value;
 
 #[derive(serde::Serialize)]
 pub struct ScheduleQuerySnapshot {
@@ -63,7 +62,7 @@ pub(crate) fn answer(
 /// `request` evaluated over `workspace` and the school records read with it, as
 /// of now and for this build.
 pub(crate) fn query(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     request: WorkspaceQuery,
 ) -> Result<WorkspaceQueryResult, RuleError> {

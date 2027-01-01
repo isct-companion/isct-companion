@@ -2,7 +2,8 @@
 pub use super::storage::StorageError as MaterialError;
 use super::storage::{child_directories, storage_dir};
 use crate::store::DataStore;
-use app_rules::views::course_detail::{CourseFiles, CourseKey};
+use app_rules::views::course_detail::{files_of, CourseKey};
+use app_rules::workspace::rows::Stored;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -21,14 +22,9 @@ const STALE_PARTIAL_AGE: Duration = Duration::from_secs(6 * 60 * 60);
 /// deleted.
 pub fn course_folder(store: &DataStore, id: &str) -> Option<CourseKey> {
     let workspace = store.load_fields(&["courses"]).ok()?;
-    app_rules::workspace::records::array(&workspace, "courses")
-        .iter()
-        .find(|row| {
-            app_rules::workspace::records::not_deleted(row)
-                && app_rules::workspace::records::text(row, "id") == Some(id)
-        })
-        .and_then(|row| app_rules::workspace::rows::read::<CourseFiles>(row).ok())
-        .map(|course| course.folder())
+    let mut courses = workspace.courses.iter();
+    let course = courses.find(|course| !course.is_deleted() && course.meta.id == id);
+    course.map(files_of)
 }
 
 pub fn material_path(root: &Path, course: &CourseKey, url: &Url) -> Result<PathBuf, MaterialError> {

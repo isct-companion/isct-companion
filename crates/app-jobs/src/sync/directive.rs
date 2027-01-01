@@ -1,11 +1,13 @@
 //! The wake directive's upkeep, and the background opportunities the OS gives.
 use super::{
-    super::engine::{BackgroundRequest, BackgroundWork, OpportunityEnd, WakeDirective},
+    super::engine::{BackgroundRequest, BackgroundWork, Duty, OpportunityEnd, WakeDirective},
+    plan_engine::State,
     runs::failure_leaves,
     PlanEngine,
 };
 use app_infra::lock::Guarded;
 use chrono::{DateTime, Utc};
+use std::sync::Arc;
 use tokio::sync::watch;
 
 impl PlanEngine {
@@ -97,95 +99,23 @@ impl PlanEngine {
     /// background opportunity would find due; `Some` when it changed.
     pub(super) fn next_directive(&self) -> Option<WakeDirective> {
         let now = app_infra::clock::now();
-        let (plan, background_plan, waiting, duties, failures, foreground, fired) = {
-            let mut state = self.0.state.guard();
-            state.last_deadline_wake = state.last_deadline_wake.filter(|fired| *fired <= now);
-            let waiting = state
-                .plan
-                .iter()
-                .any(|candidate| candidate.held.is_none() && !candidate.front_only);
-            #[cfg(feature = "agent")]
-            let waiting = waiting || !state.requests.waiting.is_empty();
-            let duties = state
-                .duties
-                .iter()
-                .map(|slot| (slot.duty.clone(), slot.running))
-                .collect::<Vec<_>>();
-            (
-                state.plan_next,
-                state.background_next,
-                waiting,
-                duties,
-                failure_leaves(&state, now),
-                state.job.facts.presence.foreground,
-                state.last_deadline_wake,
-            )
-        };
-        // Work waiting only for a lane slot needs no timer (a read ending
-        // wakes the engine), but an OS opportunity would find it due.
-        // The OS background request includes all due work. The process timer
-        // skips an instant it already reported so a held duty cannot hide a
-        // later deadline from another duty.
-        let second = |at: DateTime<Utc>| {
-            DateTime::from_timestamp(at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0), 0)
-                .unwrap_or(at)
-        };
-        let unreported = |at| fired.is_none_or(|fired| at > fired);
-        let mut at = [plan, failures]
-            .into_iter()
-            .flatten()
-            .map(second)
-            .filter(|at| unreported(*at))
-            .min();
-        let mut background_network = background_plan.map(second);
-        let mut local = None;
-        for (duty, running) in duties {
-            let Some(due) = (!running).then(|| duty.next_due()).flatten().map(second) else {
-                continue;
-            };
-            let front_only = duty.front_only();
-            if unreported(due) && (foreground || !front_only) {
-                at = Some(at.map_or(due, |next| due.min(next)));
-            }
-            if front_only {
-                continue;
-            }
-            let slot = match duty.work() {
-                BackgroundWork::Network => &mut background_network,
-                BackgroundWork::Local => &mut local,
-            };
-            *slot = Some(slot.map_or(due, |next| due.min(next)));
-        }
-        let background = [
-            (
-                BackgroundWork::Network,
-                background_network
-                    .into_iter()
-                    .chain(waiting.then(|| second(now)))
-                    .min(),
-            ),
-            (BackgroundWork::Local, local),
-        ]
-        .into_iter()
-        .filter_map(|(work, earliest)| {
-            earliest.map(|earliest| BackgroundRequest {
-                work,
-                earliest: earliest.max(second(now)),
-            })
-        })
-        .collect::<Vec<_>>();
+        let deadlines = Deadlines::read(&mut self.0.state.guard(), now);
+        // The duties are asked outside the engine's lock.
+        let duties = deadlines.duties_due();
+        let at = deadlines.timer(&duties);
+        let background = deadlines.background(&duties, now);
+
         let mut published = None;
         self.0.directive.send_if_modified(|current| {
             // Only a move of the deadline or of what is asked of the OS is
             // news; a past deadline renewed to now is the same one.
             let same_at = match (current.at, at) {
-                (Some(current), Some(at)) => current == at || (current <= now && at <= now),
+                (Some(current), Some(at)) => is_same_deadline(current, at, now),
                 (current, at) => current == at,
             };
             let same_background = current.background.len() == background.len()
                 && current.background.iter().zip(&background).all(|(a, b)| {
-                    a.work == b.work
-                        && (a.earliest == b.earliest || (a.earliest <= now && b.earliest <= now))
+                    a.work == b.work && is_same_deadline(a.earliest, b.earliest, now)
                 });
             if same_at && same_background {
                 return false;
@@ -200,4 +130,113 @@ impl PlanEngine {
         });
         published
     }
+}
+
+/// What the engine waits for on time, as one turn finds it.
+struct Deadlines {
+    /// `State::plan_next`.
+    plan: Option<DateTime<Utc>>,
+    /// `State::background_next`.
+    background_plan: Option<DateTime<Utc>>,
+    /// `failure_leaves`.
+    failures: Option<DateTime<Utc>>,
+    /// Work waits only for a lane slot. It needs no timer (a read ending
+    /// wakes the engine), but an OS opportunity would find it due.
+    waits_for_slot: bool,
+    /// The duties that are not running.
+    idle_duties: Vec<Arc<dyn Duty>>,
+    foreground: bool,
+    /// The deadline the process timer reported last.
+    reported: Option<DateTime<Utc>>,
+}
+
+/// When one duty is next due.
+struct DutyDue {
+    at: DateTime<Utc>,
+    work: BackgroundWork,
+    front_only: bool,
+}
+
+impl Deadlines {
+    fn read(state: &mut State, now: DateTime<Utc>) -> Self {
+        state.last_deadline_wake = state.last_deadline_wake.filter(|fired| *fired <= now);
+        let waits_for_slot = state
+            .plan
+            .iter()
+            .any(|candidate| candidate.held.is_none() && !candidate.front_only);
+        #[cfg(feature = "agent")]
+        let waits_for_slot = waits_for_slot || !state.requests.waiting.is_empty();
+        let idle = state.duties.iter().filter(|slot| !slot.running);
+        Self {
+            plan: state.plan_next,
+            background_plan: state.background_next,
+            failures: failure_leaves(state, now),
+            waits_for_slot,
+            idle_duties: idle.map(|slot| slot.duty.clone()).collect(),
+            foreground: state.job.facts.presence.foreground,
+            reported: state.last_deadline_wake,
+        }
+    }
+
+    fn duties_due(&self) -> Vec<DutyDue> {
+        let due = self.idle_duties.iter().filter_map(|duty| {
+            Some(DutyDue {
+                at: whole_second(duty.next_due()?),
+                work: duty.work(),
+                front_only: duty.front_only(),
+            })
+        });
+        due.collect()
+    }
+
+    /// When the process timer fires next. It skips an instant it already
+    /// reported, so a held duty cannot hide a later deadline from another
+    /// duty.
+    fn timer(&self, duties: &[DutyDue]) -> Option<DateTime<Utc>> {
+        let own = [self.plan, self.failures].into_iter().flatten();
+        let duties = duties
+            .iter()
+            .filter(|duty| self.foreground || !duty.front_only)
+            .map(|duty| duty.at);
+        own.map(whole_second)
+            .chain(duties)
+            .filter(|at| self.reported.is_none_or(|reported| *at > reported))
+            .min()
+    }
+
+    /// What to ask the OS for: all due work, by kind.
+    fn background(&self, duties: &[DutyDue], now: DateTime<Utc>) -> Vec<BackgroundRequest> {
+        let now = whole_second(now);
+        let duty = |work| {
+            let duties = duties
+                .iter()
+                .filter(move |duty| !duty.front_only && duty.work == work);
+            duties.map(|duty| duty.at).min()
+        };
+        let plan = self.background_plan.map(whole_second);
+        let slot = self.waits_for_slot.then_some(now);
+        let network = [plan, slot, duty(BackgroundWork::Network)];
+        let earliest = [
+            (BackgroundWork::Network, network.into_iter().flatten().min()),
+            (BackgroundWork::Local, duty(BackgroundWork::Local)),
+        ];
+        let requests = earliest.into_iter().filter_map(|(work, earliest)| {
+            Some(BackgroundRequest {
+                work,
+                earliest: earliest?.max(now),
+            })
+        });
+        requests.collect()
+    }
+}
+
+/// `at`, rounded up to a whole second.
+fn whole_second(at: DateTime<Utc>) -> DateTime<Utc> {
+    DateTime::from_timestamp(at.timestamp() + i64::from(at.timestamp_subsec_nanos() > 0), 0)
+        .unwrap_or(at)
+}
+
+/// Whether two deadlines ask for the same wake; past ones all mean now.
+fn is_same_deadline(a: DateTime<Utc>, b: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    a == b || (a <= now && b <= now)
 }

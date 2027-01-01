@@ -32,7 +32,7 @@ use app_rules::workspace::course_ids::internal_key;
 use app_rules::workspace::course_ids::is_formal;
 use registry::formal_of_keys;
 pub(crate) use settlement::settle;
-pub(crate) use synced::{from_synced, to_synced};
+pub(crate) use synced::{from_synced, to_synced, to_synced_among};
 
 use std::collections::HashMap;
 
@@ -45,21 +45,19 @@ fn temporary_id() -> String {
 /// offering of the school, whose row keeps its id. The person's copy of a
 /// school course they edited (it has the offering) moves with that course.
 fn is_manual_course(connection: &Connection, id: &str) -> Result<bool, DataError> {
-    Ok(connection
-        .query_row(
-            "SELECT 1 FROM manual_courses
-             WHERE id=?1 AND COALESCE(json_extract(value,'$.offeringId'),'')=''",
-            [id],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM manual_courses
+                       WHERE id=?1 AND COALESCE(offering_id, '')='')",
+        [id],
+        |row| row.get(0),
+    )?)
 }
 
 /// The internal id `key` names on this device.
 pub fn lookup(connection: &Connection, key: &str) -> Result<Option<String>, DataError> {
     connection
-        .query_row("SELECT course_id FROM course_keys WHERE key=?1", [key], |row| row.get(0))
+        .prepare_cached("SELECT course_id FROM course_keys WHERE key=?1")?
+        .query_row([key], |row| row.get(0))
         .optional()
         .map_err(DataError::from)
 }

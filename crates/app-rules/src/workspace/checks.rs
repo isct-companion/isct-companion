@@ -5,6 +5,7 @@ use crate::workspace::colors::is_hex_color;
 use crate::workspace::contracts;
 use crate::workspace::dates::parse_civil_date;
 use crate::workspace::periods::validate_period_range;
+use crate::workspace::records::normalize_optional_nulls;
 use chrono::NaiveTime;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -120,83 +121,110 @@ pub(crate) fn validate_contract<T: DeserializeOwned>(
         .map_err(|error| RuleError::from(format!("{table} validation failed: {error}")))
 }
 
-/// Domain rules every local writer (workspace intents, MCP, scheduler) must
-/// meet beyond the wire shape. Synced and imported rows are only shape-checked;
-/// read models skip and report a stored record they cannot evaluate.
-pub fn validate_local_record(table: &str, value: &Value) -> Result<(), RuleError> {
-    let invalid = |error: &dyn std::fmt::Display| RuleError::from(format!("{table}: {error}"));
-    match table {
-        "manual_courses" => {
-            let course = serde_json::from_value::<contracts::Course>(value.clone())
-                .map_err(|error| invalid(&error))?;
-            match course_check(&course.meetings).problem {
-                None => {}
-                Some(MeetingProblem::Times) => {
-                    return Err(invalid(&"custom meeting times are invalid"))
-                }
-                Some(MeetingProblem::Periods) => return Err(invalid(
-                    &"meeting periods must be a contiguous ascending range in the teaching periods",
-                )),
-            }
-            Ok(())
+fn unsaved(table: &str, why: impl std::fmt::Display) -> RuleError {
+    RuleError::from(format!("{table}: {why}"))
+}
+
+/// What every local writer (workspace intents, agents, the scheduler) must meet
+/// beyond the shape of a record. Synced and imported ones are only
+/// shape-checked; read models skip and report a stored record they cannot
+/// evaluate.
+impl contracts::Course {
+    pub fn check(&self) -> Result<(), RuleError> {
+        // The catalog's own times, kept as it names them.
+        if self.is_description() {
+            return Ok(());
         }
-        "personal_events" => {
-            let event = serde_json::from_value::<contracts::PersonalEvent>(value.clone())
-                .map_err(|error| invalid(&error))?;
-            match event_problem(
-                &event.title,
-                &event.days,
-                &event.start_time,
-                &event.end_time,
-                event.color.as_deref(),
-            ) {
-                None => {}
-                Some(EventProblem::Title) => return Err(invalid(&"title is required")),
-                Some(EventProblem::Days) => return Err(invalid(&"days must be weekdays 1 to 7")),
-                Some(EventProblem::Order) => {
-                    return Err(invalid(&"the event must end after it starts"))
-                }
-                Some(EventProblem::Color) => return Err(invalid(&"color must be #rrggbb")),
+        match course_check(&self.meetings).problem {
+            None => Ok(()),
+            Some(MeetingProblem::Times) => {
+                Err(unsaved("manual_courses", "custom meeting times are invalid"))
             }
-            Ok(())
+            Some(MeetingProblem::Periods) => Err(unsaved(
+                "manual_courses",
+                "meeting periods must be a contiguous ascending range in the teaching periods",
+            )),
         }
-        // The timetable computes a day's clock from its periods: one it cannot
-        // read would leave no timetable at all.
-        "intensive_schedules" => {
-            let schedule = serde_json::from_value::<contracts::IntensiveSchedule>(value.clone())
-                .map_err(|error| invalid(&error))?;
-            let date = |date: &str| parse_civil_date(date).map_err(|error| invalid(&error));
-            let (from, to) = (date(&schedule.from)?, date(&schedule.to)?);
-            if from > to {
-                return Err(invalid(&"the dates must be in order"));
-            }
-            let days = schedule.days.unwrap_or_default();
-            for day in &days {
-                if !(from..=to).contains(&date(&day.date)?) {
-                    return Err(invalid(&"a day is outside the schedule's dates"));
-                }
-            }
-            for (first, last) in days
-                .iter()
-                .filter_map(|day| day.periods)
-                .chain([schedule.periods])
-            {
-                validate_period_range([first, last]).map_err(|error| invalid(&error))?;
-            }
-            Ok(())
-        }
-        "session_records" => value
-            .get("courseId")
-            .and_then(Value::as_str)
-            .filter(|id| !id.trim().is_empty())
-            .map(|_| ())
-            .ok_or_else(|| invalid(&"a session record names its course")),
-        "schedule_overrides" => serde_json::from_value::<contracts::ScheduleChange>(value.clone())
-            .map_err(|error| invalid(&error))?
-            .validate()
-            .map_err(|error| invalid(&error)),
-        _ => Ok(()),
     }
+}
+
+impl contracts::PersonalEvent {
+    pub fn check(&self) -> Result<(), RuleError> {
+        let problem = event_problem(
+            &self.title,
+            &self.days,
+            &self.start_time,
+            &self.end_time,
+            self.color.as_deref(),
+        );
+        let why = match problem {
+            None => return Ok(()),
+            Some(EventProblem::Title) => "title is required",
+            Some(EventProblem::Days) => "days must be weekdays 1 to 7",
+            Some(EventProblem::Order) => "the event must end after it starts",
+            Some(EventProblem::Color) => "color must be #rrggbb",
+        };
+        Err(unsaved("personal_events", why))
+    }
+}
+
+impl contracts::IntensiveSchedule {
+    /// The timetable computes a day's clock from its periods: one it cannot
+    /// read would leave no timetable at all.
+    pub fn check(&self) -> Result<(), RuleError> {
+        let invalid = |why: &dyn std::fmt::Display| unsaved("intensive_schedules", why);
+        let date = |date: &str| parse_civil_date(date).map_err(|error| invalid(&error));
+        let (from, to) = (date(&self.from)?, date(&self.to)?);
+        if from > to {
+            return Err(invalid(&"the dates must be in order"));
+        }
+
+        let days = self.days.as_deref().unwrap_or_default();
+        for day in days {
+            if !(from..=to).contains(&date(&day.date)?) {
+                return Err(invalid(&"a day is outside the schedule's dates"));
+            }
+        }
+
+        let periods = days.iter().filter_map(|day| day.periods);
+        for (first, last) in periods.chain([self.periods]) {
+            validate_period_range([first, last]).map_err(|error| invalid(&error))?;
+        }
+        Ok(())
+    }
+}
+
+impl contracts::SessionRecord {
+    pub fn check(&self) -> Result<(), RuleError> {
+        if self.course_id.trim().is_empty() {
+            return Err(unsaved("session_records", "a session record names its course"));
+        }
+        Ok(())
+    }
+}
+
+impl contracts::ScheduleOverride {
+    pub fn check(&self) -> Result<(), RuleError> {
+        let checked = self.change.validate();
+        checked.map_err(|error| unsaved("schedule_overrides", error))
+    }
+}
+
+/// A record as a form or a tool gives it, which leaves out what the write sets
+/// itself: its id, its revision and when it was written.
+pub fn read_draft<T: DeserializeOwned>(table: &str, mut draft: Value) -> Result<T, RuleError> {
+    normalize_optional_nulls(&mut draft);
+    if let Some(record) = draft.as_object_mut() {
+        record.entry("id").or_insert_with(|| "".into());
+        for (field, value) in [
+            ("rev", 0.into()),
+            ("updatedAt", "".into()),
+            ("updatedBy", "".into()),
+        ] {
+            record.insert(field.into(), value);
+        }
+    }
+    T::deserialize(draft).map_err(|error| format!("{table} validation failed: {error}").into())
 }
 
 /// The fetch state older builds kept on a subscription is this device's,

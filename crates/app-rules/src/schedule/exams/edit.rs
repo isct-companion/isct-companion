@@ -1,14 +1,14 @@
 //! Corrections of published exams. The workspace routes marks and
 //! corrections of individual class sessions through session_write.
-use super::correction::base_record;
 use super::link::linked_source_override;
 use super::list::exam_views;
-use super::stored_row::{finish_override, override_base, published_source, EXAM_SCHEDULE_FIELDS};
+use super::stored_row::{override_base, published_source};
 use super::view::ExamSchedule;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
+use crate::workspace::contracts::{ScheduleChange, Workspace};
 use crate::workspace::dates::parse_civil_date;
-use serde_json::{Map, Value};
+use crate::workspace::session_mark::SessionMark;
 
 /// Values from the exam form. An empty or source-equal field follows the
 /// published record.
@@ -24,20 +24,18 @@ pub struct ExamCorrection {
 /// corrections, or `None` when nothing personal remains. Saving records the
 /// published facts it corrects, so a later change to them reads as a conflict.
 pub fn corrected_exam_override(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
     correction: ExamCorrection,
-) -> Result<Option<Value>, RuleError> {
+) -> Result<Option<ScheduleChange>, RuleError> {
     let (view, _) = published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
     let source = &view.source;
-    let mut row = override_base(workspace, school, &view)?;
-    for field in EXAM_SCHEDULE_FIELDS {
-        row.remove(field);
-    }
-    row.insert("base".into(), base_record(&view, source));
-    row.extend(correction_fields(source, correction)?);
-    finish_override(row)
+    let mut change = override_base(workspace, school, &view);
+    change.clear_schedule();
+    change.base = Some(view.base_record(source.clone()));
+    correct(&mut change, source, correction)?;
+    Ok(change.if_personal())
 }
 
 /// Whether the form's values differ from the date, times and room the exam
@@ -45,7 +43,7 @@ pub fn corrected_exam_override(
 /// the published timetable as the person's own, so a form saved for another
 /// reason (its course link) leaves them alone (`EditExam.if_changed`).
 pub fn correction_changes_exam(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
     correction: &ExamCorrection,
@@ -70,31 +68,29 @@ pub fn correction_changes_exam(
         || differs(&correction.room, Some(&shown.room))
 }
 
-/// The differences from the published exam schedule.
-fn correction_fields(
+/// Puts what differs from the published exam schedule on `change`.
+fn correct(
+    change: &mut ScheduleChange,
     source: &ExamSchedule,
     correction: ExamCorrection,
-) -> Result<Map<String, Value>, RuleError> {
-    let mut row = Map::new();
+) -> Result<(), RuleError> {
     if let Some(date) = filled(correction.date).filter(|date| *date != source.date) {
         parse_civil_date(&date)?;
-        row.insert("date".into(), date.into());
+        change.date = Some(date);
     }
     match (filled(correction.start_time), filled(correction.end_time)) {
         (None, None) => {}
         (Some(start), Some(end)) => {
             if (Some(&start), Some(&end)) != (source.start_time.as_ref(), source.end_time.as_ref())
             {
-                row.insert("startTime".into(), start.into());
-                row.insert("endTime".into(), end.into());
+                change.start_time = Some(start);
+                change.end_time = Some(end);
             }
         }
         _ => return Err(RuleError::InvalidInput("Enter both a start and an end time.".into())),
     }
-    if let Some(room) = filled(correction.room).filter(|room| *room != source.room) {
-        row.insert("room".into(), room.into());
-    }
-    Ok(row)
+    change.room = filled(correction.room).filter(|room| *room != source.room);
+    Ok(())
 }
 
 fn filled(value: Option<String>) -> Option<String> {
@@ -107,33 +103,28 @@ fn filled(value: Option<String>) -> Option<String> {
 /// that agrees with its published source is dropped so later changes to the
 /// exam timetable or teaching calendar still reach it.
 pub fn marked_session_override(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
-    mark: &str,
-) -> Result<Option<Value>, RuleError> {
-    if !matches!(mark, "exam" | "quiz" | "cancelled" | "class") {
-        return Err(RuleError::InvalidInput(
-            "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
-        ));
-    }
+    mark: SessionMark,
+) -> Result<Option<ScheduleChange>, RuleError> {
     let (source, _) =
         published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
-    let mut row = override_base(workspace, school, &source)?;
-    row.remove("mark");
-    if mark == "cancelled" || mark != source.kind || source.status == "cancelled" {
-        row.insert("mark".into(), mark.into());
-    }
-    finish_override(row)
+    let mut change = override_base(workspace, school, &source);
+    let differs = mark == SessionMark::Cancelled
+        || mark.as_str() != source.kind
+        || source.status == "cancelled";
+    change.mark = differs.then(|| mark.into());
+    Ok(change.if_personal())
 }
 
 /// Unlink a published exam from the person's course. Search still finds it.
 pub fn removed_exam_override(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
-) -> Result<Option<Value>, RuleError> {
+) -> Result<Option<ScheduleChange>, RuleError> {
     let (source, _) =
         published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
-    linked_source_override(workspace, school, &source, None)
+    Ok(linked_source_override(workspace, school, &source, None))
 }

@@ -1,17 +1,15 @@
 //! What a restore changes, item by item in the things a person knows: a
 //! course is one however many records describe it, and a record that shows
 //! nothing (an assignment neither hidden nor pinned) is none.
+use super::user_tables::{UserTable, USER_TABLES};
 use super::*;
 use app_rules::rooms::Rooms;
 use app_rules::schedule::exams::recorded_exam;
 use app_rules::schedule::occurrence::{key_date, session_with, OccurrenceKind};
-use app_rules::text::locale::pick;
 use app_rules::text::merge::lf;
-use app_rules::workspace::backup::USER_BACKUP_TABLES;
 use app_rules::workspace::colors::is_hex_color;
-use app_rules::workspace::contracts::ScheduleChange;
+use app_rules::workspace::contracts::{Course, ScheduleChange};
 use app_rules::workspace::records::{content_value, string_field};
-use app_rules::workspace::rows;
 use app_rules::workspace::settings::SYNCED_PREFERENCES;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -146,11 +144,8 @@ fn date(date: impl Into<String>) -> RestoreText {
 fn field(name: &str) -> String {
     format!("restorePreview.field.{name}")
 }
-fn color(value: &Value) -> Option<RestoreText> {
-    value
-        .as_str()
-        .filter(|color| is_hex_color(color))
-        .map(|color| RestoreText::Color { color: color.into() })
+fn color(color: &str) -> Option<RestoreText> {
+    is_hex_color(color).then(|| RestoreText::Color { color: color.into() })
 }
 fn switch(on: bool) -> RestoreText {
     label(if on {
@@ -163,7 +158,7 @@ fn switch(on: bool) -> RestoreText {
 /// Course names by id, with the quarter each is taught in.
 struct Names<'a> {
     rooms: &'a Rooms,
-    workspace: &'a Value,
+    workspace: &'a Workspace,
     courses: BTreeMap<String, (String, Option<String>)>,
     /// Each course as it reads without the person's changes to it.
     defaults: BTreeMap<String, Defaults>,
@@ -174,7 +169,7 @@ struct Names<'a> {
 impl<'a> Names<'a> {
     fn read(
         connection: &Connection,
-        workspace: &'a Value,
+        workspace: &'a Workspace,
         rooms: &'a Rooms,
     ) -> Result<Self, DataError> {
         let language = rooms.language();
@@ -185,45 +180,37 @@ impl<'a> Names<'a> {
             defaults: BTreeMap::new(),
             offerings: BTreeMap::new(),
         };
-        let mut statement =
-            connection.prepare("SELECT value FROM merged_rows WHERE kind='course'")?;
-        let merged = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        let merged = merged
-            .iter()
-            .filter_map(|raw| serde_json::from_str::<Value>(raw).ok());
+        let merged = course_merge::courses(connection)?;
         // The person's own course over the merged one it is part of, which
         // is not merged again before a preview rolls back.
-        for course in merged.chain(read_rows(connection, "manual_courses")?) {
-            let Some(id) = course["id"].as_str() else {
+        let own: Vec<Course> = user_tables::all(connection)?;
+        for course in merged.into_iter().chain(own) {
+            let id = course.meta.id;
+            let written = course.names.as_ref();
+            let title = written.and_then(|names| names.title.pick(language));
+            let title = title.unwrap_or(&course.title);
+            if title.is_empty() {
                 continue;
-            };
-            let Some(title) = pick(course.pointer("/names/title"), language)
-                .or_else(|| course["title"].as_str())
-                .filter(|title| !title.is_empty())
-            else {
-                continue;
-            };
-            if let Some(offering) = course["offeringId"].as_str() {
-                names.offerings.insert(offering.into(), title.into());
             }
-            let term = course["termId"].as_str().map(str::to_owned);
-            let instructor = pick(course.pointer("/names/instructor"), language)
-                .or_else(|| course["instructor"].as_str());
+            if let Some(offering) = course.offering_id {
+                names.offerings.insert(offering, title.into());
+            }
+            let instructor = written.and_then(|names| names.instructor.pick(language));
             let defaults = [
                 ("title", Some(text(title))),
-                ("instructor", instructor.map(text)),
-                ("color", color(&course["color"])),
+                ("instructor", Some(text(instructor.unwrap_or(&course.instructor)))),
+                ("color", color(&course.color)),
             ];
             names.defaults.insert(
-                id.into(),
+                id.clone(),
                 defaults
                     .into_iter()
                     .filter_map(|(name, shown)| Some((Some(field(name)), vec![shown?])))
                     .collect(),
             );
-            names.courses.insert(id.into(), (title.into(), term));
+            names
+                .courses
+                .insert(id, (title.into(), Some(course.term_id)));
         }
         Ok(names)
     }
@@ -255,19 +242,19 @@ impl<'a> Names<'a> {
 
 pub(super) fn shown(
     connection: &Connection,
-    workspace: &Value,
+    workspace: &Workspace,
     rooms: &Rooms,
 ) -> Result<Things, DataError> {
     let names = Names::read(connection, workspace, rooms)?;
     let mut things = Things(BTreeMap::new());
-    for table in USER_BACKUP_TABLES {
+    for UserTable { name: table, rows, .. } in USER_TABLES {
         // What a correction is about names it, not its row.
         let named_by = match *table {
             "assignment_marks" => "sourceKey",
             "schedule_overrides" => "targetKey",
             _ => "id",
         };
-        for row in read_rows(connection, table)? {
+        for row in rows(connection)? {
             if !row.get("deletedAt").is_some_and(Value::is_string) {
                 let key = string_field(&row, named_by)?.to_owned();
                 things.record(connection, &names, table, key, &row)?;
@@ -401,7 +388,7 @@ impl Things {
                 .map(|row| row["value"].clone())
                 .filter(|value| !value.is_null())
         };
-        let defaults = empty_workspace();
+        let defaults = empty_document();
         for (key, pointer) in SYNCED_PREFERENCES {
             let value = value(key)
                 .or_else(|| defaults["settings"].pointer(pointer).cloned())
@@ -491,7 +478,7 @@ type Held = Result<Day, &'static str>;
 fn session(names: &Names<'_>, key: &str, change: Option<&Value>) -> Thing {
     let day = key_date(key);
     // A change no rule can read leaves the day as it is without one.
-    let read = change.and_then(|row| rows::read::<ScheduleChange>(row).ok());
+    let read = change.and_then(|row| ScheduleChange::deserialize(row).ok());
     let recorded = read.as_ref().filter(|change| change.base.is_some());
     let held = |change: Option<&ScheduleChange>| match recorded {
         Some(record) => exam(names, record, change),
@@ -621,21 +608,17 @@ fn assignment(
     names: &Names<'_>,
     source_key: &str,
 ) -> Result<(RestoreText, Option<RestoreText>), DataError> {
-    let stored: Option<String> = connection
+    let stored: Option<(String, String)> = connection
         .query_row(
-            "SELECT value FROM assignments WHERE json_extract(value,'$.sourceKey')=?1",
+            "SELECT title, course_id FROM assignments WHERE source_key=?1",
             [source_key],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some(assignment) = stored.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) else {
+    let Some((title, course)) = stored else {
         return Ok((label("restorePreview.unknownAssignment"), None));
     };
-    let course = assignment["courseId"]
-        .as_str()
-        .and_then(|id| names.courses.get(id))
-        .map(|(title, _)| text(title));
-    let title = assignment["title"].as_str().unwrap_or_default();
+    let course = names.courses.get(&course).map(|(title, _)| text(title));
     Ok((text(title), course))
 }
 
@@ -697,7 +680,7 @@ fn fields(table: &str, row: &Value) -> Fields {
             // classes are days of their own (`session`).
             "id" | "source" | "sourceKey" | "courseId" | "kind" | "termId" | "offeringId"
             | "evidence" | "names" | "extraClasses" => continue,
-            "color" => (Some(field("color")), color(value)),
+            "color" => (Some(field("color")), value.as_str().and_then(color)),
             "state" if value == "planned" => (None, Some(label("timetable.planned"))),
             "state" => (None, Some(label("restorePreview.candidate"))),
             "title" | "instructor" | "room" | "label" => {

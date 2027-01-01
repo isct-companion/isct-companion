@@ -4,6 +4,7 @@
 //! authorization with the system prompt, reads the real status, and requests
 //! banners while the app is in front.
 
+use crate::commands::notifications::NotificationPermission;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
@@ -106,15 +107,15 @@ unsafe fn error_text(error: *mut NSError) -> Option<String> {
 // Each request registers its callback in a plain function so no Objective-C
 // object is held across an await: they are not Send.
 
-/// The real authorization status: `granted`, `denied` or `default` (never asked).
-pub(crate) async fn permission() -> Result<&'static str, String> {
+/// The real authorization status.
+pub(crate) async fn permission() -> Result<NotificationPermission, String> {
     permission_request()
         .await
         .map_err(|_| "notification permission could not be read".to_string())?
 }
 
-fn permission_request() -> oneshot::Receiver<Result<&'static str, String>> {
-    let (send, rx) = once::<Result<&'static str, String>>();
+fn permission_request() -> oneshot::Receiver<Result<NotificationPermission, String>> {
+    let (send, rx) = once::<Result<NotificationPermission, String>>();
     let Some(center) = center() else {
         send(Err(UNBUNDLED.into()));
         return rx;
@@ -124,9 +125,9 @@ fn permission_request() -> oneshot::Receiver<Result<&'static str, String>> {
         send(Ok(match status {
             UNAuthorizationStatus::Authorized
             | UNAuthorizationStatus::Provisional
-            | UNAuthorizationStatus::Ephemeral => "granted",
-            UNAuthorizationStatus::Denied => "denied",
-            _ => "default",
+            | UNAuthorizationStatus::Ephemeral => NotificationPermission::Granted,
+            UNAuthorizationStatus::Denied => NotificationPermission::Denied,
+            _ => NotificationPermission::Default,
         }));
     });
     center.getNotificationSettingsWithCompletionHandler(&callback);
@@ -136,18 +137,16 @@ fn permission_request() -> oneshot::Receiver<Result<&'static str, String>> {
 /// Shows the system prompt the first time; afterwards macOS answers from the
 /// user's choice in System Settings without asking again. Only a real Denied
 /// status is a refusal; an unbundled process or an API error is not permission.
-pub(crate) async fn request_permission() -> Result<&'static str, String> {
-    match permission().await? {
-        "granted" => return Ok("granted"),
-        "denied" => return Ok("denied"),
-        _ => {}
+pub(crate) async fn request_permission() -> Result<NotificationPermission, String> {
+    let before = permission().await?;
+    if before != NotificationPermission::Default {
+        return Ok(before);
     }
     match authorization_request().await {
         Ok(Ok(_)) => permission().await,
         Ok(Err(error)) => match permission().await? {
-            "denied" => Ok("denied"),
-            "granted" => Ok("granted"),
-            _ => Err(error),
+            NotificationPermission::Default => Err(error),
+            answered => Ok(answered),
         },
         Err(_) => Err("notification permission could not be requested".into()),
     }

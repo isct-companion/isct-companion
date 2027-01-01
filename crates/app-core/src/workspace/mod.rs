@@ -12,16 +12,18 @@ mod catalog;
 mod courses;
 #[cfg(feature = "operations")]
 mod drafts;
+mod events;
+mod sessions;
 
 use app_infra::clock;
 use app_local::store::{self, workspace_changes, DataError, DataStore, WorkspaceWrite};
 use app_rules::{
     schedule::{
         class_room::RoomScope,
-        exams,
+        exams::{self, ExamCorrection},
         lesson_plan::{ClassDayDraft, LessonAnchor},
         occurrence::{self, SessionDecision},
-        school_reads,
+        school_reads::SchoolReads,
     },
     views::{
         preferences::Preference,
@@ -29,21 +31,19 @@ use app_rules::{
     },
     workspace::{
         changes::WorkspaceChange,
-        class_groups::ClassGroup,
-        records::{string, EditedRow},
+        class_groups::{validate_semester, ClassGroup},
+        contracts::{CalendarException, ScheduleChange, Workspace},
+        records::EditedRow,
+        rows::{shell_json, Stored},
         settings,
-        study_profile::StudyEnrollment,
+        study_profile::{canonicalize_study_enrollments, StudyEnrollment},
     },
 };
-use calendar::*;
-use catalog::*;
-#[cfg(feature = "agent")]
-pub(crate) use catalog::{add_catalog_courses, remove_catalog_plans};
-use courses::*;
+use catalog::CatalogAddReceipt;
+use courses::validate_term;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 #[cfg(feature = "ts")]
 use ts_rs::TS;
@@ -446,9 +446,8 @@ struct SessionMarkReceipt {
 /// class session's records (slotledger `ftq4h5`).
 #[derive(Clone)]
 enum MarkUndo {
-    /// The record's own fields, without its storage identity; `None` when
-    /// the exam had no record.
-    Exam(Option<Value>),
+    /// What the exam's record said, `None` when it had none.
+    Exam(Option<Box<ScheduleChange>>),
     Session(Box<occurrence::SessionWrite>),
 }
 
@@ -469,7 +468,9 @@ impl WorkspaceService {
         let ((), seq, tables) = self.store.workspace_write(
             store::WorkspaceChangeSource::UserIntent,
             reads,
-            |write, current, school| apply_intent(write, current, school, intent, &mut undo),
+            |write, before, school| {
+                WorkspaceEdit { write, before, school }.apply(intent, &mut undo)
+            },
         )?;
         // Only a committed add or undo changes what Undo reverses.
         *receipt = undo;
@@ -492,537 +493,289 @@ pub(crate) fn commit_for_agent(
 ) -> Result<bool, store::AgentWriteError> {
     let reads = intent.reads();
     store
-        .agent_commit(reads, |write, current, school| {
-            apply_intent(write, current, school, intent, &mut UndoReceipts::default())
+        .agent_commit(reads, |write, before, school| {
+            let edit = WorkspaceEdit { write, before, school };
+            edit.apply(intent, &mut UndoReceipts::default())
         })
         .map(|((), changed)| changed)
 }
 
-/// Saves one weekly personal event in `term_id` and returns its id. Shared
-/// by the `SaveEvent` intent and agent tools, so both meet one set of rules
-/// (`app_rules::workspace::checks::validate_local_record`).
-pub(crate) fn save_event(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    draft: &Value,
-    term_id: &str,
-    editing: Option<EditedRow>,
-) -> Result<String, DataError> {
-    validate_term(term_id)?;
-    let mut row = Map::new();
-    for key in ["title", "room", "days", "startTime", "endTime", "color"] {
-        row.insert(key.into(), draft.get(key).cloned().unwrap_or(Value::Null));
-    }
-    if let Some(Value::String(title)) = row.get_mut("title") {
-        *title = title.trim().to_string();
-    }
-    if row.get("color").is_none_or(Value::is_null) {
-        let title = row.get("title").and_then(Value::as_str);
-        let color = app_rules::workspace::colors::event_color(None, title.unwrap_or_default());
-        row.insert("color".into(), Value::String(color));
-    }
-    match row.get_mut("room") {
-        Some(Value::String(room)) => *room = room.trim().to_string(),
-        Some(room) => *room = Value::String(String::new()),
-        None => {}
-    }
-    if let Some(Value::Array(days)) = row.get_mut("days") {
-        days.sort_by_key(|day| day.as_u64());
-        days.dedup();
-    }
-    save_simple_record(
-        write,
-        current,
-        "events",
-        "personal_events",
-        Value::Object(row),
-        editing,
-        |row| {
-            row.insert("kind".into(), Value::String("event".into()));
-            row.insert("termId".into(), Value::String(term_id.into()));
-            Ok(())
-        },
-    )
+/// One change of the person's: the transaction it writes in, and what was read
+/// under its lock before it. Its operations stand with their subjects:
+/// `courses`, `catalog`, `events`, `calendar` and `sessions`.
+pub(crate) struct WorkspaceEdit<'a> {
+    pub write: &'a WorkspaceWrite<'a, 'a>,
+    pub before: &'a Workspace,
+    pub school: &'a SchoolReads,
 }
 
-pub(crate) fn delete_event(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    event_id: &str,
-) -> Result<(), DataError> {
-    delete_visible(write, current, "events", "personal_events", event_id)
-}
-
-/// Copies the weekly events of one quarter into another, for a new quarter
-/// that keeps last quarter's fixed meetings.
-fn copy_events(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    from_term_id: &str,
-    term_id: &str,
-) -> Result<(), DataError> {
-    validate_term(from_term_id)?;
-    if from_term_id == term_id {
-        return Err("events cannot be copied into their own quarter".into());
-    }
-    let events: Vec<Value> = rows(current, "events")?
-        .filter(|row| {
-            row.get("deletedAt").is_none()
-                && object_string(row, "termId").as_deref() == Some(from_term_id)
-        })
-        .cloned()
-        .collect();
-    if events.is_empty() {
-        return Err("that quarter has no weekly events".into());
-    }
-    for event in events {
-        save_event(write, current, &event, term_id, None)?;
-    }
-    Ok(())
-}
-
-fn apply_intent(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    school: &school_reads::SchoolReads,
-    intent: WorkspaceIntent,
-    undo: &mut UndoReceipts,
-) -> Result<(), DataError> {
-    match intent {
-        WorkspaceIntent::SetPreferences { changes } => {
-            let mut settings = current
-                .get("settings")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            for change in changes {
-                settings::apply_preferences(&mut settings, change.patch());
+impl WorkspaceEdit<'_> {
+    fn apply(&self, intent: WorkspaceIntent, undo: &mut UndoReceipts) -> Result<(), DataError> {
+        use WorkspaceIntent as Intent;
+        match intent {
+            Intent::SetPreferences { changes } => self.set_preferences(changes),
+            Intent::UpdateSettings { shown, edited } => self.update_settings(shown, edited),
+            Intent::SetStudyProfile {
+                admission_year,
+                study_enrollments,
+            } => self.set_study_profile(admission_year, study_enrollments),
+            Intent::EditAcademicProfile { shown, edited } => {
+                let mut profile = self.write.stored_settings()?["academicProfile"].take();
+                let current = shell_json(&self.before.academic_profile)?;
+                let label = "academic profile";
+                settings::apply_form_edit(&mut profile, &current, &shown, &edited, label)?;
+                self.write.save_setting("academicProfile", &profile)
             }
-            write.save_settings(&settings)
-        }
-        WorkspaceIntent::UpdateSettings { shown, edited } => {
-            let mut settings = current
-                .get("settings")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            if let Some(shown) = shown {
-                settings::apply_form_edit(&mut settings, &shown, &edited, "settings")?;
-            } else {
-                if !edited.is_object() {
-                    return Err("settings must be an object".into());
-                }
-                settings::apply_preferences(&mut settings, edited);
+            Intent::SelectTerm { term_id } => {
+                validate_term(&term_id)?;
+                self.write
+                    .save_setting("selectedTerm", &Value::String(term_id))
             }
-            write.save_settings(&settings)
-        }
-        WorkspaceIntent::SetStudyProfile {
-            admission_year,
-            mut study_enrollments,
-        } => {
-            app_rules::workspace::study_profile::canonicalize_study_enrollments(
-                &mut study_enrollments,
-            )?;
-            let mut profile = academic_profile_with_admission_year(current, admission_year)?;
-            profile.insert("studyEnrollments".into(), serde_json::to_value(study_enrollments)?);
-            write.save_setting("academicProfile", &Value::Object(profile))
-        }
-        WorkspaceIntent::EditAcademicProfile { shown, edited } => {
-            let mut profile = current
-                .get("academicProfile")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            settings::apply_form_edit(&mut profile, &shown, &edited, "academic profile")?;
-            write.save_setting("academicProfile", &profile)
-        }
-        WorkspaceIntent::SelectTerm { term_id } => {
-            validate_term(&term_id)?;
-            write.save_setting("selectedTerm", &Value::String(term_id))
-        }
-        WorkspaceIntent::AddTerm { term_id } => edit_terms(write, current, term_id, true),
-        WorkspaceIntent::RemoveTerm { term_id } => edit_terms(write, current, term_id, false),
-        WorkspaceIntent::SaveCourse { draft, term_id, editing } => {
-            save_course(write, current, draft, term_id, editing)
-        }
-        WorkspaceIntent::DeleteCourseBatch { courses } => {
-            delete_course_batch(write, current, courses)
-        }
-        WorkspaceIntent::RemoveCatalogPlans { course_ids, term_id } => {
-            remove_course_plans_from_term(write, current, &course_ids, &term_id)
-        }
-        WorkspaceIntent::SetCourseOnTimetable { course_id, on_timetable } => {
-            set_course_on_timetable(write, current, &course_id, on_timetable)
-        }
-        WorkspaceIntent::AddCatalogCourses { offering_ids } => {
-            undo.catalog = Some(add_catalog_courses(write, current, offering_ids)?);
-            Ok(())
-        }
-        WorkspaceIntent::UndoCatalogCourses { offering_ids } => {
-            let receipt = undo.catalog.take();
-            undo_catalog_courses(write, offering_ids, receipt)
-        }
-        WorkspaceIntent::SaveEvent { draft, term_id, editing } => {
-            save_event(write, current, &draft, &term_id, editing).map(|_| ())
-        }
-        WorkspaceIntent::DeleteEvent { event } => {
-            edited_row(current, "events", &event)?;
-            delete_event(write, current, &event.id)
-        }
-        WorkspaceIntent::CopyEvents { from_term_id, term_id } => {
-            copy_events(write, current, &from_term_id, &term_id)
-        }
-        WorkspaceIntent::SaveCalendarException { draft, editing } => {
-            save_calendar_exception(write, current, draft, editing)
-        }
-        WorkspaceIntent::DeleteCalendarException { exception } => {
-            edited_row(current, "exceptions", &exception)?;
-            write
-                .delete("calendar_exceptions", &exception.id, None)
-                .map(|_| ())
-        }
-        WorkspaceIntent::SetSubscription { subscription_kind, enabled } => {
-            set_subscription(write, current, subscription_kind, enabled)
-        }
-        WorkspaceIntent::EditExam {
-            exam_key,
-            date,
-            start_time,
-            end_time,
-            room,
-            if_changed,
-        } => {
-            let correction = exams::ExamCorrection { date, start_time, end_time, room };
-            if if_changed
-                && !exams::correction_changes_exam(current, school, &exam_key, &correction)
-            {
-                return Ok(());
+            Intent::AddTerm { term_id } => self.add_term(term_id),
+            Intent::RemoveTerm { term_id } => self.remove_term(&term_id),
+            Intent::SaveCourse { draft, term_id, editing } => {
+                self.save_course(&draft, term_id, editing.as_ref())
             }
-            if !exams::is_exam_key(school, &exam_key) {
-                let done = occurrence::session_write(
-                    current,
-                    school,
-                    &exam_key,
-                    occurrence::SessionChange::Exam(correction),
-                )?;
-                return save_session(write, current, &done);
+            Intent::DeleteCourseBatch { courses } => self.delete_courses(&courses),
+            Intent::RemoveCatalogPlans { course_ids, term_id } => {
+                self.remove_course_plans_from_term(&course_ids, &term_id)
             }
-            let row = exams::corrected_exam_override(current, school, &exam_key, correction)?;
-            save_exam_override(write, current, school, &exam_key, row)
-        }
-        WorkspaceIntent::MarkSession { key, mark } => {
-            let done = if exams::is_exam_key(school, &key) {
-                let before = session_record(current, school, &key)?;
-                let row = exams::marked_session_override(current, school, &key, &mark)?;
-                save_exam_override(write, current, school, &key, row)?;
-                MarkUndo::Exam(before)
-            } else {
-                let done = occurrence::session_write(
-                    current,
-                    school,
-                    &key,
-                    occurrence::SessionChange::Mark(mark.parse()?),
-                )?;
-                save_session(write, current, &done)?;
-                MarkUndo::Session(Box::new(done))
-            };
-            undo.session = Some(SessionMarkReceipt { key, done });
-            Ok(())
-        }
-        WorkspaceIntent::SetClassRoom { key, room, scope, seen } => {
-            let mut once = room.trim();
-            if scope != RoomScope::Once {
-                save_weekly_room(write, current, school, &key, once, scope)?;
-                // The weekly room then shows on this class too.
-                once = "";
+            Intent::SetCourseOnTimetable { course_id, on_timetable } => {
+                self.set_course_on_timetable(&course_id, on_timetable)
             }
-            let done = occurrence::session_write(
-                current,
-                school,
-                &key,
-                occurrence::SessionChange::Room { room: once.to_owned(), seen },
-            )?;
-            save_session(write, current, &done)
-        }
-        WorkspaceIntent::DecideSession { review, version, decision } => {
-            let done = occurrence::review_write(current, school, &review, &version, decision)?;
-            save_session(write, current, &done)
-        }
-        WorkspaceIntent::UndoMarkSession { key } => {
-            let receipt = undo
-                .session
-                .take_if(|receipt| receipt.key == key)
-                .ok_or_else(|| {
+            Intent::AddCatalogCourses { offering_ids } => {
+                undo.catalog = Some(self.add_catalog_courses(offering_ids)?);
+                Ok(())
+            }
+            Intent::UndoCatalogCourses { offering_ids } => {
+                self.undo_catalog_courses(offering_ids, undo.catalog.take())
+            }
+            Intent::SaveEvent { draft, term_id, editing } => {
+                self.save_event_form(&draft, term_id, editing.as_ref())
+            }
+            Intent::DeleteEvent { event } => {
+                edited_row(&self.before.events, "events", &event)?;
+                self.delete_event(&event.id)
+            }
+            Intent::CopyEvents { from_term_id, term_id } => {
+                self.copy_events(&from_term_id, &term_id)
+            }
+            Intent::SaveCalendarException { draft, editing } => {
+                self.save_calendar_exception(draft, editing.as_ref())
+            }
+            Intent::DeleteCalendarException { exception } => {
+                edited_row(&self.before.exceptions, "exceptions", &exception)?;
+                self.write
+                    .delete::<CalendarException>(&exception.id, None)?;
+                Ok(())
+            }
+            Intent::SetSubscription { subscription_kind, enabled } => {
+                self.set_subscription(&subscription_kind, enabled)
+            }
+            Intent::EditExam {
+                exam_key,
+                date,
+                start_time,
+                end_time,
+                room,
+                if_changed,
+            } => {
+                let correction = ExamCorrection { date, start_time, end_time, room };
+                self.edit_exam(&exam_key, correction, if_changed)
+            }
+            Intent::MarkSession { key, mark } => {
+                let done = self.mark_session(&key, &mark)?;
+                undo.session = Some(SessionMarkReceipt { key, done });
+                Ok(())
+            }
+            Intent::SetClassRoom { key, room, scope, seen } => {
+                self.set_class_room(&key, room.trim(), scope, seen)
+            }
+            Intent::DecideSession { review, version, decision } => {
+                let (before, school) = (self.before, self.school);
+                let done = occurrence::review_write(before, school, &review, &version, decision)?;
+                self.save_session(&done)
+            }
+            Intent::UndoMarkSession { key } => {
+                let receipt = undo.session.take_if(|receipt| receipt.key == key);
+                let receipt = receipt.ok_or_else(|| {
                     DataError::InvalidInput("nothing to undo for this session".into())
                 })?;
-            match receipt.done {
-                MarkUndo::Exam(row) => save_exam_override(write, current, school, &key, row),
-                MarkUndo::Session(done) => {
-                    let back = occurrence::session_undo(current, &done)?;
-                    save_session(write, current, &back)
-                }
+                self.undo_mark(&key, receipt.done)
             }
-        }
-        WorkspaceIntent::LinkExam { exam_key, course_id } => {
-            let row = exams::linked_exam_override(
-                current,
-                school,
-                &exam_key,
-                course_id.as_deref().filter(|id| !id.is_empty()),
-            )?;
-            save_exam_override(write, current, school, &exam_key, row)
-        }
-        WorkspaceIntent::RemoveExam { exam_key } => {
-            if !exams::is_exam_key(school, &exam_key) {
-                let done = occurrence::session_write(
-                    current,
-                    school,
-                    &exam_key,
-                    occurrence::SessionChange::Unmark,
-                )?;
-                return save_session(write, current, &done);
+            Intent::LinkExam { exam_key, course_id } => {
+                let course_id = course_id.as_deref().filter(|id| !id.is_empty());
+                let (before, school) = (self.before, self.school);
+                let change = exams::linked_exam_override(before, school, &exam_key, course_id)?;
+                self.save_exam_override(&exam_key, change)
             }
-            let row = exams::removed_exam_override(current, school, &exam_key)?;
-            save_exam_override(write, current, school, &exam_key, row)
-        }
-        WorkspaceIntent::SaveIntensiveSchedule { course_id, draft, editing } => {
-            save_intensive(write, current, &course_id, draft, editing)
-        }
-        WorkspaceIntent::SetAssignmentMark {
-            assignment_id,
-            hidden,
-            pinned,
-            done,
-        } => set_assignment_mark(write, current, &assignment_id, hidden, pinned, done),
-        WorkspaceIntent::RecordLesson {
-            course_id,
-            occurrence,
-            section_id,
-        } => record_lesson(write, current, &course_id, occurrence, section_id),
-        WorkspaceIntent::RemoveLessonMark { course_id, occurrence } => {
-            remove_lesson_mark(write, current, &course_id, &occurrence)
-        }
-        WorkspaceIntent::SetLessonMarks { course_id, marks } => {
-            set_lesson_marks(write, current, &course_id, marks)
-        }
-        WorkspaceIntent::EditClassDays { course_id, draft } => {
-            let done = edit_class_days(write, current, school, &course_id, &draft)?;
-            undo.class_days = Some(ClassDaysReceipt { course_id, done });
-            Ok(())
-        }
-        WorkspaceIntent::UndoClassDays { course_id } => {
-            let receipt = undo
-                .class_days
-                .take_if(|receipt| receipt.course_id == course_id)
-                .ok_or_else(|| DataError::InvalidInput("nothing to undo for this course".into()))?;
-            let back = occurrence::session_undo(current, &receipt.done)?;
-            save_session(write, current, &back)
-        }
-        WorkspaceIntent::MarkTimetableReviewed => {
-            let mut status = current
-                .get("importStatus")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            object_mut(&mut status, "import status")?
-                .insert("timetableReviewedAt".into(), Value::String(now_iso()));
-            write.save_setting("importStatus", &status)
-        }
-        WorkspaceIntent::MarkRecentSeen { list, id } => {
-            let version = today::recent_version(current, list, &id)
-                .ok_or_else(|| DataError::from("recent item was not found"))?;
-            save_recent_seen(write, current, [(today::recent_key(list, &id), version)])
-        }
-        WorkspaceIntent::DismissAnnouncement { id } => write.dismiss_announcement(&id),
-        WorkspaceIntent::MarkAllRecentSeen => {
-            let now = clock::now().fixed_offset();
-            save_recent_seen(write, current, today::unseen_recent(current, now))
-        }
-        WorkspaceIntent::SetClassGroup { semester, group } => {
-            app_rules::workspace::class_groups::validate_semester(&semester)?;
-            let mut groups = current
-                .get("classGroups")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            let groups_object = object_mut(&mut groups, "class groups")?;
-            match group {
-                Some(group) => {
-                    groups_object.insert(semester, serde_json::to_value(group)?);
-                }
-                None => {
-                    groups_object.remove(&semester);
-                }
+            Intent::RemoveExam { exam_key } => self.remove_exam(&exam_key),
+            Intent::SaveIntensiveSchedule { course_id, draft, editing } => {
+                self.save_intensive(&course_id, draft, editing.as_ref())
             }
-            write.save_setting("classGroups", &groups)
+            Intent::SetAssignmentMark {
+                assignment_id,
+                hidden,
+                pinned,
+                done,
+            } => self.set_assignment_mark(&assignment_id, hidden, pinned, done),
+            Intent::RecordLesson {
+                course_id,
+                occurrence,
+                section_id,
+            } => self.record_lesson(&course_id, occurrence, section_id),
+            Intent::RemoveLessonMark { course_id, occurrence } => {
+                self.remove_lesson_mark(&course_id, &occurrence)
+            }
+            Intent::SetLessonMarks { course_id, marks } => self.set_lesson_marks(&course_id, marks),
+            Intent::EditClassDays { course_id, draft } => {
+                let done = self.edit_class_days(&course_id, &draft)?;
+                undo.class_days = Some(ClassDaysReceipt { course_id, done });
+                Ok(())
+            }
+            Intent::UndoClassDays { course_id } => {
+                let receipt = undo
+                    .class_days
+                    .take_if(|receipt| receipt.course_id == course_id);
+                let receipt = receipt.ok_or_else(|| {
+                    DataError::InvalidInput("nothing to undo for this course".into())
+                })?;
+                let back = occurrence::session_undo(self.before, &receipt.done)?;
+                self.save_session(&back)
+            }
+            Intent::MarkTimetableReviewed => {
+                let mut status = self.write.stored_settings()?["importStatus"].take();
+                object_mut(&mut status, "import status")?
+                    .insert("timetableReviewedAt".into(), Value::String(now_iso()));
+                self.write.save_setting("importStatus", &status)
+            }
+            Intent::MarkRecentSeen { list, id } => {
+                let version = today::recent_version(self.before, list, &id)
+                    .ok_or_else(|| DataError::from("recent item was not found"))?;
+                self.save_recent_seen([(today::recent_key(list, &id), version)])
+            }
+            Intent::DismissAnnouncement { id } => self.write.dismiss_announcement(&id),
+            Intent::MarkAllRecentSeen => {
+                let now = clock::now().fixed_offset();
+                self.save_recent_seen(today::unseen_recent(self.before, now))
+            }
+            Intent::SetClassGroup { semester, group } => self.set_class_group(semester, group),
         }
     }
-}
 
-/// Records recent items as seen at the news they were shown for.
-fn save_recent_seen(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    seen_now: impl IntoIterator<Item = (String, String)>,
-) -> Result<(), DataError> {
-    let mut seen = current
-        .get("recentSeen")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    let entries = object_mut(&mut seen, "recent seen")?;
-    // Only items still within the recent window can show again, so
-    // older entries are dropped instead of kept forever.
-    let since = clock::now() - chrono::Duration::days(today::RECENT_DAYS);
-    entries.retain(|_, at| {
-        at.as_str()
-            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-            .is_some_and(|at| at >= since)
-    });
-    for (key, version) in seen_now {
-        entries.insert(key, Value::String(version));
+    fn set_preferences(&self, changes: Vec<Preference>) -> Result<(), DataError> {
+        let mut settings = self.write.stored_settings()?["settings"].take();
+        for change in changes {
+            settings::apply_preferences(&mut settings, change.patch());
+        }
+        self.write.save_settings(&settings)
     }
-    write.save_setting("recentSeen", &seen)
-}
 
-/// The record that applies to a session, without its storage identity, as a
-/// draft `save_exam_override` writes back. One an exam adopted keeps the key it
-/// was stored under, so writing it back leaves it adopted as before.
-fn session_record(
-    current: &Value,
-    school: &school_reads::SchoolReads,
-    key: &str,
-) -> Result<Option<Value>, DataError> {
-    Ok(exams::effective_change(current, school, key)?
-        .and_then(|stored| stored.row.as_object())
-        .map(|row| {
-            let mut draft = row.clone();
-            for field in ["id", "rev", "updatedAt", "updatedBy", "deletedAt"] {
-                draft.remove(field);
+    fn update_settings(&self, shown: Option<Value>, edited: Value) -> Result<(), DataError> {
+        let mut settings = self.write.stored_settings()?["settings"].take();
+        if let Some(shown) = shown {
+            let current = shell_json(&self.before.settings)?;
+            settings::apply_form_edit(&mut settings, &current, &shown, &edited, "settings")?;
+        } else {
+            if !edited.is_object() {
+                return Err("settings must be an object".into());
             }
-            Value::Object(draft)
-        }))
-}
+            settings::apply_preferences(&mut settings, edited);
+        }
+        self.write.save_settings(&settings)
+    }
 
-/// Stores what a session write changed (slotledger `ftq4h5`): each changed
-/// record under its id at the revision read, with the units a choice of its
-/// lesson decided written again; each new one under an id the store gives
-/// it; and each record it took away as deleted.
-pub(super) fn save_session(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    done: &occurrence::SessionWrite,
-) -> Result<(), DataError> {
-    let (put, delete) = done.writes()?;
-    for (id, mut content) in put {
-        let (rev, rewritten) = match &id {
-            Some(id) => {
-                content["id"] = id.clone().into();
-                let rev = rows(current, "sessionRecords")?
-                    .find(|row| row["id"].as_str() == Some(id.as_str()))
-                    .and_then(|row| row["rev"].as_u64());
-                (rev, done.rewritten(id))
-            }
-            None => (None, Default::default()),
+    fn set_study_profile(
+        &self,
+        admission_year: Option<i32>,
+        mut study_enrollments: Vec<StudyEnrollment>,
+    ) -> Result<(), DataError> {
+        canonicalize_study_enrollments(&mut study_enrollments)?;
+        let mut stored = self.write.stored_settings()?["academicProfile"].take();
+        let profile = object_mut(&mut stored, "academic profile")?;
+        match admission_year {
+            Some(year) => profile.insert("admissionYear".into(), year.into()),
+            None => profile.remove("admissionYear"),
         };
-        write.put_rewriting("session_records", content, rev, &rewritten)?;
+        profile.insert("studyEnrollments".into(), serde_json::to_value(study_enrollments)?);
+        self.write.save_setting("academicProfile", &stored)
     }
-    for id in delete {
-        delete_visible(write, current, "sessionRecords", "session_records", &id)?;
-    }
-    Ok(())
-}
 
-/// One override per session key: write the new content, or remove the row
-/// once nothing personal remains. A correction the exam adopted from its
-/// renamed row moves to the exam's own key in the same record, which keeps
-/// what a later version stored in it.
-fn save_exam_override(
-    write: &WorkspaceWrite<'_, '_>,
-    current: &Value,
-    school: &school_reads::SchoolReads,
-    key: &str,
-    row: Option<Value>,
-) -> Result<(), DataError> {
-    let existing = exams::effective_change(current, school, key)?.map(|stored| stored.row);
-    match (row, existing) {
-        (Some(row), Some(existing)) => save_simple_record(
-            write,
-            current,
-            "scheduleOverrides",
-            "schedule_overrides",
-            row,
-            Some(EditedRow::current(existing)?),
-            |_| Ok(()),
-        )
-        .map(|_| ()),
-        // Without an id the store reuses the key's deleted row, if any:
-        // target keys are unique, tombstones included.
-        (Some(row), None) => write.put("schedule_overrides", row, None).map(|_| ()),
-        (None, Some(existing)) => delete_visible(
-            write,
-            current,
-            "scheduleOverrides",
-            "schedule_overrides",
-            string(existing, "id")?,
-        ),
-        (None, None) => Ok(()),
+    fn set_class_group(
+        &self,
+        semester: String,
+        group: Option<ClassGroup>,
+    ) -> Result<(), DataError> {
+        validate_semester(&semester)?;
+        let mut stored = self.write.stored_settings()?["classGroups"].take();
+        if stored.is_null() {
+            stored = json!({});
+        }
+        let groups = object_mut(&mut stored, "class groups")?;
+        match group {
+            Some(group) => groups.insert(semester, serde_json::to_value(group)?),
+            None => groups.remove(&semester),
+        };
+        self.write.save_setting("classGroups", &stored)
     }
-}
 
-fn rows<'a>(
-    workspace: &'a Value,
-    field: &str,
-) -> Result<impl Iterator<Item = &'a Value>, DataError> {
-    workspace
-        .get(field)
-        .and_then(Value::as_array)
-        .map(|rows| rows.iter())
-        .ok_or_else(|| format!("workspace {field} must be an array").into())
+    /// Records recent items as seen at the news they were shown for.
+    fn save_recent_seen(
+        &self,
+        seen_now: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<(), DataError> {
+        // Only items still within the recent window can show again, so
+        // older entries are dropped instead of kept forever.
+        let since = clock::now() - chrono::Duration::days(today::RECENT_DAYS);
+        let recent =
+            |at: &str| chrono::DateTime::parse_from_rfc3339(at).is_ok_and(|at| at >= since);
+        let mut seen = self.before.recent_seen.clone().unwrap_or_default();
+        seen.retain(|_, at| recent(at));
+        seen.extend(seen_now);
+        self.write
+            .save_setting("recentSeen", &serde_json::to_value(seen)?)
+    }
 }
 
 /// The row a form edits, still live. A target deleted since the form opened
-/// is a conflict, not a row to bring back.
-fn edited_row<'a>(
-    workspace: &'a Value,
+/// is a conflict, not a row to bring back. `field` is the list's name in the
+/// workspace.
+fn edited_row<'a, T: Stored>(
+    rows: &'a [T],
     field: &str,
     editing: &EditedRow,
-) -> Result<&'a Value, DataError> {
-    visible_row(workspace, field, &editing.id)
-        .filter(|row| row["editVersion"].as_str() == Some(editing.version.as_str()))
+) -> Result<&'a T, DataError> {
+    live(rows, &editing.id)
+        .filter(|row| row.meta().edit_version.as_ref() == Some(&editing.version))
         .ok_or_else(|| DataError::conflict(format!("{field}/{} changed elsewhere", editing.id)))
 }
 
-fn visible_row<'a>(workspace: &'a Value, field: &str, id: &str) -> Option<&'a Value> {
-    workspace.get(field)?.as_array()?.iter().find(|row| {
-        row.get("id").and_then(Value::as_str) == Some(id)
-            && row.get("deletedAt").is_none_or(Value::is_null)
-    })
+/// The id a form's record is saved under: a new one, or that of the row it
+/// edits, checked at the version the form was opened on.
+fn id_for<T: Stored>(
+    rows: &[T],
+    field: &str,
+    editing: Option<&EditedRow>,
+) -> Result<String, DataError> {
+    match editing {
+        Some(editing) => Ok(edited_row(rows, field, editing)?.meta().id.clone()),
+        None => Ok(Uuid::now_v7().to_string()),
+    }
 }
 
-fn revision(value: &Value) -> Option<u64> {
-    value.get("rev").and_then(Value::as_u64)
+/// The row `id` unless it is deleted. One the school no longer lists counts.
+fn live<'a, T: Stored>(rows: &'a [T], id: &str) -> Option<&'a T> {
+    rows.iter()
+        .find(|row| row.meta().id == id && !row.is_deleted())
 }
-fn object_string(value: &Value, key: &str) -> Option<String> {
-    value.get(key).and_then(Value::as_str).map(str::to_string)
+
+fn not_found(field: &str) -> DataError {
+    format!("{field} record was not found").into()
 }
-fn require_object<'a>(value: &'a Value, label: &str) -> Result<&'a Map<String, Value>, DataError> {
-    value
-        .as_object()
-        .ok_or_else(|| format!("{label} must be an object").into())
-}
-fn academic_profile_with_admission_year(
-    current: &Value,
-    admission_year: Option<i32>,
-) -> Result<serde_json::Map<String, Value>, DataError> {
-    let mut profile = current
-        .get("academicProfile")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    let profile = object_mut(&mut profile, "academic profile")?;
-    match admission_year {
-        Some(year) => {
-            profile.insert("admissionYear".into(), Value::from(year));
-        }
-        None => {
-            profile.remove("admissionYear");
-        }
-    }
-    Ok(std::mem::take(profile))
+
+/// The current instant as records store it.
+fn now_iso() -> String {
+    clock::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
 fn object_mut<'a>(

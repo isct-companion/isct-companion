@@ -9,7 +9,10 @@ use super::{
 #[cfg(feature = "desktop-workspaces")]
 use crate::assignments::workspaces::AssignmentWorkspaces;
 #[cfg(feature = "agent")]
-use crate::{agent_access::AgentAccess, assignments::submissions::SubmissionService};
+use crate::{
+    agent_access::AgentAccess,
+    assignments::submissions::{SubmissionService, Submissions},
+};
 use crate::{
     course_files::CourseFiles,
     events::{job_events, update_events, CoreEvent, EventSink},
@@ -50,6 +53,7 @@ impl Core {
         if let Some(events) = &events {
             sync.set_events(job_events(events.clone()));
         }
+
         let runtime = Arc::new(CoreRuntime::new(sync.hints()));
         let reminders = ReminderService::new(store.clone());
         let app_updates = Arc::new(UpdateChecks::new(
@@ -61,18 +65,8 @@ impl Core {
         sync.register(announcements.clone());
         #[cfg(feature = "agent")]
         let agent_access = Arc::new(AgentAccess::new(store.clone()));
-        // The demo scene has no school network at all: every sign-in ends
-        // offline before it sends anything.
-        #[cfg(feature = "demo")]
-        let school_http = None;
-        #[cfg(not(feature = "demo"))]
-        let school_http = app_school::hosts::Http::new().ok();
-        let sessions = SchoolSessions::new(school_http, auth.clone());
-        if let Some(events) = events.clone() {
-            sessions.listen(Arc::new(move |snapshot| {
-                let _ = events.emit(CoreEvent::SchoolSession(snapshot));
-            }));
-        }
+
+        let sessions = school_sessions(auth.clone(), events.clone());
         // Without sessions a course file not already on disk fails to load
         // instead of fetching.
         #[cfg(not(feature = "demo"))]
@@ -84,6 +78,7 @@ impl Core {
             kyomu_menu: Default::default(),
         });
         let sync = Arc::new(sync);
+
         store.observe(Arc::new(StoreChanges {
             events: events
                 .clone()
@@ -98,66 +93,39 @@ impl Core {
             #[cfg(feature = "agent")]
             agent_access: Arc::downgrade(&agent_access),
         }));
+
         let course_files = CourseFiles::new(store.clone(), runtime.downloads.clone());
         #[cfg(feature = "desktop-workspaces")]
         let assignment_workspaces = AssignmentWorkspaces::new(course_files.clone());
         let hand_in_uploads =
             Arc::new(app_school::moodle::HandInUploads::new(moodle.clone(), sessions.clone()));
-        // A ledger that cannot open leaves writes off and reads untouched;
-        // the tools answer with the reason.
         #[cfg(feature = "agent")]
-        let (lms_submissions, write_grant) =
-            app_school::moodle::LmsSubmissions::new(moodle, sessions.clone());
-        #[cfg(feature = "agent")]
-        let submissions = Arc::new(
-            SubmissionService::open(
-                &store,
-                assignment_workspaces.clone(),
-                Arc::new(lms_submissions),
-                write_grant,
-                plan_hints.clone(),
-                runtime.tasks().clone(),
-            )
-            .map_err(|error| {
+        let submissions = {
+            let (lms, grant) = app_school::moodle::LmsSubmissions::new(moodle, sessions.clone());
+            let workspaces = assignment_workspaces.clone();
+            let tasks = runtime.tasks().clone();
+            let lms = Arc::new(lms);
+            let opened = SubmissionService::open(&store, workspaces, lms, grant, plan_hints, tasks);
+            // A ledger that cannot open leaves writes off and reads untouched;
+            // the tools answer with the reason.
+            Arc::new(opened.map_err(|error| {
                 diagnostics::report("submissions", &error);
                 app_rules::error::CoreFailure::of(&error)
-            }),
-        );
+            }))
+        };
+
         // Every deadline of Core, run by the one engine.
         sync.register(Arc::new(sessions.clone()));
         sync.register(Arc::new(reminders.clone()));
         sync.register(Arc::new(Cloud(runtime.cloud_slot())));
         #[cfg(not(feature = "demo"))]
         let exam_share = ExamShareSlot::default();
-        let downloads = course_files.clone();
-        let cleaners: Vec<Cleaner> = vec![
-            Box::new(move |_| {
-                downloads
-                    .clean()
-                    .map(|_| ())
-                    .map_err(|error| error.to_string())
-            }),
+        let cleaners = vec![
+            clean_course_files(course_files.clone()),
             #[cfg(feature = "agent")]
-            {
-                let submissions = submissions.clone();
-                Box::new(move |now| match submissions.as_ref() {
-                    Ok(submissions) => submissions
-                        .maintain(now.timestamp())
-                        .map_err(|error| error.to_string()),
-                    Err(_) => Ok(()),
-                })
-            },
+            clean_submissions(submissions.clone()),
             #[cfg(not(feature = "demo"))]
-            {
-                let exam_share = exam_share.clone();
-                Box::new(move |now| {
-                    exam_share.get().map_or(Ok(()), |cache| {
-                        cache
-                            .clean_cached_materials(now.into())
-                            .map_err(|error| error.to_string())
-                    })
-                })
-            },
+            clean_exam_materials(exam_share.clone()),
         ];
         sync.register(Arc::new(Maintenance::new(store.clone(), cleaners)));
         #[cfg(feature = "agent")]
@@ -167,6 +135,7 @@ impl Core {
                 sync.register(Arc::new(submissions.clone()));
             }
         }
+
         Self {
             #[cfg(feature = "agent")]
             submissions,
@@ -201,4 +170,52 @@ impl Core {
             campus_print_turn: Default::default(),
         }
     }
+}
+
+/// The school accounts' sessions, whose changes the shell hears of.
+fn school_sessions(
+    auth: Arc<SchoolAuthService>,
+    events: Option<Arc<CoreEvents>>,
+) -> SchoolSessions {
+    // The demo scene has no school network at all: every sign-in ends
+    // offline before it sends anything.
+    #[cfg(feature = "demo")]
+    let http = None;
+    #[cfg(not(feature = "demo"))]
+    let http = app_school::hosts::Http::new().ok();
+    let sessions = SchoolSessions::new(http, auth);
+    if let Some(events) = events {
+        sessions.listen(Arc::new(move |snapshot| {
+            let _ = events.emit(CoreEvent::SchoolSession(snapshot));
+        }));
+    }
+    sessions
+}
+
+fn clean_course_files(files: CourseFiles) -> Cleaner {
+    Box::new(move |_| {
+        let cleaned = files.clean();
+        cleaned.map(|_| ()).map_err(|error| error.to_string())
+    })
+}
+
+#[cfg(feature = "agent")]
+fn clean_submissions(submissions: Submissions) -> Cleaner {
+    Box::new(move |now| match submissions.as_ref() {
+        Ok(submissions) => submissions
+            .maintain(now.timestamp())
+            .map_err(|error| error.to_string()),
+        Err(_) => Ok(()),
+    })
+}
+
+/// Cleans the past exams kept here once a shell opened their client.
+#[cfg(not(feature = "demo"))]
+fn clean_exam_materials(exam_share: ExamShareSlot) -> Cleaner {
+    Box::new(move |now| match exam_share.get() {
+        Some(share) => share
+            .clean_cached_materials(now.into())
+            .map_err(|error| error.to_string()),
+        None => Ok(()),
+    })
 }

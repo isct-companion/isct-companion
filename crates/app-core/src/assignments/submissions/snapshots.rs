@@ -11,15 +11,15 @@
 //! commit. A crash in between leaves objects nobody names, never a name
 //! without its object. Collection runs in maintenance only, under the same
 //! lock, after the references it drops have committed.
-use super::{Preparation, SnapshotFile, SubmissionError};
+use super::{preparation::SnapshotFile, Preparation, SubmissionError};
 use app_infra::files;
 use app_local::{files::workspaces::HandInError, store::StoreRoot};
 use app_school::moodle::submission::UploadFile;
-use sha2::{Digest, Sha256};
+use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
-    io::{Read, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
@@ -41,12 +41,17 @@ pub(super) struct Snapshots {
 /// One capture's staged copies; its folder goes when it is dropped.
 pub(super) struct Capture {
     folder: PathBuf,
-    staged: Vec<(SnapshotFile, PathBuf)>,
+    staged: Vec<Staged>,
+}
+
+struct Staged {
+    file: SnapshotFile,
+    path: PathBuf,
 }
 
 impl Capture {
     pub(super) fn files(&self) -> Vec<SnapshotFile> {
-        self.staged.iter().map(|(file, _)| file.clone()).collect()
+        self.staged.iter().map(|copy| copy.file.clone()).collect()
     }
 }
 
@@ -58,17 +63,20 @@ impl Drop for Capture {
 
 impl Snapshots {
     pub(super) fn open(generation: &Path, root: Arc<StoreRoot>) -> Result<Self, SubmissionError> {
-        let objects = generation.join(OBJECTS);
-        let staging = generation.join(STAGING);
-        fs::create_dir_all(&objects)?;
-        fs::create_dir_all(&staging)?;
+        Self::create_folders(generation)?;
         Ok(Self {
-            objects,
-            staging,
+            objects: generation.join(OBJECTS),
+            staging: generation.join(STAGING),
             boot: root.boot().to_owned(),
             publication: Mutex::new(()),
             _root: root,
         })
+    }
+
+    pub(super) fn create_folders(generation: &Path) -> Result<(), SubmissionError> {
+        fs::create_dir_all(generation.join(OBJECTS))?;
+        fs::create_dir_all(generation.join(STAGING))?;
+        Ok(())
     }
 
     /// Copies the regular files `names` of `submit` into a new staging
@@ -97,19 +105,17 @@ impl Snapshots {
             if !kind.is_file() {
                 return Err(HandInError::FilesOnly.into());
             }
-            let staged = capture.folder.join(index.to_string());
-            let (sha256, bytes) = copy_hashed(&source, &staged)?;
-            capture.staged.push((
-                SnapshotFile {
-                    name: name.clone(),
-                    bytes,
-                    sha256,
-                },
-                staged,
-            ));
+            let path = capture.folder.join(index.to_string());
+            let Digest { sha256, bytes } = copy_hashed(&source, &path)?;
+            let file = SnapshotFile {
+                name: name.clone(),
+                bytes,
+                sha256,
+            };
+            capture.staged.push(Staged { file, path });
         }
         files::sync_directory(&capture.folder)?;
-        capture.staged.sort_by(|(a, _), (b, _)| a.name.cmp(&b.name));
+        capture.staged.sort_by(|a, b| a.file.name.cmp(&b.file.name));
         Ok(capture)
     }
 
@@ -126,13 +132,11 @@ impl Snapshots {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(capture) = &capture {
-            for (file, staged) in &capture.staged {
-                let object = self.objects.join(&file.sha256);
-                if digest_of(&object).ok() == Some((file.sha256.clone(), file.bytes)) {
-                    continue;
+            for copy in &capture.staged {
+                // A damaged object under this name is replaced whole.
+                if !self.holds(&copy.file) {
+                    fs::rename(&copy.path, self.object(&copy.file))?;
                 }
-                // A damaged copy under this name is replaced whole.
-                fs::rename(staged, &object)?;
             }
             files::sync_directory(&self.objects)?;
         }
@@ -141,10 +145,16 @@ impl Snapshots {
 
     /// Whether every file's object is still there with its size and digest.
     pub(super) fn intact(&self, files: &[SnapshotFile]) -> bool {
-        files.iter().all(|file| {
-            digest_of(&self.objects.join(&file.sha256)).ok()
-                == Some((file.sha256.clone(), file.bytes))
-        })
+        files.iter().all(|file| self.holds(file))
+    }
+
+    fn holds(&self, file: &SnapshotFile) -> bool {
+        digest_of(&self.object(file))
+            .is_ok_and(|kept| kept.sha256 == file.sha256 && kept.bytes == file.bytes)
+    }
+
+    fn object(&self, file: &SnapshotFile) -> PathBuf {
+        self.objects.join(&file.sha256)
     }
 
     /// The snapshot files as the transport uploads them.
@@ -153,7 +163,7 @@ impl Snapshots {
             .iter()
             .map(|file| UploadFile {
                 name: file.name.clone(),
-                path: self.objects.join(&file.sha256),
+                path: self.object(file),
                 bytes: file.bytes,
             })
             .collect()
@@ -188,13 +198,29 @@ impl Snapshots {
     }
 }
 
+/// A file's content: its sha256 and size.
+struct Digest {
+    sha256: String,
+    bytes: u64,
+}
+
 /// Copies `source` to a new file `target`, synced, and returns the copied
-/// bytes' sha256 and size.
-fn copy_hashed(source: &Path, target: &Path) -> Result<(String, u64), SubmissionError> {
-    let mut input = fs::File::open(source)?;
+/// bytes' digest.
+fn copy_hashed(source: &Path, target: &Path) -> io::Result<Digest> {
+    let input = fs::File::open(source)?;
     let mut options = fs::OpenOptions::new();
-    options.create_new(true).write(true);
-    let mut output = options.open(target)?;
+    let mut output = options.create_new(true).write(true).open(target)?;
+    let digest = hash_through(input, &mut output)?;
+    output.sync_all()?;
+    Ok(digest)
+}
+
+fn digest_of(path: &Path) -> io::Result<Digest> {
+    hash_through(fs::File::open(path)?, &mut io::sink())
+}
+
+/// Hashes the bytes as they pass from `input` to `output`.
+fn hash_through(mut input: impl Read, output: &mut impl Write) -> io::Result<Digest> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 64 * 1024];
     let mut bytes = 0_u64;
@@ -207,23 +233,8 @@ fn copy_hashed(source: &Path, target: &Path) -> Result<(String, u64), Submission
         output.write_all(&buffer[..read])?;
         bytes += read as u64;
     }
-    output.sync_all()?;
-    Ok((data_encoding::HEXLOWER.encode(&hasher.finalize()), bytes))
-}
-
-/// A file's sha256 and size.
-pub(super) fn digest_of(path: &Path) -> std::io::Result<(String, u64)> {
-    let mut input = fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 64 * 1024];
-    let mut bytes = 0_u64;
-    loop {
-        let read = input.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-        bytes += read as u64;
-    }
-    Ok((data_encoding::HEXLOWER.encode(&hasher.finalize()), bytes))
+    Ok(Digest {
+        sha256: data_encoding::HEXLOWER.encode(&hasher.finalize()),
+        bytes,
+    })
 }

@@ -8,7 +8,7 @@ use super::{
         school::{holds::Credentials, keys::Lane, planner::Candidate},
     },
     plan_engine::State,
-    PlanEngine, SyncJob,
+    PlanEngine,
 };
 use app_infra::lock::Guarded;
 use app_rules::freshness::Key;
@@ -81,44 +81,7 @@ impl PlanEngine {
             }
             for (lane, slots) in Lane::SLOTS {
                 #[cfg(feature = "agent")]
-                while state.busy(lane) < slots {
-                    let Some(index) = state
-                        .requests
-                        .waiting
-                        .iter()
-                        .position(|pending| pending.request.lane == lane)
-                    else {
-                        break;
-                    };
-                    let Some(pending) = state.requests.waiting.remove(index) else {
-                        break;
-                    };
-                    let key = pending.request.key.clone();
-                    // The facts may have moved while it queued (the app
-                    // went out of front, the network dropped).
-                    if let Some(held) =
-                        SyncJob::lane_hold(lane, &state.job, app_infra::clock::now())
-                    {
-                        if let Some(sender) = state.requests.answers.remove(&key) {
-                            sender.send_replace(Some(Err(ReadRefused::Held(held))));
-                        }
-                        continue;
-                    }
-                    let cancel = CancellationToken::new();
-                    state.requests.running.insert(key.clone(), cancel.clone());
-                    state.take_slot(lane);
-                    if !self
-                        .0
-                        .tasks
-                        .spawn_on(&handle, self.clone().run_request(pending, cancel))
-                    {
-                        state.requests.running.remove(&key);
-                        state.free_slot(lane);
-                        if let Some(sender) = state.requests.answers.remove(&key) {
-                            sender.send_replace(Some(Err(ReadRefused::Stopped)));
-                        }
-                    }
-                }
+                self.start_requests(&mut state, lane, slots, &handle);
                 for lease in self.fill_lane(&mut state, lane, slots, &live) {
                     started.push((lane, lease));
                 }
@@ -134,6 +97,38 @@ impl PlanEngine {
                 let mut state = self.0.state.guard();
                 state.leases.remove(&key);
                 state.free_slot(lane);
+            }
+        }
+    }
+
+    /// Starts the one-off reads queued for `lane` while it has room.
+    #[cfg(feature = "agent")]
+    fn start_requests(
+        &self,
+        state: &mut State,
+        lane: Lane,
+        slots: usize,
+        handle: &tokio::runtime::Handle,
+    ) {
+        while state.busy(lane) < slots {
+            let Some(pending) = state.requests.take(lane) else {
+                return;
+            };
+            let key = pending.request.key.clone();
+            // The facts may have moved while it queued (the app went out of
+            // front, the network dropped).
+            if let Some(held) = state.job.lane_hold(lane, app_infra::clock::now()) {
+                state.requests.answer(&key, Err(ReadRefused::Held(held)));
+                continue;
+            }
+            let cancel = CancellationToken::new();
+            state.requests.running.insert(key.clone(), cancel.clone());
+            state.take_slot(lane);
+            let read = self.clone().run_request(pending, cancel);
+            if !self.0.tasks.spawn_on(handle, read) {
+                state.requests.running.remove(&key);
+                state.free_slot(lane);
+                state.requests.answer(&key, Err(ReadRefused::Stopped));
             }
         }
     }
@@ -279,7 +274,7 @@ fn ready_index(state: &State, lane: Lane, live: &Credentials, now: DateTime<Utc>
                 .leases
                 .values()
                 .any(|entry| entry.beside.as_ref() == Some(&candidate.key))
-            && SyncJob::hold(candidate, &state.job, live, now).is_none()
+            && state.job.hold(candidate, live, now).is_none()
     })
 }
 
@@ -297,8 +292,9 @@ pub(super) fn first_paused(state: &State, lane: Lane) -> Option<(Key, Rank)> {
 fn resume(state: &mut State, key: &Key) {
     if let Some(entry) = state.leases.get_mut(key) {
         entry.paused = false;
-        *state.busy.entry(entry.lane).or_default() += 1;
         entry.control.resumed.notify_one();
+        let lane = entry.lane;
+        state.take_slot(lane);
     }
 }
 

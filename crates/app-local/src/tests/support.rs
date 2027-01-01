@@ -22,12 +22,9 @@ pub fn seed_row(
     table: &str,
     value: &Value,
 ) -> Result<(), DataError> {
-    let mut row = json!({"rev":1,"updatedAt":"2026-10-01T00:00:00Z","updatedBy":"school"});
-    row.as_object_mut()
-        .unwrap()
-        .extend(value.as_object().unwrap().clone());
+    let mut row = school_record(table, value);
     if !app_rules::workspace::backup::USER_BACKUP_TABLES.contains(&table) {
-        return crate::store::upsert_row(tx, table, &row, true).map(|_| ());
+        return crate::store::upsert_row(tx, table, &row);
     }
     crate::store::course_keys::to_synced(tx, table, &mut row)?;
     let mut copy = app_rules::merge::old_copy::convert(&json!({"tables": {table: [row]}}))?;
@@ -35,10 +32,42 @@ pub fn seed_row(
     crate::store::user_document::merge(tx, &mut doc, &mut copy)
 }
 
+/// `fields` with every field a row of `table` cannot do without: a row that
+/// lacks one cannot be stored.
+fn school_record(table: &str, fields: &Value) -> Value {
+    let mut row = match table {
+        "grades" => json!({"category":{"ja":"専門科目"},"title":"Physics"}),
+        "gpa_by_term" => json!({"cells":[]}),
+        "registrations" => json!({"offeringId":"202602440"}),
+        "lms_items" => json!({"kind":"material","courseId":"","session":0,"title":"","type":"link",
+            "source":{"provider":"lms"}}),
+        "assignments" => json!({"kind":"assignment","courseId":"","title":"","details":"",
+            "source":{"provider":"lms"}}),
+        "lms_courses" => {
+            json!({"lmsId":42,"shortname":"","title":{},"quarters":[],"url":""})
+        }
+        "offerings" => json!({"year":2026,"quarters":["3Q"],"code":"MTH.A201","title":{},
+            "instructors":[],"instructionLanguage":"ja","format":{"kinds":[]},
+            "credits":{"lecture":2,"exercise":0,"lab":0},"schedule":[],"intensive":false,
+            "syllabusUrl":""}),
+        "academic_calendar" => {
+            json!({"date":"2026-10-13","type":"holiday","label":{"ja":"休日"}})
+        }
+        _ => json!({}),
+    };
+    let row_fields = row.as_object_mut().unwrap();
+    row_fields.insert("rev".into(), 1.into());
+    row_fields.insert("updatedAt".into(), "2026-10-01T00:00:00Z".into());
+    row_fields.insert("updatedBy".into(), "school".into());
+    row_fields.extend(fields.as_object().unwrap().clone());
+    row
+}
+
 /// Makes `store`'s file one of the version before the document (user format
 /// 4), whose user rows are what it holds: opening it again upgrades it.
 pub fn without_document(store: &DataStore) {
     let connection = store.test_connection();
+    with_json_rows(store);
     let version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
@@ -50,6 +79,50 @@ pub fn without_document(store: &DataStore) {
     connection
         .pragma_update(None, "user_version", 4000 + version % 1000)
         .unwrap();
+}
+
+/// Gives every user table the form user format 6 and older had: the whole row as
+/// JSON in `value`.
+pub fn with_json_rows(store: &DataStore) {
+    let connection = store.test_connection();
+    connection
+        .execute_batch("DROP TABLE IF EXISTS user_hidden_revisions;")
+        .unwrap();
+    for table in app_rules::workspace::backup::USER_BACKUP_TABLES {
+        let columns = "SELECT count(*) FROM pragma_table_info(?1) WHERE name='value'";
+        let json: bool = connection
+            .query_row(columns, [table], |row| row.get(0))
+            .unwrap();
+        if json {
+            continue;
+        }
+        let rows = store.user_rows(table).unwrap();
+        connection
+            .execute_batch(&format!(
+                "DROP TABLE {table};
+                 CREATE TABLE {table} (
+                   id TEXT PRIMARY KEY, value TEXT NOT NULL, hash TEXT NOT NULL,
+                   updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, rev INTEGER NOT NULL,
+                   source TEXT, deleted_at TEXT
+                 );"
+            ))
+            .unwrap();
+        for row in rows {
+            connection
+                .execute(
+                    &format!("INSERT INTO {table} VALUES (?1,?2,'h',?3,?4,?5,NULL,?6)"),
+                    rusqlite::params![
+                        row["id"].as_str(),
+                        row.to_string(),
+                        row["updatedAt"].as_str(),
+                        row["updatedBy"].as_str(),
+                        row["rev"].as_i64(),
+                        row["deletedAt"].as_str(),
+                    ],
+                )
+                .unwrap();
+        }
+    }
 }
 
 pub fn seed(store: &DataStore, table: &str, value: &Value) {
@@ -181,11 +254,8 @@ pub fn enrolled(store: &DataStore) -> (String, app_rules::views::course_detail::
         })
         .unwrap();
     let workspace = store.load_fields(&["courses"]).unwrap();
-    let row = &workspace["courses"][0];
-    (
-        row["id"].as_str().unwrap().to_owned(),
-        app_rules::views::course_detail::files_of(&app_rules::workspace::rows::read(row).unwrap()),
-    )
+    let course = &workspace.courses[0];
+    (course.meta.id.clone(), app_rules::views::course_detail::files_of(course))
 }
 
 #[cfg(feature = "desktop-workspaces")]
@@ -268,12 +338,4 @@ pub mod backup {
             titles
         }
     }
-}
-
-/// Inserts a row as a school read stores it.
-pub fn school_row(table: &str, id: &str, value: &str) -> String {
-    format!(
-        "INSERT INTO {table}(id,value,hash,updated_at,updated_by,rev)
-           VALUES('{id}','{value}','hash','2026-10-01T00:00:00Z','kyomu',1);"
-    )
 }

@@ -3,7 +3,7 @@
 //! chosen by a year, `campus-map/v3` for the map, or `subjects/v1` for the
 //! subject registry.
 
-use super::subscriptions::{ReferenceFetch, SubscriptionClient};
+use super::subscriptions::{Fetched, SubscriptionClient};
 use crate::engine::Lease;
 use crate::school::{CommitTo, KeyEnd, Landed, Unlanded};
 use app_local::{
@@ -105,8 +105,9 @@ impl From<SubscriptionError> for ReferenceError {
     }
 }
 
+/// A reference file as Core read it, ready to replace its rows.
 #[derive(Clone, Debug)]
-enum ReferencePayload {
+enum ReferenceFile {
     Calendar(AcademicCalendar),
     Departments(Departments),
     ImportantDates(ImportantDates),
@@ -119,74 +120,7 @@ enum ReferencePayload {
     CampusMap(CampusMapFile),
 }
 
-#[derive(Clone, Debug)]
-struct TransportFetch {
-    value: Option<ReferencePayload>,
-    data_url: String,
-    remote_hash: String,
-}
-
-impl<T> From<ReferenceFetch<T>> for TransportFetch
-where
-    ReferencePayload: From<T>,
-{
-    fn from(value: ReferenceFetch<T>) -> Self {
-        Self {
-            value: value.value.map(ReferencePayload::from),
-            data_url: value.data_url,
-            remote_hash: value.remote_hash,
-        }
-    }
-}
-
-impl From<AcademicCalendar> for ReferencePayload {
-    fn from(value: AcademicCalendar) -> Self {
-        Self::Calendar(value)
-    }
-}
-impl From<Departments> for ReferencePayload {
-    fn from(value: Departments) -> Self {
-        Self::Departments(value)
-    }
-}
-impl From<ImportantDates> for ReferencePayload {
-    fn from(value: ImportantDates) -> Self {
-        Self::ImportantDates(value)
-    }
-}
-impl From<ClassSchedules> for ReferencePayload {
-    fn from(value: ClassSchedules) -> Self {
-        Self::ClassSchedules(value)
-    }
-}
-impl From<Vec<PublishedExamFeed>> for ReferencePayload {
-    fn from(value: Vec<PublishedExamFeed>) -> Self {
-        Self::Exams(value)
-    }
-}
-impl From<CourseManifest> for ReferencePayload {
-    fn from(value: CourseManifest) -> Self {
-        Self::Courses(value)
-    }
-}
-impl From<RoomTableFile> for ReferencePayload {
-    fn from(value: RoomTableFile) -> Self {
-        Self::Rooms(value)
-    }
-}
-impl From<SubjectRegistry> for ReferencePayload {
-    fn from(value: SubjectRegistry) -> Self {
-        Self::Subjects(value)
-    }
-}
-#[cfg(feature = "campus-map")]
-impl From<CampusMapFile> for ReferencePayload {
-    fn from(value: CampusMapFile) -> Self {
-        Self::CampusMap(value)
-    }
-}
-
-impl ReferencePayload {
+impl ReferenceFile {
     fn rows(&self) -> usize {
         match self {
             Self::Calendar(calendar) => calendar.quarters.len() * 2 + calendar.days.len(),
@@ -232,65 +166,7 @@ impl ReferencePayload {
         }
     }
 }
-async fn fetch(
-    kind: &str,
-    index_url: &str,
-    scope: FileScope,
-    expected_index_hash: &str,
-    known_hash: Option<&str>,
-    known_files: &KnownCourseFiles,
-) -> Result<TransportFetch, SubscriptionError> {
-    let client = SubscriptionClient::new()?;
-    if scope == FileScope::Rooms {
-        return Ok(client
-            .fetch_rooms(index_url, Some(expected_index_hash), known_hash)
-            .await?
-            .into());
-    }
-    if scope == FileScope::Subjects {
-        return Ok(client
-            .fetch_subjects(index_url, Some(expected_index_hash), known_hash)
-            .await?
-            .into());
-    }
-    #[cfg(feature = "campus-map")]
-    if scope == FileScope::Campus {
-        return Ok(client
-            .fetch_campus_map(index_url, Some(expected_index_hash), known_hash)
-            .await?
-            .into());
-    }
-    let year = scope
-        .year()
-        .ok_or_else(|| SubscriptionError::Validation("this file is not chosen by a year".into()))?;
-    match kind {
-        "calendar" => Ok(client
-            .fetch_calendar(index_url, year, Some(expected_index_hash), known_hash)
-            .await?
-            .into()),
-        "departments" => Ok(client
-            .fetch_departments(index_url, year, Some(expected_index_hash), known_hash)
-            .await?
-            .into()),
-        "important-dates" => Ok(client
-            .fetch_important_dates(index_url, year, Some(expected_index_hash), known_hash)
-            .await?
-            .into()),
-        "exams" => Ok(client
-            .fetch_exams(index_url, year, Some(expected_index_hash), known_hash)
-            .await?
-            .into()),
-        "class-schedules" => Ok(client
-            .fetch_class_schedules(index_url, year, Some(expected_index_hash), known_hash)
-            .await?
-            .into()),
-        COURSES_KIND => Ok(client
-            .fetch_courses(index_url, year, Some(expected_index_hash), known_hash, known_files)
-            .await?
-            .into()),
-        _ => Err(SubscriptionError::Validation("unsupported subscription type".into())),
-    }
-}
+
 /// Index hashes probed recently, so one evaluation's reference keys probe a
 /// shared Isct-Data index once.
 #[derive(Default)]
@@ -311,7 +187,7 @@ impl IndexProbes {
             }
         }
         let result = SubscriptionClient::new()?
-            .probe_index_source(index_url)
+            .index_hash(index_url)
             .await
             .map_err(ReferenceError::from);
         cache.insert(index_url.into(), (Instant::now(), result.clone()));
@@ -364,38 +240,18 @@ pub(crate) async fn read_from_index(
     let Some((kind, scope)) = parse_key(&lease.key.key) else {
         return KeyEnd::failed(ReadFailure::Unsupported, index_url, "not an official data key");
     };
-    match read_scope(lease, &kind, scope, &index_url, probes).await {
+    let read = FileRead {
+        lease,
+        kind: &kind,
+        scope,
+        index_url: &index_url,
+    };
+    match read.run(probes).await {
         Ok(changed) => KeyEnd::Done { changed },
         Err(ReferenceError::Cancelled) => KeyEnd::Cancelled { source: index_url },
         Err(ReferenceError::Superseded) => KeyEnd::Stale,
         Err(error) => KeyEnd::failed(error_kind(&error), index_url, error),
     }
-}
-
-/// Reads one key's file. Its freshness, validator and failures are the
-/// sync engine's (`dataset_state`); the person's subscription row only
-/// says whether the kind is on (slotledger xwza19).
-async fn read_scope(
-    lease: &Lease,
-    kind: &str,
-    scope: FileScope,
-    index_url: &str,
-    probes: &IndexProbes,
-) -> Result<usize, ReferenceError> {
-    let store = lease.store.clone();
-    let key = lease.key.clone();
-    let kind_owned = kind.to_string();
-    let stored = tokio::task::spawn_blocking(move || {
-        store.read(|connection| StoredFile::read(connection, &key, &kind_owned, scope))
-    })
-    .await
-    .map_err(|error| ReferenceError::Stopped(error.to_string()))??;
-    let result = read_file(lease, kind, scope, index_url, probes, &stored).await;
-    // A cancel explains a failed read; one that landed stays landed.
-    if result.is_err() && lease.is_cancelled() {
-        return Err(ReferenceError::Cancelled);
-    }
-    result
 }
 
 impl From<Unlanded<ReferenceError>> for ReferenceError {
@@ -408,139 +264,235 @@ impl From<Unlanded<ReferenceError>> for ReferenceError {
     }
 }
 
-/// Reads one Isct-Data file. A matching validator only renews freshness
-/// when the file's rows are stored; a fetched file replaces its rows and
-/// is marked fresh in one transaction.
-async fn read_file(
-    lease: &Lease,
-    kind: &str,
+/// The read of one leased key's file, `kind` for `scope`, from the index at
+/// `index_url`. Its freshness, validator and failures are the sync engine's
+/// (`dataset_state`); the person's subscription row only says whether the
+/// kind is on (slotledger xwza19).
+struct FileRead<'a> {
+    lease: &'a Lease,
+    kind: &'a str,
     scope: FileScope,
-    index_url: &str,
-    probes: &IndexProbes,
-    stored: &StoredFile,
-) -> Result<usize, ReferenceError> {
-    // A course file is a commit to its year's catalog, which shells hear
-    // as its own change.
-    let catalog_year = (kind == COURSES_KIND)
-        .then(|| scope.year().and_then(|year| u16::try_from(year).ok()))
-        .flatten();
-    let target = |source| catalog_year.map_or(CommitTo::Workspace(source), CommitTo::Catalog);
-    let index_hash = probes.hash(index_url).await?;
-    if lease.is_cancelled() {
-        return Err(ReferenceError::Cancelled);
+    index_url: &'a str,
+}
+
+impl FileRead<'_> {
+    async fn run(&self, probes: &IndexProbes) -> Result<usize, ReferenceError> {
+        let stored = self.stored().await?;
+        let result = self.refresh(&stored, probes).await;
+        // A cancel explains a failed read; one that landed stays landed.
+        if result.is_err() && self.lease.is_cancelled() {
+            return Err(ReferenceError::Cancelled);
+        }
+        result
     }
-    let validator = stored.validator(index_url);
-    if validator
-        .as_ref()
-        .is_some_and(|validator| validator.index_hash == index_hash)
-    {
-        let now = app_infra::clock::now();
-        let source_url = index_url.to_string();
-        let landed = lease.land(target(None), move |transaction, run| {
-            if !sync_state::renew(transaction, &run.key, now)? {
-                return Err(ReferenceError::Superseded);
-            }
-            Ok(Landed {
-                outcome: RunOutcome::Unchanged,
-                changed: 0,
-                source: source_url,
-            })
+
+    async fn stored(&self) -> Result<StoredFile, ReferenceError> {
+        let store = self.lease.store.clone();
+        let key = self.lease.key.clone();
+        let (kind, scope) = (self.kind.to_string(), self.scope);
+        let read = tokio::task::spawn_blocking(move || {
+            store.read(|connection| StoredFile::read(connection, &key, &kind, scope))
         });
-        return Ok(landed.await?);
+        let stored = read
+            .await
+            .map_err(|error| ReferenceError::Stopped(error.to_string()))?;
+        Ok(stored?)
     }
-    let known_hash = validator
-        .as_ref()
-        .map(|validator| validator.file_hash.as_str());
-    // Files of a stored copy that is no longer trusted are read again.
-    let no_files = KnownCourseFiles::new();
-    let known_files = if validator.is_some() {
-        &stored.files
-    } else {
-        &no_files
-    };
-    let (fetched, outcome) =
-        match fetch(kind, index_url, scope, &index_hash, known_hash, known_files).await {
+
+    /// Brings the stored file up to date. A matching validator only renews
+    /// freshness when the file's rows are stored; a fetched file replaces its
+    /// rows and is marked fresh in one transaction.
+    async fn refresh(
+        &self,
+        stored: &StoredFile,
+        probes: &IndexProbes,
+    ) -> Result<usize, ReferenceError> {
+        let index_hash = probes.hash(self.index_url).await?;
+        self.check_cancelled()?;
+        let known = stored.validator(self.index_url);
+        if known
+            .as_ref()
+            .is_some_and(|known| known.index_hash == index_hash)
+        {
+            return self.renew().await;
+        }
+
+        let fetched = match self.fetch(&index_hash, known.as_ref(), stored).await {
             // 2025 has no course catalog, and a new year starts with its
             // calendar. Stored rows stay, and nothing is read again until the
             // index changes.
-            Err(SubscriptionError::NotPublished(_)) => {
-                let nothing = TransportFetch {
-                    value: None,
-                    data_url: index_url.to_string(),
-                    remote_hash: "unpublished".into(),
-                };
-                (nothing, Outcome::Unavailable)
-            }
-            fetched => (fetched?, Outcome::Complete),
+            Err(SubscriptionError::NotPublished(_)) => None,
+            fetched => Some(fetched?),
         };
-    if lease.is_cancelled() {
-        return Err(ReferenceError::Cancelled);
-    }
-    let now = app_infra::clock::now();
-    let TransportFetch { value, data_url, remote_hash } = fetched;
-    let mut next = Validator {
-        index_url: index_url.to_string(),
-        index_hash,
-        file_hash: remote_hash,
-        rows: validator.as_ref().map_or(0, |validator| validator.rows),
-        data_url: data_url.clone(),
-    };
-    let Some(payload) = value else {
-        // Only the index changed, or the year has no file: what is stored
-        // is still current.
-        if known_hash.is_none() && outcome == Outcome::Complete {
-            return Err(ReferenceError::InvalidInput(
-                "The reference source returned no data.".into(),
-            ));
-        }
-        let encoded = next.encode();
-        let kind_owned = kind.to_string();
-        let landed = lease.land(target(None), move |transaction, run| {
-            if next.rows > 0 && !has_stored_rows(transaction, &kind_owned, scope)? {
-                return Err(ReferenceError::Storage(
-                    "Stored reference rows disappeared during the refresh.".into(),
-                ));
+        self.check_cancelled()?;
+
+        let mut next = Validator {
+            index_url: self.index_url.to_string(),
+            index_hash,
+            file_hash: "unpublished".into(),
+            rows: known.as_ref().map_or(0, |known| known.rows),
+            data_url: self.index_url.to_string(),
+        };
+        let Some(fetched) = fetched else {
+            return self.keep_rows(next, Outcome::Unavailable).await;
+        };
+        next.file_hash = fetched.remote_hash;
+        next.data_url = fetched.data_url;
+        match fetched.value {
+            Some(file) => self.replace_rows(file, next).await,
+            None if known.is_some() => self.keep_rows(next, Outcome::Complete).await,
+            None => {
+                Err(ReferenceError::InvalidInput("The reference source returned no data.".into()))
             }
-            sync_state::commit(
-                transaction,
-                &run.key,
-                Commit {
-                    validator: Some(&encoded),
-                    outcome,
-                    message: None,
-                },
-                now,
-            )?;
-            Ok(Landed {
-                outcome: RunOutcome::Unchanged,
-                changed: 0,
-                source: data_url,
-            })
-        });
-        return Ok(landed.await?);
-    };
-    next.rows = payload.rows();
-    let encoded = next.encode();
-    let landed =
-        lease.land(target(Some(WorkspaceChangeSource::ReferencePull)), move |transaction, run| {
-            let changed = payload.apply(transaction)?;
-            sync_state::commit(
-                transaction,
-                &run.key,
-                Commit {
-                    validator: Some(&encoded),
-                    outcome: Outcome::Complete,
-                    message: None,
-                },
-                now,
-            )?;
+        }
+    }
+
+    /// Downloads the file unless it still has the hash of the `known` one.
+    async fn fetch(
+        &self,
+        index_hash: &str,
+        known: Option<&Validator>,
+        stored: &StoredFile,
+    ) -> Result<Fetched<ReferenceFile>, SubscriptionError> {
+        let client = SubscriptionClient::new()?;
+        let index = client.open_index(self.index_url, Some(index_hash)).await?;
+        let hash = known.map(|known| known.file_hash.as_str());
+        Ok(match self.scope {
+            FileScope::Rooms => index.rooms(hash).await?.map(ReferenceFile::Rooms),
+            FileScope::Subjects => index.subjects(hash).await?.map(ReferenceFile::Subjects),
+            #[cfg(feature = "campus-map")]
+            FileScope::Campus => index.campus_map(hash).await?.map(ReferenceFile::CampusMap),
+            FileScope::AdmissionYear(year) => index
+                .departments(year, hash)
+                .await?
+                .map(ReferenceFile::Departments),
+            FileScope::AcademicYear(year) => match self.kind {
+                "calendar" => index
+                    .calendar(year, hash)
+                    .await?
+                    .map(ReferenceFile::Calendar),
+                "important-dates" => index
+                    .important_dates(year, hash)
+                    .await?
+                    .map(ReferenceFile::ImportantDates),
+                "exams" => index.exams(year, hash).await?.map(ReferenceFile::Exams),
+                "class-schedules" => index
+                    .class_schedules(year, hash)
+                    .await?
+                    .map(ReferenceFile::ClassSchedules),
+                COURSES_KIND => {
+                    // Files of a stored copy that is no longer trusted are
+                    // read again.
+                    let no_files = KnownCourseFiles::new();
+                    let files = known.map_or(&no_files, |_| &stored.files);
+                    index
+                        .courses(year, hash, files)
+                        .await?
+                        .map(ReferenceFile::Courses)
+                }
+                _ => {
+                    return Err(SubscriptionError::Validation(
+                        "unsupported subscription type".into(),
+                    ))
+                }
+            },
+        })
+    }
+
+    /// The index has not changed since the file was read.
+    async fn renew(&self) -> Result<usize, ReferenceError> {
+        let now = app_infra::clock::now();
+        let source = self.index_url.to_string();
+        let landed = self
+            .lease
+            .land(self.commit_to(None), move |transaction, run| {
+                if !sync_state::renew(transaction, &run.key, now)? {
+                    return Err(ReferenceError::Superseded);
+                }
+                Ok(Landed {
+                    outcome: RunOutcome::Unchanged,
+                    changed: 0,
+                    source,
+                })
+            });
+        Ok(landed.await?)
+    }
+
+    /// Only the index changed, or the year has no file: what is stored is
+    /// still current.
+    async fn keep_rows(&self, next: Validator, outcome: Outcome) -> Result<usize, ReferenceError> {
+        let now = app_infra::clock::now();
+        let (kind, scope) = (self.kind.to_string(), self.scope);
+        let landed = self
+            .lease
+            .land(self.commit_to(None), move |transaction, run| {
+                if next.rows > 0 && !has_stored_rows(transaction, &kind, scope)? {
+                    return Err(ReferenceError::Storage(
+                        "Stored reference rows disappeared during the refresh.".into(),
+                    ));
+                }
+                mark_read(transaction, &run.key, &next, outcome, now)?;
+                Ok(Landed {
+                    outcome: RunOutcome::Unchanged,
+                    changed: 0,
+                    source: next.data_url,
+                })
+            });
+        Ok(landed.await?)
+    }
+
+    async fn replace_rows(
+        &self,
+        file: ReferenceFile,
+        mut next: Validator,
+    ) -> Result<usize, ReferenceError> {
+        let now = app_infra::clock::now();
+        next.rows = file.rows();
+        let target = self.commit_to(Some(WorkspaceChangeSource::ReferencePull));
+        let landed = self.lease.land(target, move |transaction, run| {
+            let changed = file.apply(transaction)?;
+            mark_read(transaction, &run.key, &next, Outcome::Complete, now)?;
             Ok(Landed {
                 outcome: RunOutcome::Complete,
                 changed,
-                source: data_url,
+                source: next.data_url,
             })
         });
-    Ok(landed.await?)
+        Ok(landed.await?)
+    }
+
+    /// A course file is a commit to its year's catalog, which shells hear
+    /// as its own change.
+    fn commit_to(&self, source: Option<WorkspaceChangeSource>) -> CommitTo {
+        let year = self.scope.year().and_then(|year| u16::try_from(year).ok());
+        match year {
+            Some(year) if self.kind == COURSES_KIND => CommitTo::Catalog(year),
+            _ => CommitTo::Workspace(source),
+        }
+    }
+
+    fn check_cancelled(&self) -> Result<(), ReferenceError> {
+        if self.lease.is_cancelled() {
+            return Err(ReferenceError::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+/// Marks a key's file as read now, checked against `validator`.
+fn mark_read(
+    transaction: &Transaction<'_>,
+    key: &Key,
+    validator: &Validator,
+    outcome: Outcome,
+    now: DateTime<Utc>,
+) -> Result<(), DataError> {
+    let commit = Commit {
+        validator: Some(&validator.encode()),
+        outcome,
+        message: None,
+    };
+    sync_state::commit(transaction, key, commit, now)
 }
 
 /// What is stored for one reference key when a read starts.

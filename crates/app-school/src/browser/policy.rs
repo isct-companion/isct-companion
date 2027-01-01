@@ -15,34 +15,7 @@ pub(crate) fn restore_record(raw: &str) -> Option<String> {
     url.set_fragment(None);
     let kept: Vec<(String, String)> = url
         .query_pairs()
-        .filter(|(key, value)| {
-            let identifier = value.len() <= 128
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
-            (url.host_str() == Some("kyomu0.gakumu.titech.ac.jp")
-                && url.path().eq_ignore_ascii_case(KYOMU_SEARCH_PATH)
-                && match key.as_ref() {
-                    "Quarters" | "Youbi" | "KaisiJigenS" | "KamokuCodeSeries" | "HisshuKbn" => value.len()<=128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b','),
-                    "Lang_kj" | "Lang_ke" => value == "True",
-                    "TermUnit" => value.len() == 5 && value.bytes().all(|b| b.is_ascii_digit()) && matches!(value.as_bytes().last(),Some(b'1'|b'2')),
-                    "_search" | "ZengakuSenmonAll" | "Suisho" | "Zengaku" | "Senmon" | "SE" | "MD" => matches!(value.as_ref(),"True"|"False"),
-                    "ShinkokuNoS" | "Name" | "KyouinName" => value.chars().count() <= 200 && !value.chars().any(char::is_control),
-                    "back" => value == "0",
-                    _ => false,
-                }) ||
-            (matches!(key.as_ref(), "id" | "course" | "page" | "section") && identifier)
-                // Keep only the draft editor action on the LMS assignment route.
-                || (key == "action"
-                    && value == "editsubmission"
-                    && url.host_str() == Some("lms.s.isct.ac.jp")
-                    && url.path().ends_with("/mod/assign/view.php"))
-                || (key == "jwc"
-                    && value.len() == 9
-                    && value.bytes().all(|byte| byte.is_ascii_digit()))
-                || (key == "lang" && matches!(value.as_ref(), "ja" | "en"))
-                || (key == "plang" && matches!(value.as_ref(), "jpn" | "eng"))
-        })
+        .filter(|(key, value)| identifies_page(&url, key, value))
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect();
     url.set_query(None);
@@ -50,6 +23,64 @@ pub(crate) fn restore_record(raw: &str) -> Option<String> {
         url.query_pairs_mut().extend_pairs(kept);
     }
     Some(url.to_string())
+}
+
+/// Whether the query parameter `key` of `url` says which page it is, with a
+/// `value` of the form such a page has.
+fn identifies_page(url: &Url, key: &str, value: &str) -> bool {
+    let host = url.host_str();
+    if host == Some("kyomu0.gakumu.titech.ac.jp")
+        && url.path().eq_ignore_ascii_case(KYOMU_SEARCH_PATH)
+        && kyomu_search_parameter(key, value)
+    {
+        return true;
+    }
+    match key {
+        "id" | "course" | "page" | "section" => {
+            value.len() <= 128
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        }
+        // Keep only the draft editor action on the LMS assignment route.
+        "action" => {
+            value == "editsubmission"
+                && host == Some("lms.s.isct.ac.jp")
+                && url.path().ends_with("/mod/assign/view.php")
+        }
+        "jwc" => value.len() == 9 && all_digits(value),
+        "lang" => matches!(value, "ja" | "en"),
+        "plang" => matches!(value, "jpn" | "eng"),
+        _ => false,
+    }
+}
+
+/// A condition of 教務Web's course search.
+fn kyomu_search_parameter(key: &str, value: &str) -> bool {
+    match key {
+        "Quarters" | "Youbi" | "KaisiJigenS" | "KamokuCodeSeries" | "HisshuKbn" => {
+            value.len() <= 128
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b',')
+        }
+        "Lang_kj" | "Lang_ke" => value == "True",
+        "TermUnit" => {
+            value.len() == 5 && all_digits(value) && (value.ends_with('1') || value.ends_with('2'))
+        }
+        "_search" | "ZengakuSenmonAll" | "Suisho" | "Zengaku" | "Senmon" | "SE" | "MD" => {
+            matches!(value, "True" | "False")
+        }
+        "ShinkokuNoS" | "Name" | "KyouinName" => {
+            value.chars().count() <= 200 && !value.chars().any(char::is_control)
+        }
+        "back" => value == "0",
+        _ => false,
+    }
+}
+
+fn all_digits(value: &str) -> bool {
+    value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 /// Query parameters a Reload never sends again: what makes a GET act

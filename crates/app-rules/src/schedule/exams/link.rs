@@ -2,13 +2,13 @@
 //! form shows, and the stored row a choice becomes.
 use super::list::{exam_terms, exam_views};
 use super::published::TermCourses;
-use super::stored_row::{finish_override, override_base, published_source};
+use super::stored_row::{override_base, published_source};
 use super::view::ExamView;
 use crate::error::RuleError;
 use crate::schedule::school_reads::SchoolReads;
+use crate::workspace::contracts::{ScheduleChange, Workspace};
 use crate::workspace::dates::Term;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -31,7 +31,7 @@ pub struct ExamLinkCourse {
 }
 
 pub fn exam_association(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
     course_id: Option<&str>,
@@ -61,9 +61,9 @@ pub fn exam_association(
         .courses
         .into_iter()
         .map(|course| ExamLinkCourse {
-            id: course.meta.id,
-            title: course.title,
-            code: course.code,
+            id: course.meta.id.clone(),
+            title: course.title.clone(),
+            code: course.code.clone(),
         })
         .collect();
     Ok(ExamAssociation { courses, conflicts })
@@ -73,31 +73,29 @@ pub fn exam_association(
 /// course. Choosing the course code matching would pick returns to automatic
 /// matching.
 pub fn linked_exam_override(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     key: &str,
     course_id: Option<&str>,
-) -> Result<Option<Value>, RuleError> {
+) -> Result<Option<ScheduleChange>, RuleError> {
     let (source, courses) =
         published_source(workspace, school, key)?.ok_or(RuleError::ExamUnavailable)?;
     if let Some(course_id) = course_id {
         require_link_course(&courses, course_id)?;
     }
-    linked_source_override(workspace, school, &source, course_id)
+    Ok(linked_source_override(workspace, school, &source, course_id))
 }
 
 pub(super) fn linked_source_override(
-    workspace: &Value,
+    workspace: &Workspace,
     school: &SchoolReads,
     source: &ExamView,
     course_id: Option<&str>,
-) -> Result<Option<Value>, RuleError> {
-    let mut row = override_base(workspace, school, source)?;
-    row.remove("courseId");
-    if course_id != source.course_id.as_deref() {
-        row.insert("courseId".into(), course_id.unwrap_or_default().into());
-    }
-    finish_override(row)
+) -> Option<ScheduleChange> {
+    let mut change = override_base(workspace, school, source);
+    let chosen = course_id != source.course_id.as_deref();
+    change.course_id = chosen.then(|| course_id.unwrap_or_default().to_owned());
+    change.if_personal()
 }
 
 fn require_link_course(courses: &TermCourses, course_id: &str) -> Result<(), RuleError> {

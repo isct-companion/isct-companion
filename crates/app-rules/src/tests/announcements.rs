@@ -58,9 +58,7 @@ fn alerts_show_most_severe_first_in_the_app_language() {
     });
     let alerts = [notice, critical];
     let shown = |locale: &str| {
-        let workspace =
-            serde_json::json!({"settings": {"locale": locale, "contentLanguage": "ja"}});
-        let view = view(&alerts, &workspace, &[], now, APP);
+        let view = view(&alerts, locale, &[], now, APP);
         assert_eq!(ids(&view), ["critical", "notice"]);
         let item = view.items.into_iter().nth(1).unwrap();
         (item.title, item.body, item.action.unwrap().label)

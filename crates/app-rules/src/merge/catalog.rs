@@ -2,151 +2,145 @@
 //! the quarters it is planned in.
 use crate::error::RuleError;
 use crate::schedule::course_rooms::slots;
-use crate::schedule::credits::total_credits;
-use crate::text::locale::{pick, ContentLanguage};
+use crate::text::locale::{ContentLanguage, Localized};
+use crate::workspace::contracts::{
+    Course, CourseNames, Meeting, Offering, ScheduleEntry, SourceProvider, SourceRef, SyncMeta,
+};
 use crate::workspace::periods::{clock_for_periods, TeachingPeriod};
-use crate::workspace::records::{array, string};
-use serde_json::{json, Value};
+use crate::workspace::school_records::LmsGridSlot;
 
 /// The quarters an offering is taught in, which are the ones it is planned
 /// into: 3Q–4Q goes into both.
-pub fn catalog_plan_terms(offering: &Value) -> Vec<String> {
-    let year = &offering["year"];
-    array(offering, "quarters")
-        .iter()
-        .filter_map(Value::as_str)
-        .map(|taught| format!("{year}-{taught}"))
+pub fn catalog_plan_terms(offering: &Offering) -> Vec<String> {
+    let quarters = offering.quarters.iter();
+    quarters
+        .map(|quarter| format!("{}-{}", offering.year, quarter.as_str()))
         .collect()
 }
 
 /// Meetings from the LMS timetable grid, with the syllabus room of the slot
 /// they overlap when known.
 pub(crate) fn meetings_from_grid(
-    grid: &Value,
-    syllabus: &Value,
+    grid: &[LmsGridSlot],
+    syllabus: &[Meeting],
     teaching_periods: &[TeachingPeriod],
-) -> Result<Value, RuleError> {
+) -> Result<Vec<Meeting>, RuleError> {
     let mut meetings = Vec::new();
-    for row in grid.as_array().into_iter().flatten() {
-        let day = row
-            .get("day")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "LMS timetable slot is missing its day".to_string())?;
-        let bounds = row.get("periods").and_then(Value::as_array);
-        let start = bounds
-            .and_then(|bounds| bounds.first())
-            .and_then(Value::as_u64)
-            .ok_or_else(|| "LMS timetable slot is missing its periods".to_string())?;
-        let end = bounds
-            .and_then(|bounds| bounds.get(1))
-            .and_then(Value::as_u64)
-            .unwrap_or(start);
-        let period = |value: u64| {
-            u8::try_from(value)
-                .ok()
-                .filter(|value| (1..=12).contains(value))
-                .ok_or_else(|| RuleError::from("LMS timetable periods must be within 1..12"))
-        };
-        let (from, to) = (period(start)?, period(end)?);
+    for slot in grid {
+        let (from, to) = slot.periods;
+        if ![from, to].iter().all(|period| (1..=12).contains(period)) {
+            return Err("LMS timetable periods must be within 1..12".into());
+        }
         if from > to {
             return Err("LMS timetable periods are out of order".into());
         }
-        let (start_time, end_time) = clock_for_periods(teaching_periods, [from, to])
-            .map_err(|error| RuleError::from(error.to_string()))?;
-        let twin = syllabus.as_array().into_iter().flatten().find(|meeting| {
-            meeting
-                .get("days")
-                .and_then(Value::as_array)
-                .is_some_and(|days| days.iter().any(|value| value.as_u64() == Some(day)))
-                && array(meeting, "periods")
+        let twin = syllabus.iter().find(|meeting| {
+            meeting.days.contains(&slot.day)
+                && meeting
+                    .periods
                     .iter()
-                    .filter_map(Value::as_u64)
-                    .any(|period| (start..=end).contains(&period))
+                    .any(|period| (from..=to).contains(period))
         });
-        meetings.push(json!({
-            "days":[day], "periods":(from..=to).collect::<Vec<_>>(),
-            "startTime":start_time, "endTime":end_time,
-            "room":twin.and_then(|twin| twin.get("room")).cloned().unwrap_or_else(|| json!(""))
-        }));
+        let room = twin.map_or_else(String::new, |twin| twin.room.clone());
+        meetings.push(weekly_meeting(slot.day, [from, to], room, teaching_periods));
     }
-    Ok(Value::Array(meetings))
+    Ok(meetings)
+}
+
+/// A meeting every week on `day`, at the clock of its periods. Those outside
+/// the teaching periods, which the catalog may name, have none: the course page
+/// tells such a meeting by its periods, and the timetable leaves it out.
+fn weekly_meeting(
+    day: u8,
+    periods: [u8; 2],
+    room: String,
+    teaching_periods: &[TeachingPeriod],
+) -> Meeting {
+    let clock = clock_for_periods(teaching_periods, periods);
+    let (start_time, end_time) = clock.unwrap_or_default();
+    Meeting {
+        days: vec![day],
+        periods: (periods[0]..=periods[1]).collect(),
+        start_time: start_time.to_owned(),
+        end_time: end_time.to_owned(),
+        term_ids: None,
+        room,
+        school_room: None,
+        valid_from: None,
+        valid_to: None,
+    }
 }
 
 /// Localized instructor names shared by the catalog description and school course projection.
-pub(crate) fn catalog_instructor_names(offering: &Value) -> Value {
-    let mut names = serde_json::Map::new();
-    for language in ["ja", "en"] {
-        let value = offering["instructors"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|name| name[language].as_str())
+pub(crate) fn catalog_instructor_names(offering: &Offering) -> Localized {
+    let joined = |language: fn(&Localized) -> &Option<String>| {
+        let names = offering.instructors.iter();
+        let names: Vec<_> = names
+            .filter_map(|name| language(name).as_deref())
             .filter(|name| !name.is_empty())
-            .collect::<Vec<_>>()
-            .join(" / ");
-        if !value.is_empty() {
-            names.insert(language.into(), value.into());
-        }
+            .collect();
+        (!names.is_empty()).then(|| names.join(" / "))
+    };
+    Localized {
+        ja: joined(|name| &name.ja),
+        en: joined(|name| &name.en),
     }
-    Value::Object(names)
 }
 
+/// The offering as a course of `term_id`, not saved yet: its id is
+/// `course_id`, and no one wrote it.
 pub fn planned_catalog_course(
-    offering: &Value,
+    offering: &Offering,
     course_id: &str,
     term_id: &str,
     language: ContentLanguage,
     teaching_periods: &[TeachingPeriod],
-) -> Result<Value, RuleError> {
-    let offering_id = string(offering, "id")?;
-    let total = total_credits(offering);
-    let instructor = offering
-        .get("instructors")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|value| pick(Some(value), language))
-        .collect::<Vec<_>>()
-        .join(" / ");
-    Ok(json!({
-        "id":course_id, "kind":"course", "termId":term_id, "offeringId":offering_id,
-        "names":{"title":offering.get("title"),"instructor":catalog_instructor_names(offering)},
-        "code":offering.get("code").and_then(Value::as_str).unwrap_or_default(),
-        "title":pick(offering.get("title"), language).unwrap_or_default(), "instructor":instructor, "credits":total,
-        "creditSplit":offering["credits"],
-        "instructionLanguage":normalize_language(offering.get("instructionLanguage").and_then(Value::as_str)),
-        "color":"#556b8d", "meetings":catalog_meetings(offering, teaching_periods)?,
-        "url":offering.get("syllabusUrl"),
-        "source":{"provider":"kyomu","externalId":offering_id}
-    }))
+) -> Course {
+    let offering_id = &offering.meta.id;
+    let instructors = offering.instructors.iter();
+    let instructors: Vec<_> = instructors.filter_map(|name| name.pick(language)).collect();
+    let title = offering.title.pick(language).unwrap_or_default();
+    Course {
+        meta: SyncMeta {
+            id: course_id.to_owned(),
+            ..SyncMeta::default()
+        },
+        kind: "course".into(),
+        term_id: term_id.to_owned(),
+        source_key: None,
+        offering_id: Some(offering_id.clone()),
+        names: Some(CourseNames {
+            title: offering.title.clone(),
+            instructor: catalog_instructor_names(offering),
+        }),
+        lms_course_id: None,
+        code: offering.code.clone(),
+        title: title.to_owned(),
+        instructor: instructors.join(" / "),
+        credits: offering.credits.total(),
+        credit_split: offering.credits.clone(),
+        instruction_language: offering.instruction_language.into(),
+        color: "#556b8d".into(),
+        meetings: catalog_meetings(offering, teaching_periods),
+        source: SourceRef {
+            external_id: Some(offering_id.clone()),
+            ..SourceRef::of(SourceProvider::Kyomu)
+        },
+        overrides: None,
+        url: Some(offering.syllabus_url.clone()),
+        last_seen_at: None,
+        missing_since: None,
+    }
 }
 
 /// The offering's weekly slots, each with its rooms as the syllabus prints
 /// them.
-pub fn catalog_meetings(
-    offering: &Value,
-    teaching_periods: &[TeachingPeriod],
-) -> Result<Value, RuleError> {
+pub fn catalog_meetings(offering: &Offering, teaching_periods: &[TeachingPeriod]) -> Vec<Meeting> {
     let mut meetings = Vec::new();
     for (entry, room) in slots(offering) {
-        if entry.get("kind").and_then(Value::as_str) != Some("weekly") {
-            continue;
+        if let ScheduleEntry::Weekly { day, periods: (from, to), .. } = entry {
+            meetings.push(weekly_meeting(*day, [*from, *to], room, teaching_periods));
         }
-        let day = &entry["day"];
-        let bounds: [u8; 2] = serde_json::from_value(entry["periods"].clone())?;
-        let periods: Vec<_> = (bounds[0]..=bounds[1]).collect();
-        let (start_time, end_time) = clock_for_periods(teaching_periods, bounds)
-            .map_err(|error| RuleError::from(error.to_string()))?;
-        meetings.push(json!({"days":[day],"periods":periods,"startTime":start_time,"endTime":end_time,"room":room}));
     }
-    Ok(Value::Array(meetings))
-}
-
-fn normalize_language(value: Option<&str>) -> &'static str {
-    match value.unwrap_or_default().to_ascii_lowercase().as_str() {
-        "ja" | "japanese" | "日本語" => "ja",
-        "en" | "english" | "英語" => "en",
-        "ja-en" => "ja-en",
-        _ => "other",
-    }
+    meetings
 }

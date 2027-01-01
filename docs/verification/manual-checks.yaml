@@ -322,6 +322,8 @@ checks:
       - crates/app-school/src/session/**
       - crates/app-school/src/pages/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
       - apps/desktop/src/pages/settings/SchoolAccounts.tsx
       - apps/desktop/src/pages/settings/SchoolAccount.tsx
       - apps/desktop/src/pages/settings/use-school-account.ts
@@ -439,7 +441,10 @@ checks:
       - crates/app-school/src/session/cookies.rs
       - crates/app-infra/src/web_view/stores.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
       - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
     verified: null
@@ -575,11 +580,15 @@ checks:
     covers:
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
-      - crates/app-school/src/session/site.rs
-      - crates/app-school/src/moodle/validate.rs
+      - crates/app-school/src/session/site/**
+      - crates/app-school/src/moodle/enrolment.rs
+      - crates/app-school/src/moodle/timetable.rs
+      - crates/app-school/src/moodle/calendar.rs
+      - crates/app-school/src/moodle/outline.rs
+      - crates/app-school/src/moodle/coursework.rs
       - crates/app-school/src/pages/lms/**
       - crates/app-school/src/moodle/reader.rs
-      - crates/app-school/src/moodle/ajax.rs
+      - crates/app-school/src/moodle/ajax/**
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
       - crates/app-local/src/store/school_projection.rs
@@ -699,11 +708,20 @@ checks:
       parsing and mapping are covered by the net::moodle unit tests.
     covers:
       - crates/app-school/src/moodle/mod.rs
-      - crates/app-school/src/moodle/reader.rs
-      - crates/app-school/src/moodle/mapping.rs
+      - crates/app-school/src/moodle/client.rs
       - crates/app-school/src/moodle/token.rs
-      - crates/app-school/src/moodle/rest.rs
-      - crates/app-school/src/moodle/ajax.rs
+      - crates/app-school/src/moodle/error.rs
+      - crates/app-school/src/moodle/reader.rs
+      - crates/app-school/src/moodle/enrolment.rs
+      - crates/app-school/src/moodle/timetable.rs
+      - crates/app-school/src/moodle/calendar.rs
+      - crates/app-school/src/moodle/outline.rs
+      - crates/app-school/src/moodle/coursework.rs
+      - crates/app-school/src/moodle/forum.rs
+      - crates/app-school/src/moodle/links.rs
+      - crates/app-school/src/moodle/launch.rs
+      - crates/app-school/src/moodle/rest/**
+      - crates/app-school/src/moodle/ajax/**
       - crates/app-school/src/session/auth/mod.rs
       - crates/app-school/src/session/auth/device_items.rs
       - crates/app-school/src/session/auth/matrix.rs
@@ -796,10 +814,14 @@ checks:
       - crates/app-jobs/src/school/kyomu.rs
       - crates/app-jobs/src/school/sessions.rs
       - crates/app-jobs/src/status/snapshot.rs
+      - crates/app-jobs/src/status/attention.rs
       - crates/app-school/src/session/**
       - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/client.rs
+      - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/error.rs
       - crates/app-school/src/moodle/reader.rs
-      - crates/app-school/src/moodle/rest.rs
+      - crates/app-school/src/moodle/rest/**
     verified: null
 
   - id: IDENTITY-FIRST-YEAR-GATE
@@ -1409,6 +1431,9 @@ checks:
       - apps/desktop/src/pages/settings/use-school-account.ts
       - apps/desktop/src/pages/settings/MatrixEditor.tsx
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src-tauri/src/commands/matrix_camera.rs
       - apps/desktop/src-tauri/Info.plist
       - apps/desktop/src-tauri/Entitlements.plist
@@ -1732,7 +1757,11 @@ checks:
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src/pages/web/WebPage.tsx
       - apps/desktop/src/pages/web/use-web-site.ts
@@ -1856,6 +1885,7 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
       - apps/desktop/src/pages/web/WebPage.tsx
       - apps/desktop/src/pages/web/use-web-site.ts
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
@@ -2075,11 +2105,15 @@ checks:
       headless suite runs.
     covers:
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src-tauri/src/native_dialog.rs
       - apps/desktop/src-tauri/src/school_web.rs
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_webview2/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
       - apps/desktop/src-tauri/src/school_downloads.rs
       - apps/desktop/src-tauri/src/commands/backup.rs
       - apps/desktop/src-tauri/src/lms_files.rs
@@ -2139,6 +2173,9 @@ checks:
       - apps/desktop/src-tauri/src/window_close_macos.rs
       - apps/desktop/src-tauri/src/window_close_windows.rs
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src/pages/settings/GeneralSettings.tsx
     verified: null
 
@@ -2278,6 +2315,9 @@ checks:
       - apps/desktop/src/pages/lectures/LectureWorkspacePage.tsx
       - apps/desktop/src/features/lms/LmsReader.tsx
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
     verified: null
 
   - id: DESKTOP-CAMPUS-PRINTER-QUEUE
@@ -2451,6 +2491,9 @@ checks:
       real print dialogs, the campus network, and the printer's billing page.
     covers:
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src-tauri/src/plugins/campus_printer/queue.rs
       - apps/desktop/src/pages/tools/CampusPrinter.tsx
       - crates/tool-printer/src/spooler.rs
@@ -2663,7 +2706,10 @@ checks:
       - crates/tool-vpn/src/tests/protocol.rs
       - crates/app-school/src/tests/school__vpn.rs
       - crates/app-school/src/tests/school__session__f5.rs
-      - crates/app-school/src/vpn.rs
+      - crates/app-school/src/vpn/mod.rs
+      - crates/app-school/src/vpn/error.rs
+      - crates/app-school/src/vpn/attempts.rs
+      - crates/app-school/src/vpn/publishers.rs
       - crates/app-school/src/session/f5.rs
       - crates/app-school/src/session/vpn.rs
       - crates/app-school/src/tests/school__session__vpn.rs
@@ -2940,6 +2986,7 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/agent_clients/**
       - apps/desktop/src-tauri/src/agent_server.rs
+      - apps/desktop/src-tauri/src/agent_token.rs
       - apps/desktop/src/pages/settings/AgentSettings.tsx
       - crates/app-core/src/agent/**
     verified:
@@ -3047,6 +3094,7 @@ checks:
       - crates/app-core/src/agent/submissions.rs
       - crates/app-core/src/agent_access.rs
       - apps/desktop/src-tauri/src/agent_server.rs
+      - apps/desktop/src-tauri/src/agent_token.rs
       - apps/desktop/src/pages/settings/AgentSettings.tsx
     verified: null
 
@@ -3248,7 +3296,6 @@ checks:
       - apps/desktop/src/features/reader/use-pdf-find.ts
       - apps/desktop/src/features/reader/TextDocument.tsx
       - apps/desktop/src/features/lms/OfficialLmsView.tsx
-      - apps/desktop/src/features/reader/_reader.scss
       - apps/desktop/src/features/reader/_reader.scss
       - apps/desktop/vite.config.ts
       - apps/desktop/src-tauri/src/school_downloads.rs
@@ -3578,6 +3625,7 @@ checks:
       - crates/app-jobs/src/sync/driver.rs
       - crates/app-jobs/src/sync/runs.rs
       - crates/app-jobs/src/sync/mod.rs
+      - crates/app-jobs/src/sync/planning.rs
     verified: null
 
   - id: DESKTOP-PLANNING-PANEL
@@ -3724,6 +3772,9 @@ checks:
       - apps/desktop/src/pages/courses/use-finder-selection.ts
       - crates/app-core/src/workspace/mod.rs
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src-tauri/src/commands/read_models.rs
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/finder/mod.rs
@@ -4159,6 +4210,9 @@ checks:
     covers:
       - crates/app-local/src/store/migrations.rs
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - scripts/desktop/desktop-release.mjs
       - .github/workflows/desktop-build.yml
       - .github/workflows/desktop-release.yml
@@ -4342,6 +4396,7 @@ checks:
       - apps/desktop/src/features/lms/LmsAssignmentCard.tsx
       - apps/desktop/src-tauri/src/school_webkit/**
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
       - crates/app-local/src/files/workspaces.rs
     verified: null
 
@@ -4414,8 +4469,14 @@ checks:
       window is in the background. The typed missing-folder path itself is
       covered by the workspace Core tests and the lms-workspace e2e suite.
     covers:
-      - crates/app-school/src/pages/lms/content.rs
-      - crates/app-school/src/moodle/mapping.rs
+      - crates/app-school/src/pages/lms/work.rs
+      - crates/app-school/src/moodle/enrolment.rs
+      - crates/app-school/src/moodle/timetable.rs
+      - crates/app-school/src/moodle/calendar.rs
+      - crates/app-school/src/moodle/outline.rs
+      - crates/app-school/src/moodle/coursework.rs
+      - crates/app-school/src/moodle/forum.rs
+      - crates/app-school/src/moodle/links.rs
       - apps/desktop/src/features/lms/AssignmentWorkspaceCard.tsx
     verified: null
 
@@ -4595,7 +4656,7 @@ checks:
     covers:
       - crates/app-jobs/src/school/lms.rs
       - crates/app-local/src/ingest/subscriptions/courses.rs
-      - crates/app-school/src/pages/kyomu/student_pages.rs
+      - crates/app-school/src/pages/kyomu/**
       - crates/app-school/src/kyomu.rs
       - crates/app-core/src/read_models/finder.rs
       - crates/app-rules/src/school/syllabus.rs
@@ -4637,6 +4698,9 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/desktop_updates.rs
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src-tauri/tauri.conf.json
     verified:
       version: 1.0.1-dev.1
@@ -4691,6 +4755,9 @@ checks:
     covers:
       - apps/desktop/src-tauri/src/desktop_updates.rs
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src/app/use-desktop-updates.ts
       - apps/desktop/src/stores/app-update.ts
       - apps/desktop/src/pages/about/AboutPage.tsx
@@ -4747,9 +4814,12 @@ checks:
     why_manual: Needs a real school account, a Windows PC with WebView2 and the
       Windows certificate verifier, which no headless suite has.
     covers:
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/site/**
       - crates/app-infra/src/http/tls.rs
       - crates/app-school/src/moodle/mod.rs
+      - crates/app-school/src/moodle/client.rs
+      - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/error.rs
       - crates/app-school/src/kyomu.rs
     verified: null
 
@@ -4794,7 +4864,7 @@ checks:
       store. The one-recovery rule is Core's, but no headless suite holds a
       real school session.
     covers:
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/site/**
       - crates/app-school/src/files/downloads/mod.rs
       - crates/app-school/src/files/downloads/error.rs
       - crates/app-school/src/files/downloads/operations.rs
@@ -4802,6 +4872,8 @@ checks:
       - crates/app-jobs/src/school/lms.rs
       - crates/app-jobs/src/school/sessions.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
     verified: null
 
 
@@ -4884,6 +4956,8 @@ checks:
       - crates/app-school/src/session/**
       - crates/app-school/src/pages/login.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
     verified: null
 
@@ -4978,7 +5052,10 @@ checks:
       - crates/app-school/src/session/presentation.rs
       - crates/app-school/src/session/store.rs
       - crates/app-school/src/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/visit.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
     verified: null
 
   - id: SCHOOL-WEB-RELOAD-SIGN-IN
@@ -5060,9 +5137,11 @@ checks:
       page Reload reopens are in the Core web operation suite.
     covers:
       - crates/app-school/src/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/visit.rs
       - crates/app-school/src/browser/engine/reports.rs
       - crates/app-school/src/browser/engine/toolbar.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
       - apps/desktop/src/features/school-web/SchoolWebControls.tsx
       - apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift
       - apps/android/app/src/main/java/app/isctcompanion/core/SchoolBrowserHost.kt
@@ -5128,6 +5207,9 @@ checks:
       - crates/app-core/src/facade/background.rs
       - crates/app-core/src/facade/school.rs
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/ios/IsctCompanion/Core/AppModel.swift
       - apps/android/app/src/main/java/app/isctcompanion/App.kt
       - apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt
@@ -5198,6 +5280,8 @@ checks:
     covers:
       - crates/app-infra/src/web_view/stores.rs
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
       - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt
@@ -5248,6 +5332,8 @@ checks:
       carry over to another engine.
     covers:
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
       - apps/desktop/src-tauri/src/school_webview2/**
     verified: null
 
@@ -5476,6 +5562,7 @@ checks:
       - apps/desktop/src-tauri/src/commands/workspace.rs
       - apps/desktop/src-tauri/src/lms_files.rs
       - apps/desktop/src-tauri/src/agent_server.rs
+      - apps/desktop/src-tauri/src/agent_token.rs
       - crates/app-local/src/store/mod.rs
       - crates/app-local/src/store/workspace_write.rs
       - crates/app-core/src/facade/relay.rs
@@ -8321,8 +8408,10 @@ checks:
     covers:
       - crates/app-infra/src/http/tls.rs
       - crates/app-school/src/hosts.rs
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/site/**
       - apps/desktop/src-tauri/src/school_cookies.rs
+      - apps/desktop/src-tauri/src/school_cookies_macos.rs
+      - apps/desktop/src-tauri/src/school_cookies_windows.rs
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
       - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
     verified: null
@@ -8703,6 +8792,9 @@ checks:
       headless DOM nor a page screenshot contains it.
     covers:
       - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/startup.rs
+      - apps/desktop/src-tauri/src/main_window.rs
+      - apps/desktop/src-tauri/src/exit.rs
       - apps/desktop/src/app/use-appearance.ts
     verified: null
   - id: DESKTOP-NATIVE-CHROME
@@ -9340,7 +9432,7 @@ checks:
       Needs the live Extic second factor; Core has no scripted school
       (approach/ios-device-verification).
     covers:
-      - crates/app-school/src/session/login.rs
+      - crates/app-school/src/session/login/**
     verified: null
 
   - id: SCHOOL-SIGN-IN-MAINTENANCE
@@ -9386,12 +9478,15 @@ checks:
     covers:
       - crates/app-school/src/pages/mod.rs
       - crates/app-school/src/pages/lms/mod.rs
-      - crates/app-school/src/session/login.rs
-      - crates/app-school/src/session/site.rs
+      - crates/app-school/src/session/login/**
+      - crates/app-school/src/session/site/**
       - crates/app-school/src/session/walk.rs
       - crates/app-school/src/moodle/mod.rs
-      - crates/app-school/src/moodle/ajax.rs
-      - crates/app-school/src/moodle/rest.rs
+      - crates/app-school/src/moodle/client.rs
+      - crates/app-school/src/moodle/token.rs
+      - crates/app-school/src/moodle/error.rs
+      - crates/app-school/src/moodle/ajax/**
+      - crates/app-school/src/moodle/rest/**
       - crates/app-school/src/moodle/submission/**
       - crates/app-school/src/kyomu.rs
     verified: null
@@ -9468,7 +9563,9 @@ checks:
     covers:
       - crates/app-school/src/browser/engine/presentation.rs
       - crates/app-school/src/browser/engine/operation.rs
+      - crates/app-school/src/browser/engine/visit.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
     verified: null
 
   - id: SCHOOL-CONNECT-OUTCOMES
@@ -9594,6 +9691,7 @@ checks:
       - crates/app-school/src/browser/engine/otp.rs
       - crates/app-school/src/session/auth/otp_enrollment.rs
       - apps/desktop/src-tauri/src/school_browser_native.rs
+      - apps/desktop/src-tauri/src/school_browser_native/**
       - crates/app-ffi/src/ports/browser.rs
       - crates/app-ffi/src/session.rs
       - apps/ios/IsctCompanion/Core/SchoolBrowserHost.swift
@@ -9887,12 +9985,12 @@ checks:
       - apps/desktop/src-tauri/src/commands/workspace.rs
       - apps/desktop/src-tauri/src/lms_files.rs
       - apps/desktop/src-tauri/src/agent_server.rs
+      - apps/desktop/src-tauri/src/agent_token.rs
       - crates/app-local/src/store/mod.rs
       - crates/app-local/src/store/workspace_write.rs
       - crates/app-jobs/src/runtime.rs
       - crates/app-local/src/files/notes.rs
       - apps/desktop/src-tauri/src/commands/backup.rs
-      - apps/desktop/src/stores/workspace.ts
       - crates/app-local/src/ingest/lms.rs
       - crates/app-rules/src/school/lms.rs
     verified: null

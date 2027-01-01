@@ -152,19 +152,10 @@ pub(crate) fn encrypt(payload: &str, password: &str) -> Result<Vec<u8>, Credenti
     random
         .fill(&mut nonce)
         .map_err(|_| CredentialEncryptionError::RandomUnavailable)?;
-    encrypt_with_parameters(payload, password, salt, nonce)
+    encrypt_with_parameters(payload.as_bytes(), password, salt, nonce)
 }
 
 fn encrypt_with_parameters(
-    payload: &str,
-    password: &str,
-    salt: [u8; SALT_BYTES],
-    nonce: [u8; NONCE_BYTES],
-) -> Result<Vec<u8>, CredentialEncryptionError> {
-    encrypt_bytes_with_parameters(payload.as_bytes(), password, salt, nonce)
-}
-
-fn encrypt_bytes_with_parameters(
     payload: &[u8],
     password: &str,
     salt: [u8; SALT_BYTES],

@@ -1,6 +1,5 @@
 //! The database half of a reset (`docs/data-ownership.md`).
-//! School caches are the cache and sync tables, whole, plus the settings rows
-//! below; the rest of the user tables belongs to the person.
+//! School identity belongs to the same reset as the other school caches.
 
 use super::*;
 
@@ -11,11 +10,6 @@ pub struct Cleared {
     pub bytes: u64,
 }
 
-/// Settings rows a school read writes: the 教務 academic identity and the
-/// course-search filters captured per year. Every other settings row is the
-/// person's or the device's.
-const CACHE_SETTINGS: &str = "key='kyomuAcademicIdentity' OR key LIKE 'kyomuSearchOptions:%'";
-
 fn rows_in(connection: &Connection, tables: &[&str]) -> Result<u64, DataError> {
     let mut rows = 0;
     for table in tables {
@@ -25,15 +19,6 @@ fn rows_in(connection: &Connection, tables: &[&str]) -> Result<u64, DataError> {
             .map_err(DataError::from)?;
     }
     Ok(rows)
-}
-
-fn cache_setting_rows(connection: &Connection) -> Result<u64, DataError> {
-    connection
-        .query_row(&format!("SELECT COUNT(*) FROM settings WHERE {CACHE_SETTINGS}"), [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .map(|count| count.max(0) as u64)
-        .map_err(DataError::from)
 }
 
 /// Bytes the used pages of the store hold, free pages excluded: what emptying
@@ -88,8 +73,6 @@ fn estimate(connection: &Connection, everything: bool) -> Result<Cleared, DataEr
     if everything {
         cleared.rows += rows_in(connection, migrations::USER_TABLES)?;
         cleared.bytes = used_bytes(connection)?;
-    } else {
-        cleared.rows += cache_setting_rows(connection)?;
     }
     Ok(cleared)
 }
@@ -128,21 +111,11 @@ impl DataStore {
         Ok(before.saturating_sub(cache_bytes(&writer)?))
     }
 
-    /// Empties the cache and sync tables, then deletes the cache settings
-    /// rows. Plans, notes, marks,
-    /// overrides, subscriptions, tasks and settings stay. Shells hear the change
-    /// through [`DataStore::announce`] once admission reopens.
+    /// Empties all school data in one transaction. Personal data stays.
     pub fn clear_school_caches(&self) -> Result<Cleared, DataError> {
         let rows = cache_rows(&*self.open()?)?;
         let bytes = self.rebuild_cache()?;
-        let settings = self.write(None, |transaction| {
-            let settings = cache_setting_rows(transaction)?;
-            transaction
-                .execute(&format!("DELETE FROM settings WHERE {CACHE_SETTINGS}"), [])
-                .map_err(DataError::from)?;
-            Ok::<_, DataError>(settings)
-        })?;
-        Ok(Cleared { rows: rows + settings, bytes })
+        Ok(Cleared { rows, bytes })
     }
 
     /// Empties the cache and sync tables, then deletes every user row,
@@ -182,7 +155,8 @@ impl DataStore {
     /// Publishes a change committed without a source, once the caller is
     /// ready for shells to read it. A reset may have changed any table.
     pub fn announce(&self, source: WorkspaceChangeSource) {
-        let tables = migrations::all_tables();
+        let mut tables = migrations::all_tables();
+        tables.insert("settings".into());
         let writer = self.connections.writer();
         self.committed_tables(&tables);
         let seq = self.commit_seq();

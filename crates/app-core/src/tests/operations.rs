@@ -1,4 +1,5 @@
-use super::*;
+use super::{accounts::ask_credentials, *};
+use app_school::session::auth::{SchoolAuthProfile, MATRIX_ROWS};
 use std::collections::BTreeSet;
 
 /// Where a command of the desktop's IPC or a method of the phone SDK stands.
@@ -217,7 +218,8 @@ impl Person for Typist {
 #[test]
 fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
     let science = Typist::new(&["password", "JBSW Y3DP EHPK 3PXP"]);
-    let typed_in = typed(&science, SchoolAuthProfile::Science, Some("person".to_owned())).unwrap();
+    let typed_in =
+        ask_credentials(&science, SchoolAuthProfile::Science, Some("person".to_owned())).unwrap();
     assert_eq!(typed_in.username, "person");
     assert_eq!(typed_in.password, "password");
     assert_eq!(typed_in.otp_secret, "JBSWY3DPEHPK3PXP");
@@ -235,13 +237,13 @@ fn a_sign_in_asks_for_its_secrets_and_takes_the_matrix_row_by_row() {
     let card =
         |rows: [&'static str; 7]| Typist::new(&[&["25B00000", "password"][..], &rows].concat());
     let tokyo_tech = card(rows);
-    let typed_in = typed(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).unwrap();
+    let typed_in = ask_credentials(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).unwrap();
     assert_eq!(typed_in.matrix, rows.concat().replace(' ', ""));
 
     let mut short = rows;
     short[0] = "ABC";
     let tokyo_tech = card(short);
-    assert!(typed(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).is_err());
+    assert!(ask_credentials(&tokyo_tech, SchoolAuthProfile::TokyoTech, None).is_err());
     assert_eq!(tokyo_tech.asked().last(), Some(&Question::MatrixRow(MATRIX_ROWS)));
 }
 

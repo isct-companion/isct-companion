@@ -1,3 +1,5 @@
+//! The Mac's widgets: the snapshot they read from the app group, and the links
+//! they open.
 use app_core::{
     ports::{WidgetError, WidgetPort},
     views::{WidgetDestination, WidgetKind, WidgetRoute},

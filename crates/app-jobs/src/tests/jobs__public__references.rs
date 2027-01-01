@@ -104,7 +104,7 @@ async fn isct_data_the_study_guide_follows_the_admission_year_and_stays_fresh_fo
     // No admission year: the guide is not read, and no other cohort's
     // guide stands in for it.
     let followed_kinds = |store: &DataStore| {
-        followed(&store.load_workspace().unwrap())
+        followed(&store.load_reads().unwrap().0)
             .into_iter()
             .filter_map(|(kind, scope)| Some((kind, scope.year()?)))
             .collect::<Vec<_>>()
@@ -157,14 +157,14 @@ fn selected_term_and_disabled_subscriptions_determine_what_is_read() {
         .put_workspace_setting("selectedTerm", json!("2031-1Q"))
         .unwrap();
     store.put_user_record("subscriptions",json!({"id":"subscription:public:calendar","kind":"calendar","enabled":false,"url":PUBLIC_INDEX})).unwrap();
-    let workspace = store.load_workspace().unwrap();
+    let (workspace, _) = store.load_reads().unwrap();
     let keys = followed(&workspace);
     assert!(!keys.iter().any(|(kind, _)| kind == "calendar"));
     assert!(keys.iter().any(|(kind, _)| kind == "exams"));
     assert!(keys
         .iter()
         .any(|(kind, scope)| kind == COURSES_KIND && scope.year() == Some(2031)));
-    assert_eq!(subscription_views(&workspace)["calendar"]["year"], 2031);
+    assert_eq!(subscription_views(&workspace, &Default::default())["calendar"].year, Some(2031));
 }
 
 /// The Isct-Data lane's pause and backoff, and the demo's network gate, key on

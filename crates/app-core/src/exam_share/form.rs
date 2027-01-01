@@ -1,13 +1,9 @@
 //! The past-exams forms: the values they offer, read from the service's
 //! `client-config`, and how an upload draft stays consistent as it is edited.
 //! The service checks every form; nothing here repeats its rules.
-use super::{
-    ExamAnswerSource as Source, ExamChoices, ExamError, ExamLimits, ExamOccasion as Occasion,
-    ExamReportReason, ExamRole as Role, ExamRoleChoice, ExamTeacher, ExamUploadDraft,
-    ExamUploadForm, ExamUploadSubject,
-};
-use serde::{de::DeserializeOwned, Deserialize};
-use serde_json::Value;
+use super::*;
+use super::{ExamAnswerSource as Source, ExamOccasion as Occasion, ExamRole as Role};
+use app_rules::error::Coded;
 use std::collections::HashSet;
 
 /// The parts of `client-config` the forms read. A list or limit the service
@@ -114,20 +110,13 @@ pub(super) fn build(codes: Codes, limits: ExamLimits) -> Result<ExamChoices, Exa
 /// source only for an answer, `unknown` until picked; no teachers for a
 /// material common to all.
 pub(super) fn normalize(draft: &mut ExamUploadDraft, choices: &ExamChoices) {
-    let allowed = match choices
-        .roles
-        .iter()
-        .find(|choice| choice.role == draft.role)
-    {
-        Some(allowed) => allowed,
-        None => match choices.roles.first() {
-            Some(first) => {
-                draft.role = first.role;
-                first
-            }
-            None => return,
-        },
+    let mut roles = choices.roles.iter();
+    let offered = roles.find(|choice| choice.role == draft.role);
+    let Some(allowed) = offered.or(choices.roles.first()) else {
+        return;
     };
+    draft.role = allowed.role;
+
     if let [only] = allowed.occasions.as_slice() {
         draft.occasion = Some(*only);
     } else if draft
@@ -240,4 +229,96 @@ pub(super) fn distinct_teachers<'a>(
         .filter(|teacher| seen.insert(teacher.id.clone()))
         .cloned()
         .collect()
+}
+
+/// Check the staged file selection against `limit`, the service's size for
+/// one material when known, without preparing a PDF or contacting the
+/// service. The service checks the draft when it is sent.
+pub(super) fn upload_readiness(
+    files: &[ExamUploadFile],
+    limit: Option<u64>,
+) -> ExamUploadReadiness {
+    let reason_key = upload_file::validate_selection(files, limit.unwrap_or(u64::MAX))
+        .err()
+        .map(|error| format!("error.{}", error.code().name()));
+    ExamUploadReadiness { reason_key }
+}
+
+impl Turn<'_> {
+    pub(super) async fn upload_form(
+        &mut self,
+        start: ExamUploadStart,
+        language: ContentLanguage,
+    ) -> Result<ExamUploadForm, ExamError> {
+        let (code, request) = match start {
+            ExamUploadStart::Subject { code } => (code, None),
+            ExamUploadStart::Request { request } if request.status == "open" => {
+                (request.subject.code.clone(), Some(request))
+            }
+            ExamUploadStart::Request { .. } => return Err(ExamError::InvalidInput),
+        };
+        let choices = self.share.choices().await?;
+        let subject = self.upload_subject(&code, language).await?;
+
+        let mut draft = empty_draft(&choices)?;
+        if let Some(request) = &request {
+            let teachers = request.teachers.iter();
+            draft.teacher_ids = teachers.map(|teacher| teacher.id.clone()).collect();
+            draft.academic_year = request.academic_year;
+            draft.occasion = request.occasion;
+            draft.role = request.wanted_role.unwrap_or(draft.role);
+            draft.request_id = Some(request.id.clone());
+        }
+        let mut form = ExamUploadForm {
+            draft,
+            subjects: vec![subject],
+            teachers: vec![],
+            request,
+        };
+        settle(&mut form, &choices);
+        Ok(form)
+    }
+
+    pub(super) async fn edit_upload(
+        &mut self,
+        mut form: ExamUploadForm,
+        edit: ExamUploadEdit,
+        language: ContentLanguage,
+    ) -> Result<ExamUploadForm, ExamError> {
+        let choices = self.share.choices().await?;
+        match edit {
+            ExamUploadEdit::AddSubject { code } => {
+                let subject = self.upload_subject(&code, language).await?;
+                add_subject(&mut form, subject, &choices);
+            }
+            ExamUploadEdit::RemoveSubject { code } => remove_subject(&mut form, &code, &choices)?,
+            ExamUploadEdit::Role { role } => {
+                form.draft.role = role;
+                normalize(&mut form.draft, &choices);
+            }
+        }
+        Ok(form)
+    }
+}
+
+/// What an upload form starts from: the first of the choices the service
+/// lists, and the rest for the person to fill in.
+fn empty_draft(choices: &ExamChoices) -> Result<ExamUploadDraft, ExamError> {
+    Ok(ExamUploadDraft {
+        subject_codes: vec![],
+        teacher_ids: vec![],
+        new_teachers: vec![],
+        all_teachers: false,
+        academic_year: None,
+        occasion: None,
+        occasion_text: String::new(),
+        occasion_number: 0,
+        variant: String::new(),
+        role: choices.roles.first().ok_or(ExamError::Unsupported)?.role,
+        role_text: String::new(),
+        provenance: *choices.provenances.first().ok_or(ExamError::Unsupported)?,
+        answer_source: None,
+        note: String::new(),
+        request_id: None,
+    })
 }

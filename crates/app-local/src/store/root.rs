@@ -24,9 +24,10 @@
 //! generations go in low-frequency maintenance ([`StoreRoot::collect_retired`]).
 //! Every path comes from [`StorePaths`].
 //!
-//! The user tables are not migrated in place: another user format is refused
-//! with the file intact. School tables of another format are only fetched data,
-//! so they are dropped and created empty in one transaction of the store.
+//! A known older format of the user tables is upgraded in place
+//! (`migrations::upgrade_user`); any other is refused with the file intact.
+//! School tables of another format are only fetched data, so they are dropped
+//! and created empty in one transaction of the store.
 //!
 //! A folder with no active store gets a new, empty one; files of the layouts
 //! before 1.4.0 are not read. A database file is never renamed over another: a
@@ -310,7 +311,7 @@ impl StoreRoot {
             if !path.is_file() {
                 return Err(StoreOpenError::RecoveryRequired { store: StoreKind::Store });
             }
-            self.created = make_school_current(&path)?;
+            self.created = make_store_current(&path)?;
             self.paths.store = directory;
             return Ok(());
         }
@@ -475,7 +476,7 @@ pub(crate) fn file_version(path: &Path) -> Result<i64, rusqlite::Error> {
 /// Upgrades an older, known user format and this build's older school tables
 /// in place. Other school caches are rebuilt transactionally. A user format
 /// this build does not know, a newer one included, is refused.
-fn make_school_current(path: &Path) -> Result<bool, StoreOpenError> {
+fn make_store_current(path: &Path) -> Result<bool, StoreOpenError> {
     let mut connection = Connection::open(path)?;
     connection.busy_timeout(Duration::from_secs(5))?;
     let transaction =
@@ -490,22 +491,29 @@ fn make_school_current(path: &Path) -> Result<bool, StoreOpenError> {
             expected: migrations::USER_SCHEMA_VERSION,
         });
     }
+    let school_changed = school != migrations::SCHOOL_SCHEMA_VERSION;
+    let rebuilt = school_changed && !migrations::upgrade_school(&transaction, school)?;
+    if rebuilt {
+        migrations::recreate_cache(&transaction)?;
+    }
+    // Check the checkpoint and every pending change against the new tables
+    // before committing. An uninitialized empty store gets its defaults later.
+    if upgraded && super::read_setting(&transaction, "deviceId")?.is_some() {
+        super::user_document::ensure(&transaction)?;
+    }
+    transaction.commit()?;
     if upgraded {
         log::info!(target: "app_local::store", "User tables of format {user} were upgraded in place");
     }
-    if school == migrations::SCHOOL_SCHEMA_VERSION {
-        transaction.commit()?;
-        return Ok(false);
+    if school_changed {
+        let action = if rebuilt {
+            "emptied"
+        } else {
+            "upgraded in place"
+        };
+        log::info!(target: "app_local::store", "School tables of format {school} were {action}");
     }
-    if migrations::upgrade_school(&transaction, school)? {
-        transaction.commit()?;
-        log::info!(target: "app_local::store", "School tables of format {school} were upgraded in place");
-        return Ok(false);
-    }
-    migrations::recreate_cache(&transaction)?;
-    transaction.commit()?;
-    log::info!(target: "app_local::store", "School tables of format {school} were emptied");
-    Ok(true)
+    Ok(rebuilt)
 }
 
 /// A candidate's files are synced before the index can name it; a failed

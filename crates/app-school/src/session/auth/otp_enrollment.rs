@@ -29,6 +29,12 @@ struct EnrollmentOtp {
     base: Option<String>,
 }
 
+/// A one-time password setup and the account it is for.
+pub(super) struct AccountOtp {
+    pub(super) username: String,
+    pub(super) secret: String,
+}
+
 impl SchoolAuthService {
     fn read_enrollment(&self, account: &str) -> Result<Option<EnrollmentOtp>, SchoolAuthError> {
         self.vault
@@ -54,10 +60,13 @@ impl SchoolAuthService {
         Ok(())
     }
 
-    pub(super) fn enrolled_otp(&self) -> Result<Option<(String, String)>, SchoolAuthError> {
-        Ok(self
-            .read_enrollment(SAVED_OTP_ACCOUNT)?
-            .map(|otp| (otp.username, otp.secret)))
+    /// A registered setup kept alone until a Connect saves the account.
+    pub(super) fn enrolled_otp(&self) -> Result<Option<AccountOtp>, SchoolAuthError> {
+        let enrolled = self.read_enrollment(SAVED_OTP_ACCOUNT)?;
+        Ok(enrolled.map(|otp| AccountOtp {
+            username: otp.username,
+            secret: otp.secret,
+        }))
     }
 
     pub(crate) fn enrollment_account(

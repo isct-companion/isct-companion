@@ -10,7 +10,6 @@ use app_local::store::{DataError, DataStore};
 use app_rules::freshness::{reference, Dataset, Key};
 use app_school::session::auth::{SchoolAuthProfile, SchoolAuthService};
 use chrono::{DateTime, Utc};
-use serde_json::Value;
 
 impl SyncJob {
     pub(super) async fn load_inputs(&self) -> Option<Inputs> {
@@ -49,10 +48,7 @@ fn load_inputs(
     now: DateTime<Utc>,
 ) -> Result<Inputs, DataError> {
     let workspace = store.load_fields(&["subscriptions"])?;
-    let allow_cellular = workspace
-        .pointer("/settings/subscriptionRefresh/allowCellular")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let allow_cellular = workspace.settings.subscription_refresh.allow_cellular;
     let science_configured = auth.configured(SchoolAuthProfile::Science);
     let tokyo_configured = auth.configured(SchoolAuthProfile::TokyoTech);
     let followed = reference::followed(&workspace);

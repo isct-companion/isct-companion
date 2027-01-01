@@ -3,6 +3,7 @@
 use super::AnnouncementSeverity;
 use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Hosts a link may open: the school's and the app's own sites.
 const LINK_HOSTS: [&str; 2] = ["isct.ac.jp", "isctcomp.app"];
@@ -184,44 +185,36 @@ pub fn parse(body: &str, format: Format) -> Result<Vec<Announcement>, String> {
 }
 
 fn validated(mut announcements: Vec<Announcement>) -> Result<Vec<Announcement>, String> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for item in &mut announcements {
-        if item.id.trim().is_empty()
-            || !seen.insert(item.id.clone())
-            || item.starts_at >= item.ends_at
-            || !item.title.present()
-            || !item.body.present()
-            || item.platforms.as_ref().is_some_and(|platforms| {
-                platforms.is_empty()
-                    || platforms.iter().any(|platform| {
-                        !matches!(platform.as_str(), "macos" | "windows" | "ios" | "android")
-                    })
-            })
-            || item
-                .min_app_version
-                .as_ref()
-                .is_some_and(|raw| parse_version(raw).is_none())
-            || item
-                .max_app_version
-                .as_ref()
-                .is_some_and(|raw| parse_version(raw).is_none())
-            || matches!(
-                (
-                    item.min_app_version.as_deref().and_then(parse_version),
-                    item.max_app_version.as_deref().and_then(parse_version),
-                ),
-                (Some(min), Some(max)) if min > max
-            )
-        {
+        if !item.is_well_formed() || !seen.insert(item.id.clone()) {
             return Err(format!("invalid announcement {}", item.id));
         }
-        if item
-            .action
-            .as_ref()
-            .is_some_and(|link| !allowed_link(&link.url) || !link.label.present())
-        {
-            item.action = None;
-        }
+        item.action
+            .take_if(|link| !allowed_link(&link.url) || !link.label.present());
     }
     Ok(announcements)
+}
+
+impl Announcement {
+    fn is_well_formed(&self) -> bool {
+        const PLATFORMS: [&str; 4] = ["macos", "windows", "ios", "android"];
+        let addressed = |platforms: &Vec<String>| {
+            let mut known = platforms.iter();
+            !platforms.is_empty() && known.all(|name| PLATFORMS.contains(&name.as_str()))
+        };
+        let bounds = [&self.min_app_version, &self.max_app_version];
+        let [min, max] = bounds.map(|raw| raw.as_deref().map(parse_version));
+        let versions = match (min, max) {
+            (Some(None), _) | (_, Some(None)) => false,
+            (Some(Some(min)), Some(Some(max))) => min <= max,
+            _ => true,
+        };
+        !self.id.trim().is_empty()
+            && self.starts_at < self.ends_at
+            && self.title.present()
+            && self.body.present()
+            && self.platforms.as_ref().is_none_or(addressed)
+            && versions
+    }
 }

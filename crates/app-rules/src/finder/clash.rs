@@ -7,11 +7,9 @@ use crate::merge::catalog::catalog_plan_terms;
 use crate::rooms::Rooms;
 use crate::schedule::alternation::takes_turns;
 use crate::schedule::occurrence::{planning_week, Occurrence, PlanningWeek};
-use crate::workspace::contracts::Course;
+use crate::workspace::contracts::{Course, Offering, Workspace};
 use crate::workspace::periods::{clock_for_periods, teaching_periods, TeachingPeriod};
-use crate::workspace::records::{array, text_or_empty as text};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 #[cfg(feature = "ts")]
 use ts_rs::TS;
 
@@ -36,7 +34,7 @@ pub(crate) struct Timetable {
 }
 
 impl Timetable {
-    pub(crate) fn new(workspace: &Value, term: &str) -> Result<Self, RuleError> {
+    pub(crate) fn new(workspace: &Workspace, term: &str) -> Result<Self, RuleError> {
         // Clashes need no room names.
         let week = |term: &str| planning_week(workspace, &Rooms::default(), term);
         let year = term.split('-').next().unwrap_or_default();
@@ -53,7 +51,7 @@ impl Timetable {
     }
 
     /// Whether the quarter on screen has this offering.
-    pub(crate) fn has(&self, offering: &Value) -> bool {
+    pub(crate) fn has(&self, offering: &Offering) -> bool {
         self.on_screen
             .courses
             .iter()
@@ -63,15 +61,10 @@ impl Timetable {
     /// What it would clash with in every quarter it would be planned into,
     /// each named once: courses before the person's own events, the quarter on
     /// screen first.
-    pub(crate) fn clashes(&self, offering: &Value) -> Vec<FinderClash> {
+    pub(crate) fn clashes(&self, offering: &Offering) -> Vec<FinderClash> {
         let classes: Vec<_> = weekly(offering)
-            .filter_map(|class| {
-                let period = |index: usize| {
-                    let period = array(class, "periods").get(index)?.as_u64()?;
-                    u8::try_from(period).ok()
-                };
-                let clock = clock_for_periods(&self.teaching, [period(0)?, period(1)?]).ok()?;
-                Some((class["day"].as_u64()?, clock))
+            .filter_map(|(day, (from, to))| {
+                Some((day, clock_for_periods(&self.teaching, [from, to]).ok()?))
             })
             .collect();
         let mut found = Vec::<FinderClash>::new();
@@ -86,11 +79,11 @@ impl Timetable {
             .map(|(term, week)| (Some(term), week));
         for (term, week) in std::iter::once((None, &self.on_screen)).chain(others) {
             for (day, (start, end)) in &classes {
-                let blocks = week.days.iter().filter(|row| u64::from(row.day) == *day);
+                let blocks = week.days.iter().filter(|row| row.day == *day);
                 for block in blocks.flat_map(|row| &row.blocks) {
                     if block.start_time.as_str() < *end
                         && *start < block.end_time.as_str()
-                        && !takes_turns(block, text(offering, "code"))
+                        && !takes_turns(block, &offering.code)
                         && !is_offering(week, block, offering)
                         && !found.iter().any(|clash| {
                             clash.course_id == block.course_id && clash.title == block.title
@@ -110,7 +103,7 @@ impl Timetable {
     }
 }
 
-fn is_offering(week: &PlanningWeek, block: &Occurrence, offering: &Value) -> bool {
+fn is_offering(week: &PlanningWeek, block: &Occurrence, offering: &Offering) -> bool {
     block.course_id.as_deref().is_some_and(|id| {
         week.courses
             .iter()
@@ -118,9 +111,9 @@ fn is_offering(week: &PlanningWeek, block: &Occurrence, offering: &Value) -> boo
     })
 }
 
-fn same_offering(placed: &Course, offering: &Value) -> bool {
+fn same_offering(placed: &Course, offering: &Offering) -> bool {
     match placed.offering_id.as_deref() {
-        Some(id) => offering["id"] == id,
-        None => !placed.code.is_empty() && placed.code == text(offering, "code"),
+        Some(id) => offering.meta.id == id,
+        None => !placed.code.is_empty() && placed.code == offering.code,
     }
 }

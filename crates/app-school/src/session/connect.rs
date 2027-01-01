@@ -4,8 +4,8 @@
 
 use super::{
     identity::{Action, Asked, Ended, How},
-    walk, SchoolConnectOutcome, SchoolSessionSnapshot, SchoolSessions, SchoolSignInProblemKind,
-    SignInPresentation,
+    walk, SchoolConnectOutcome, SchoolSessionSnapshot, SchoolSessions, SchoolSignInProblem,
+    SchoolSignInProblemKind, SignInPresentation,
 };
 use crate::{
     hosts::Host,
@@ -72,14 +72,27 @@ impl SchoolSessions {
             action: Action::Connect(credentials),
         });
         let ended = inner.sign_in(profile, seen, how).await;
-        Ok(match ended {
+        Ok(self.connect_outcome(profile, ended))
+    }
+
+    /// What the Connect form shows of how its sign-in ended.
+    fn connect_outcome(
+        &self,
+        profile: SchoolAuthProfile,
+        ended: Result<u64, Ended>,
+    ) -> SchoolConnectOutcome {
+        let inner = &self.0;
+        let refusal_unsaved = |problem: &SchoolSignInProblem| {
+            inner.auth.refusal_unsaved(profile)
+                && inner.auth.refusal(profile).as_ref() == Some(problem)
+        };
+        match ended {
             Ok(_) => SchoolConnectOutcome::Connected {
                 presentation: SignInPresentation::new("schoolSession.connect.connected", None, []),
             },
             Err(Ended::Refused(problem)) if problem.kind.needs_web() => {
                 SchoolConnectOutcome::NeedsWeb {
-                    refusal_unsaved: inner.auth.refusal_unsaved(profile)
-                        && inner.auth.refusal(profile).as_ref() == Some(&problem),
+                    refusal_unsaved: refusal_unsaved(&problem),
                     reason: problem.kind,
                     presentation: SignInPresentation::new(
                         "schoolSession.state.needsWeb",
@@ -89,8 +102,7 @@ impl SchoolSessions {
                 }
             }
             Err(Ended::Refused(problem)) => SchoolConnectOutcome::Refused {
-                refusal_unsaved: inner.auth.refusal_unsaved(profile)
-                    && inner.auth.refusal(profile).as_ref() == Some(&problem),
+                refusal_unsaved: refusal_unsaved(&problem),
                 reason: problem.kind,
                 presentation: SignInPresentation::new(
                     "schoolSession.state.refused",
@@ -110,7 +122,7 @@ impl SchoolSessions {
                 SchoolConnectOutcome::unreachable(Some(SchoolSignInProblemKind::Network))
             }
             Err(Ended::NotConfigured) => SchoolConnectOutcome::unreachable(None),
-        })
+        }
     }
 
     /// One foreground attempt with the credentials saved now, through a

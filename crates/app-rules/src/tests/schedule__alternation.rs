@@ -2,7 +2,7 @@ use crate::schedule::alternation::{class_group_choices, Alternation, Turn};
 use crate::schedule::lesson_plan::course_classes;
 use crate::schedule::occurrence::{occurrences_on_date, planning_week, AgendaOptions, Occurrence};
 use crate::schedule::school_reads::SchoolReads;
-use crate::test_support::{course, quarter, stored, stored_rows};
+use crate::test_support::{course, quarter, stored, stored_rows, typed};
 use crate::views::lecture_list::lecture_list;
 use crate::views::tests::resolve_day_agenda;
 use serde_json::{json, Value};
@@ -41,7 +41,7 @@ fn workspace() -> Value {
 }
 
 fn blocks(workspace: &Value, term: &str, date: &str) -> Vec<Occurrence> {
-    occurrences_on_date(workspace, term, date, AgendaOptions::default()).unwrap()
+    occurrences_on_date(&typed(workspace), term, date, AgendaOptions::default()).unwrap()
 }
 
 fn alternation(block: &Occurrence) -> &Alternation {
@@ -116,12 +116,12 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
         assert_eq!(shared.conflict_with.as_deref(), Some(&["Seminar".to_owned()][..]));
     };
     check(&resolve_day_agenda(&data, "2026-3Q", "2026-10-30"));
-    let week = planning_week(&data, &Default::default(), "2026-3Q").unwrap();
+    let week = planning_week(&typed(&data), &Default::default(), "2026-3Q").unwrap();
     check(&week.days[4].blocks);
     assert_eq!(week.conflict_count, 1);
     // The lab's own timeline still finds the shared block.
     let now = chrono::DateTime::parse_from_rfc3339("2026-10-30T15:30:00+09:00").unwrap();
-    let list = lecture_list(&data, &SchoolReads::fixture(&data), "2026-3Q", now).unwrap();
+    let list = lecture_list(&typed(&data), &SchoolReads::fixture(&data), "2026-3Q", now).unwrap();
     let pair: Vec<_> = list
         .courses
         .iter()
@@ -133,7 +133,7 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
     let lab = &list.next_by_course["lab"];
     assert!(!lab.in_class);
     assert_eq!(lab.room, "S-B101");
-    let classes = course_classes(&data, &SchoolReads::fixture(&data), "lab").unwrap();
+    let classes = course_classes(&typed(&data), &SchoolReads::fixture(&data), "lab").unwrap();
     assert!(classes
         .iter()
         .any(|class| class.date == "2026-10-30" && class.start_time == "16:00"));
@@ -141,7 +141,7 @@ fn exercise_and_lab_share_their_slot_without_a_schedule() {
 
 #[test]
 fn choices_name_the_next_group_session() {
-    let choices = class_group_choices(&workspace(), "2026-10-15");
+    let choices = class_group_choices(&typed(&workspace()), "2026-10-15");
     assert_eq!(choices.len(), 1);
     assert_eq!(choices[0].semester, "2026-3Q4Q");
     assert!(choices[0].needs_choice && choices[0].courses[0].scheduled);

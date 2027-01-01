@@ -139,7 +139,7 @@ fn mark_old_date(source: &WorkspaceService, id: &str) -> Value {
 
 fn extra(view: &ReadBack, id: &str) -> (Vec<(String, ClassStatus)>, usize) {
     let lessons = week_lessons(view, "2026-04-13");
-    let shown = lesson_plan::course_classes(&view.workspace, &view.school, id)
+    let shown = lesson_plan::course_classes(&view.typed, &view.school, id)
         .unwrap()
         .into_iter()
         .filter(|c| c.date == EXTRA)
@@ -423,11 +423,7 @@ mod random {
 
     type Seen = (Day, Vec<occurrence::SessionReview>);
     fn look(view: &ReadBack) -> Seen {
-        use app_rules::workspace::records::{array, visible};
-        for row in array(&view.workspace, "sessionRecords")
-            .iter()
-            .filter(|row| visible(row))
-        {
+        for row in app_rules::workspace::rows::visible(&view.typed.session_records) {
             app_rules::schedule::session_diff::record_from_row(row).unwrap();
         }
         let waiting = reviews(view);
@@ -522,15 +518,14 @@ fn old_session_changes_become_records_once() {
 
     use app_rules::schedule::lesson_plan::ClassStatus;
     let status = |snapshot: &ReadBack, date: &str| {
-        lesson_plan::course_classes(&snapshot.workspace, &snapshot.school, &course_id)
+        lesson_plan::course_classes(&snapshot.typed, &snapshot.school, &course_id)
             .unwrap()
             .into_iter()
             .find(|class| class.date == date)
             .map(|class| class.status)
     };
-    let first = lesson_plan::course_classes(&saved.workspace, &saved.school, &course_id).unwrap()
-        [0]
-    .clone();
+    let first =
+        lesson_plan::course_classes(&saved.typed, &saved.school, &course_id).unwrap()[0].clone();
     old_change(
         &service,
         json!({"targetKey":first.keys[0],"targetKind":"course","mark":"cancelled","hidden":false}),
@@ -662,8 +657,7 @@ fn an_added_date_a_moved_class_also_holds_waits_for_the_person() {
 fn device_with_old_change(change: Value) -> (WorkspaceService, String, String) {
     let (device, id, key) = device_with_seminar();
     let saved = device.read_back().unwrap();
-    let class =
-        lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[1].clone();
+    let class = lesson_plan::course_classes(&saved.typed, &saved.school, &id).unwrap()[1].clone();
     let old_key = format!("{id}-weekly-0-{}", class.date);
     let mut row = json!({"targetKey": old_key, "targetKind": "course", "hidden": false});
     row.as_object_mut()
@@ -733,8 +727,7 @@ fn one_old_change_converted_over_two_timetables_is_one_record() {
         let now = a.read_back().unwrap();
         let id = id_where(&now, "title", "Seminar");
         let saved = timetable(&a, Some(&id), &[("08:50", "12:25", "Studio")]);
-        let key = lesson_plan::course_classes(&saved.workspace, &saved.school, &id).unwrap()[1]
-            .keys[0]
+        let key = lesson_plan::course_classes(&saved.typed, &saved.school, &id).unwrap()[1].keys[0]
             .clone();
         let a = upgraded(&old_version::copy_of(&a));
         let actual = shown_on(&mutate(&a, mark_intent(&key, new_mark)), &key)[0].mark;
@@ -761,7 +754,7 @@ fn a_change_placed_on_different_lessons_waits_for_the_person() {
     let id = id_where(&now, "title", "Seminar");
     let saved =
         timetable(&a, Some(&id), &[("07:00", "08:40", "Studio"), ("08:50", "10:30", "Studio")]);
-    let day = lesson_plan::course_classes(&saved.workspace, &saved.school, &id)
+    let day = lesson_plan::course_classes(&saved.typed, &saved.school, &id)
         .unwrap()
         .into_iter()
         .filter(|class| class.date == "2026-04-13")

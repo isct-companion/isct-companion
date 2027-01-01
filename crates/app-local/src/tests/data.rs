@@ -2,13 +2,14 @@ use super::*;
 use crate::{
     store::assignments::insert_school_assignment,
     test_support::{
-        manual_course, receive_old_copy, row, save_at, school_row, seed_row, sync, without_document,
+        manual_course, receive_old_copy, row, save_at, seed_row, sync, without_document,
     },
 };
 use app_rules::{
     error::RuleError,
     workspace::{
         backup::{parse_import, BACKUP_SCHEMA_VERSION},
+        contracts::SessionRecord,
         course_ids,
     },
 };
@@ -33,7 +34,7 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
     };
     fn marker(table: &str) -> &'static str {
         match table {
-            "settings" => "key='snapshot'",
+            "local_settings" => "key='snapshot'",
             "registrations" => "id='snapshot'",
             _ => "dataset='snapshot'",
         }
@@ -44,11 +45,10 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
     store
         .write::<_, DataError>(None, |write| {
             write.execute_batch(
-                "INSERT INTO settings VALUES ('snapshot', '1', '', '', '', 1, NULL, NULL);
-                 INSERT INTO registrations VALUES ('snapshot', '{}', '', '', '', 1, NULL, NULL, NULL, NULL);
+                "INSERT INTO local_settings VALUES ('snapshot', '1', '', '', '', 1, NULL, NULL);
                  INSERT INTO dataset_state (dataset, key) VALUES ('snapshot', 'all');",
             )?;
-            Ok(())
+            seed_row(write, "registrations", &json!({"id":"snapshot"}))
         })
         .unwrap();
     assert!(
@@ -56,34 +56,31 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
         "the commit waited {:?}",
         started.elapsed()
     );
-    for table in ["settings", "dataset_state", "registrations"] {
+    for table in ["local_settings", "dataset_state", "registrations"] {
         assert_eq!(count(&transaction, table), 0, "{table}");
     }
     transaction.finish().unwrap();
-    for table in ["settings", "dataset_state", "registrations"] {
+    for table in ["local_settings", "dataset_state", "registrations"] {
         assert_eq!(count(&reader, table), 1, "{table}");
     }
 }
 
 #[test]
 fn corrupt_stored_rows_are_storage_failures() {
-    let connection = Connection::open_in_memory().unwrap();
+    let connection = migrations::open_in_memory().unwrap();
+    let broken = "INSERT INTO personal_events
+        (id, rev, updated_at, updated_by, kind, term_id, title, room, days, start_time, end_time)
+        VALUES ('broken', 1, '', '', 'event', '', '', '', 'not JSON', '', '');";
+    assert!(connection.execute_batch(broken).is_err());
+    // Simulate bytes corrupted after a write, outside SQLite's checks.
     connection
-        .execute_batch(
-            "CREATE TABLE personal_events (id TEXT, value TEXT);
-             CREATE TABLE assignments (id TEXT, value TEXT, missing_since TEXT);
-             INSERT INTO personal_events VALUES ('broken', 'not JSON');
-             INSERT INTO assignments VALUES ('broken', 'not JSON', NULL);",
-        )
+        .execute_batch("PRAGMA ignore_check_constraints=ON")
         .unwrap();
-    for result in [
-        read_rows(&connection, "personal_events"),
-        read_visible_rows(&connection, "assignments"),
-    ] {
-        let error = result.unwrap_err();
-        assert!(matches!(error, DataError::Storage(_)));
-        assert!(error.to_string().ends_with("contains invalid JSON"));
-    }
+    connection.execute_batch(broken).unwrap();
+    connection
+        .execute_batch("PRAGMA ignore_check_constraints=OFF")
+        .unwrap();
+    assert!(matches!(read_rows(&connection, "personal_events"), Err(DataError::Storage(_))));
 }
 
 fn store(name: &str) -> DataStore {
@@ -154,16 +151,8 @@ fn cloud_merge_preserves_offline_edits_device_state_and_concurrent_local_writes(
 fn keeps_a_resolved_folder_listing_once_and_reads_it_back() {
     let store = store("folder-files");
     let url = "https://lms.s.isct.ac.jp/2025/mod/folder/view.php?id=9";
-    {
-        let connection = store.test_connection();
-        connection
-            .execute(
-                "INSERT INTO lms_items (id,value,hash,updated_at,updated_by,rev,source)
-                     VALUES ('m9',?1,'h','2026-10-01T00:00:00Z','lms',1,'lms')",
-                [json!({"id":"m9","cmid":9,"module":"folder","url":url}).to_string()],
-            )
-            .unwrap();
-    }
+    let folder = json!({"id":"m9","cmid":9,"module":"folder","url":url});
+    crate::test_support::seed(&store, "lms_items", &folder);
     let files = vec![app_rules::workspace::contracts::FolderFile {
         name: "20260928.zip".into(),
         url: "https://lms.s.isct.ac.jp/2025/pluginfile.php/1/mod_folder/content/0/20260928.zip"
@@ -557,7 +546,7 @@ fn courses_merge_when_any_of_their_sources_is_written() {
             .lock()
             .unwrap()
             .iter()
-            .all(|tables| !tables.contains("merged_rows")),
+            .all(|tables| !tables.iter().any(|table| table.starts_with("merged_"))),
         "{:?}",
         heard.0.lock().unwrap()
     );
@@ -604,7 +593,7 @@ fn overlay_survives_school_disappearance_and_reappearance() {
             .write::<_, DataError>(None, |transaction| Ok(transaction.execute_batch(sql)?))
             .unwrap();
     };
-    commit("UPDATE assignments SET missing_since='2026-10-07T00:00:00Z',value=json_set(value,'$.missingSince','2026-10-07T00:00:00Z') WHERE id='assignment-1'");
+    commit("UPDATE assignments SET missing_since='2026-10-07T00:00:00Z' WHERE id='assignment-1'");
     assert_eq!(
         store.load_workspace().unwrap()["assignments"]
             .as_array()
@@ -614,7 +603,7 @@ fn overlay_survives_school_disappearance_and_reappearance() {
     );
     assert_eq!(store.user_rows("assignment_marks").unwrap().len(), 1);
 
-    commit("UPDATE assignments SET missing_since=NULL,value=json_remove(value,'$.missingSince') WHERE id='assignment-1'");
+    commit("UPDATE assignments SET missing_since=NULL WHERE id='assignment-1'");
     assert_eq!(store.load_workspace().unwrap()["assignments"][0]["hidden"], true);
 }
 
@@ -635,19 +624,11 @@ fn local_backup_contains_user_data_overlays_and_notes_but_no_school_cache() {
         .unwrap();
     // An older build kept a subscription's last fetch on its row; that is
     // this device's, so neither a backup nor the next edit carries it.
-    store
-        .put_user_record(
-            "subscriptions",
-            json!({"kind":"calendar","url":"https://example.org/index.json","enabled":true}),
-        )
-        .unwrap();
-    store
-        .write::<_, DataError>(None, |transaction| {
-            Ok(transaction.execute_batch(
-                "UPDATE subscriptions SET value=json_set(value,'$.fetchedAt','2026-01-01T00:00:00Z','$.lastError','offline')",
-            )?)
-        })
-        .unwrap();
+    let fetched = json!({"id":"subscription:public:calendar","kind":"calendar",
+        "url":"https://example.org/index.json","enabled":true,"lastError":"offline",
+        "fetchedAt":"2026-01-01T00:00:00Z","rev":1,"updatedAt":"2026-01-01T00:00:00Z",
+        "updatedBy":"phone"});
+    receive_old_copy(&store, &json!({"tables": {"subscriptions": [fetched]}})).unwrap();
     let document = store.export_document().unwrap();
     let subscription = &document["tables"]["subscriptions"][0];
     assert_eq!(subscription["url"], "https://example.org/index.json");
@@ -730,6 +711,7 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     let mut document: Value = store.export_document().unwrap();
     // Older backups also carried localNotes in a different shape.
     document["localNotes"] = json!({ "notes": [] });
+    document.as_object_mut().unwrap().remove("unread");
     for version in 6..=11 {
         document["schemaVersion"] = json!(version);
         assert!(parse_import(&document.to_string()).is_ok(), "schema {version}");
@@ -743,7 +725,7 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     assert!(parse_import(&document.to_string()).is_ok());
     document["schemaVersion"] = json!(10);
     assert!(parse_import(&document.to_string()).is_err());
-    for version in [5, 12] {
+    for version in [5, BACKUP_SCHEMA_VERSION + 1] {
         document["schemaVersion"] = json!(version);
         let rejected = parse_import(&document.to_string());
         assert!(matches!(rejected, Err(RuleError::Compatibility(_))), "schema {version}");
@@ -812,23 +794,40 @@ fn a_view_read_as_a_commit_lands_is_read_again_once_the_versions_move() {
     let (before, _, _) = store.view(&grades).unwrap();
     let (_, tables) =
         connection::commit_on::<_, DataError>(&mut store.connections.writer(), |transaction| {
-            Ok(transaction.execute_batch(&school_row(
-                "grades",
-                "grade:1",
-                r#"{"id":"grade:1"}"#,
-            ))?)
+            seed_row(transaction, "grades", &json!({"id":"grade:1"}))
         })
         .unwrap();
 
     let (in_gap, _, _) = store.view(&wider).unwrap();
-    assert_eq!(in_gap["grades"].as_array().map(Vec::len), Some(1));
+    assert_eq!(in_gap.grades.len(), 1);
     store.committed_tables(&tables);
 
     let (again, _, _) = store.view(&wider).unwrap();
     assert!(!Arc::ptr_eq(&in_gap, &again));
     let (after, _, _) = store.view(&grades).unwrap();
     assert!(!Arc::ptr_eq(&before, &after));
-    assert_eq!(after["grades"].as_array().map(Vec::len), Some(1));
+    assert_eq!(after.grades.len(), 1);
+}
+
+/// The finder keeps this order for courses of one code.
+#[test]
+fn the_catalog_lists_a_files_classes_first_and_a_course_of_no_file_last() {
+    let store = store("catalog-order");
+    let listed = [
+        ("4", json!({"catalogFile":"undergraduate-1","class":"1 再履修"})),
+        ("3", json!({"catalogFile":"undergraduate-1","class":"1","code":"CSC.T101"})),
+        ("2", json!({"catalogFile":"undergraduate-1","class":"1","code":"CSC.T102"})),
+        ("1", json!({"catalogFile":"undergraduate-1","code":"CSC.T100"})),
+        ("5", json!({"catalogFile":"undergraduate-2","class":"1"})),
+        ("0", json!({"class":"1"})),
+    ];
+    for (id, mut offering) in listed.clone() {
+        offering["id"] = json!(id);
+        crate::test_support::seed(&store, "offerings", &offering);
+    }
+    let year = store.catalog_year(2026).unwrap();
+    let ids: Vec<_> = year.iter().map(|row| row.meta.id.as_str()).collect();
+    assert_eq!(ids, listed.map(|(id, _)| id));
 }
 
 /// Isct-Data's 2026 catalog (`ISCT_DATA_DIR`), every file of it.
@@ -1063,45 +1062,29 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                     "meetings":[{"days":[1],"periods":[1,2],"startTime":"08:50",
                         "endTime":"10:30","room":"M-110"}]}),
                 ),
-                true,
             )?;
             upsert_row(
                 transaction,
                 "manual_courses",
-                &row(
-                    json!({"id":"mine","kind":"course","termId":"2026-1Q","code":"",
+                &row(json!({"id":"mine","kind":"course","termId":"2026-1Q","code":"",
                     "title":"Reading group","instructor":"","credits":0,
                     "creditSplit":{"lecture":0,"exercise":0,"lab":0},"instructionLanguage":"other",
-                    "color":"#526e91","source":{"provider":"manual"},"meetings":[]}),
-                ),
-                true,
-            )?;
-            // A cloud merge wrote only the row, not its columns.
-            transaction.execute(
-                "INSERT INTO course_overrides(id, value, hash, updated_at, updated_by, rev)
-                 VALUES ('imported', ?1, 'h', '2026-05-01T00:00:00Z', 'device-a', 3)",
-                [row(
-                    json!({"id":"imported","sourceKey":"lms:default:course:8433",
-                    "courseId":edited,"lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]}),
-                )
-                .to_string()],
+                    "color":"#526e91","source":{"provider":"manual"},"meetings":[]})),
             )?;
             upsert_row(
                 transaction,
-                "lms_courses",
-                &row(
-                    json!({"id":"lms-course:8001","lmsId":8001,"offeringId":"202501234",
-                    "shortname":"PHY.M204-01[2025]","year":2025,"title":{"ja":"物理数学I"}}),
-                ),
-                true,
+                "course_overrides",
+                &row(json!({"id":"imported","sourceKey":"lms:default:course:8433",
+                    "courseId":edited,"lessonLog":[{"occurrence":"2026-04-13","sectionId":3}]})),
             )?;
-            upsert_row(
-                transaction,
-                "lms_courses",
-                &row(json!({"id":"lms-course:8002","lmsId":8002,"offeringId":"202509876",
-                    "shortname":"ENT.B101(LAS.F101)-02[2025]","year":2025,"title":{"ja":"Seminar"}})),
-                true,
-            )?;
+            for (lms_id, offering, name) in [
+                (8001, "202501234", "PHY.M204-01[2025]"),
+                (8002, "202509876", "ENT.B101(LAS.F101)-02[2025]"),
+            ] {
+                let course = json!({"id":format!("lms-course:{lms_id}"),"lmsId":lms_id,
+                    "offeringId":offering,"shortname":name,"year":2025});
+                seed_row(transaction, "lms_courses", &course)?;
+            }
             upsert_row(
                 transaction,
                 "manual_courses",
@@ -1110,14 +1093,12 @@ fn isct_data_older_course_ids_fold_into_formal_ids_once_at_start() {
                     "instructor":"","credits":1,"creditSplit":{"lecture":1,"exercise":0,"lab":0},
                     "instructionLanguage":"ja","color":"#526e91",
                     "source":{"provider":"kyomu","externalId":"202600572"},"meetings":[]})),
-                true,
             )?;
             upsert_row(
                 transaction,
                 "plan_items",
                 &row(json!({"id":"plan","kind":"plan-item","courseId":edited,
                     "termId":"2026-1Q","state":"planned"})),
-                true,
             )?;
             Ok(())
         })
@@ -1209,6 +1190,7 @@ fn a_colour_carries_to_another_year_of_the_subject_but_offering_overrides_do_not
     assert_eq!(course(PHY_M204_2026)["overrides"]["color"], "#aa3355");
     assert_eq!(course(retake)["overrides"]["color"], "#aa3355");
     assert!(course(retake)["overrides"].get("lessonLog").is_none());
+    let (workspace, _) = store.load_reads().unwrap();
     assert!(app_rules::schedule::course_scope::planned_courses(&workspace, "2026-1Q")
         .contains(PHY_M204_2026));
     assert!(app_rules::schedule::course_scope::planned_courses(&workspace, "2027-1Q").is_empty());
@@ -1343,7 +1325,8 @@ fn a_clear_in_a_later_record_reaches_the_workspace() {
     )
     .unwrap();
     let show = |rows: &[Value]| {
-        let u = layers(rows.iter());
+        let rows: Vec<SessionRecord> = serde_json::from_value(json!(rows)).unwrap();
+        let u = layers(&rows);
         let a = b.resolve(&u["manual-course"]).unwrap();
         a.sessions[0].shown.room.clone()
     };
@@ -1364,8 +1347,9 @@ fn a_session_record_the_rules_cannot_read_is_refused() {
     let result=store.put_user_record("session_records",json!({"courseId":"manual-course","target":{"slot":{"date":"2026-04-13","time":{"periods":[12,1]}},"added":false},"room":{"base":"original","mine":"mine"}}));
     if result.is_ok() {
         let workspace = store.load_workspace().unwrap();
-        let visible = workspace["sessionRecords"].as_array().unwrap();
-        let parsed = app_rules::schedule::session_diff::layers(visible.iter());
+        let visible: Vec<SessionRecord> =
+            serde_json::from_value(workspace["sessionRecords"].clone()).unwrap();
+        let parsed = app_rules::schedule::session_diff::layers(&visible);
         panic!(
             "accepted invalid reversed periods, stored={} rendered={}",
             visible.len(),

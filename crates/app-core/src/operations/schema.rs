@@ -1,3 +1,4 @@
+//! The JSON Schemas of what operations and tools take and answer.
 use schemars::{generate::SchemaSettings, JsonSchema};
 use serde_json::{Map, Value};
 
