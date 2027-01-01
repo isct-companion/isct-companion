@@ -209,6 +209,9 @@ fn every_supported_backup_restores_an_event_without_replacing_the_device() {
     for schema in MIN_BACKUP_SCHEMA_VERSION..=BACKUP_SCHEMA_VERSION {
         let mut copy = original.clone();
         copy["schemaVersion"] = json!(schema);
+        if schema < 12 {
+            copy.as_object_mut().unwrap().remove("unread");
+        }
         if schema < 10 {
             copy["tables"]
                 .as_object_mut()
@@ -236,7 +239,7 @@ fn every_supported_backup_restores_an_event_without_replacing_the_device() {
 }
 
 #[test]
-fn a_snapshot_with_an_unknown_table_or_preference_cannot_partially_restore() {
+fn a_snapshot_with_unsupported_or_missing_data_cannot_partially_restore() {
     let target = Fixture::default();
     let mut table = target.backup.snapshot().unwrap();
     let mut setting = table.clone();
@@ -246,7 +249,10 @@ fn a_snapshot_with_an_unknown_table_or_preference_cannot_partially_restore() {
     damaged["unread"] = json!([{"table":"personal_events"}]);
     target.add_event("Keep");
     let before = target.backup.document_info().unwrap();
-    for copy in [table, setting, damaged] {
+    let mut missing = damaged.clone();
+    missing.as_object_mut().unwrap().remove("unread");
+    assert!(BackupService::validate(&missing).is_err());
+    for copy in [table, setting, damaged, missing] {
         assert!(target
             .backup
             .restore(&copy, WorkspaceChangeSource::CloudRestore)

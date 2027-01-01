@@ -363,15 +363,18 @@ impl CourseDraft {
         put(&mut course.code, self.code);
         put(&mut course.title, self.title);
         put(&mut course.instructor, self.instructor);
-        put(&mut course.credits, self.credits);
+        // The form edits only the total. Keep the breakdown on unrelated saves.
+        if let Some(credits) = self.credits.filter(|credits| *credits != course.credits) {
+            course.credits = credits;
+            course.credit_split = CreditSplit {
+                lecture: credits,
+                ..CreditSplit::default()
+            };
+        }
         put(&mut course.instruction_language, self.instruction_language.map(Into::into));
         put(&mut course.color, self.color);
         put(&mut course.meetings, self.meetings);
         put(&mut course.url, self.url);
-        course.credit_split = CreditSplit {
-            lecture: course.credits,
-            ..CreditSplit::default()
-        };
     }
 }
 

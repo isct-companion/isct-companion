@@ -237,28 +237,16 @@ pub(in crate::store) fn upgrade_user(
     baseline::split_settings(transaction)?;
     transaction.execute_batch(ADDED_USER_SCHEMA)?;
     // The old JSON rows must still exist while we convert the document.
-    let json_tables = json_tables(transaction)?;
-    user_document::convert_older(transaction, &json_tables)?;
-    for table in json_tables {
-        transaction.execute(
-            &format!(
-                "INSERT INTO user_hidden_revisions (table_name, id, rev)
-                 SELECT ?1, id, rev FROM {table}"
-            ),
-            [table],
-        )?;
-        transaction.execute_batch(&format!("DROP TABLE {table};"))?;
-    }
+    user_document::convert_older(transaction, &json_tables(transaction)?)?;
     let tasks = has_json_rows(transaction, "scheduled_tasks")?;
     if tasks {
         set_aside(transaction, "scheduled_tasks")?;
     }
-    transaction.execute_batch(COLUMN_SCHEMA)?;
+    baseline::user(transaction)?;
     if tasks {
         convert_tasks(transaction)?;
         transaction.execute_batch("DROP TABLE scheduled_tasks_json;")?;
     }
-    baseline::user(transaction)?;
     user_document::mark_stale(transaction)?;
     transaction.pragma_update(None, "user_version", store_version(USER_SCHEMA_VERSION, school))?;
     Ok(true)

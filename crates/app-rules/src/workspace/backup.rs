@@ -1,7 +1,7 @@
 //! The document a backup, a cloud copy and a restore share: the person's own
 //! records and settings, and never a school cache.
 use crate::error::RuleError;
-use crate::merge::old_copy::setting_rows;
+use crate::merge::old_copy::{setting_rows, UNREAD};
 use crate::workspace::checks::validate_user_record;
 use crate::workspace::records::{string_field, updated_at};
 use crate::workspace::settings::{synced_preference, validate_setting};
@@ -34,27 +34,28 @@ pub fn is_backup_setting(key: &str) -> bool {
 
 const BACKUP_KIND: &str = "IsctCompanion.local-backup";
 
-/// Schema 11 is the format whose cloud copy is an Automerge document
-/// (`merge::document`); a backup file of it holds the same tables, without a
-/// write history. Schema 10 carries the person's class-session changes as
+/// Schema 12 requires `unread` so an importer cannot mistake records it
+/// skipped for deletions. Schema 11 is the first with Automerge cloud sync.
+/// Schema 10 carries the person's class-session changes as
 /// `session_records` (slotledger `8g36vg`); the session rows of
 /// `schedule_overrides` in an older copy are converted after it is merged.
 /// Schema 9 records a published course by its formal id; schemas 6 through
 /// 8 used external keys, which are resolved while importing.
-pub const BACKUP_SCHEMA_VERSION: u64 = 11;
+pub const BACKUP_SCHEMA_VERSION: u64 = 12;
 /// The first schema with `session_records`.
 const SESSION_RECORDS_FROM: u64 = 10;
 
 pub const MIN_BACKUP_SCHEMA_VERSION: u64 = 6;
 
-/// The one document shape for exports, cloud copies and restores.
+/// The envelope of a local JSON backup.
 pub fn backup_document(exported_at: Value, tables: Value) -> Value {
     json!({
         "schemaVersion": BACKUP_SCHEMA_VERSION,
         "exportedAt": exported_at,
         "kind": BACKUP_KIND,
         "deviceId": "local-backup",
-        "tables": tables
+        "tables": tables,
+        (UNREAD): []
     })
 }
 
@@ -87,6 +88,9 @@ pub fn parse_import(document: &str) -> Result<Value, RuleError> {
         .and_then(Value::as_object)
         .ok_or_else(|| "import tables must be an object".to_string())?;
     let schema = parsed["schemaVersion"].as_u64().unwrap_or_default();
+    if schema >= 12 && !parsed[UNREAD].is_array() {
+        return Err(RuleError::compatibility("import unread must be an array"));
+    }
     let required: HashSet<_> = USER_BACKUP_TABLES
         .iter()
         .copied()

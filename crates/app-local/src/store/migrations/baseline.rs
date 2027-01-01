@@ -2,6 +2,7 @@
 //! checks and the version change share the opening IMMEDIATE transaction.
 use super::*;
 use crate::store::{catalog_store, setting_table_name};
+use app_rules::workspace::backup::USER_BACKUP_TABLES;
 
 fn has_column(tx: &Transaction<'_>, table: &str, column: &str) -> Result<bool, DataError> {
     Ok(tx.query_row(
@@ -61,14 +62,25 @@ pub(super) fn remember_guide_order(tx: &Transaction<'_>) -> Result<(), DataError
 }
 
 pub(super) fn user(tx: &Transaction<'_>) -> Result<(), DataError> {
-    // Upgrades from 3–6 already populated the document from JSON. Keep the
-    // revisions of existing column projections until generation compares them.
     let schema = Connection::open_in_memory()?;
     create_user(&schema)?;
     let staged = stage(tx, &schema, USER_TABLES)?;
     create_user(tx)?;
     for table in staged {
-        copy(tx, table)?;
+        if USER_BACKUP_TABLES.contains(&table) {
+            // The document already holds the fields, including those from old
+            // JSON rows. Only the local revision must survive a new layout.
+            tx.execute(
+                &format!(
+                    "INSERT INTO user_hidden_revisions (table_name, id, rev)
+                     SELECT ?1, id, rev FROM {table}_json"
+                ),
+                [table],
+            )?;
+            tx.execute_batch(&format!("DROP TABLE {table}_json;"))?;
+        } else {
+            copy(tx, table)?;
+        }
     }
     Ok(())
 }
@@ -140,13 +152,12 @@ fn copy(tx: &Transaction<'_>, table: &str) -> Result<(), DataError> {
         .map(|column| match (table, column.as_str()) {
             ("offerings", "row_id") => "old.rowid".to_owned(),
             ("recommended_courses", "position") if !position => "0".to_owned(),
-            (
-                "manual_courses" | "merged_courses",
-                "lecture_credits" | "exercise_credits" | "lab_credits",
-            ) if split => format!(
-                "json_extract(old.credit_split,'$.{}')",
-                column.trim_end_matches("_credits")
-            ),
+            ("merged_courses", "lecture_credits" | "exercise_credits" | "lab_credits") if split => {
+                format!(
+                    "json_extract(old.credit_split,'$.{}')",
+                    column.trim_end_matches("_credits")
+                )
+            }
             _ => format!("old.\"{column}\""),
         })
         .collect::<Vec<_>>()

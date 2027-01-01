@@ -3000,7 +3000,7 @@ fn repairing_one_year_preserves_another_years_unknown_fields() {
 }
 
 #[test]
-fn a_course_with_a_newer_versions_language_keeps_it_through_the_form() {
+fn the_course_form_preserves_a_newer_language_and_the_credit_breakdown() {
     let service = service("newer-language");
     let form = |title: &str, language: &str| {
         json!({"code":"X.1","title":title,"instructor":"Me","credits":1,"color":"#123456",
@@ -3014,6 +3014,8 @@ fn a_course_with_a_newer_versions_language_keeps_it_through_the_form() {
     let mut copy = service.store.export_document().unwrap();
     let id = copy["tables"]["manual_courses"][0]["id"].clone();
     copy["tables"]["manual_courses"][0]["instructionLanguage"] = json!("zh");
+    copy["tables"]["manual_courses"][0]["creditSplit"] =
+        json!({"lecture":0,"exercise":0.5,"lab":0.5});
     backup::BackupService::new(service.store.clone())
         .restore(&copy, store::WorkspaceChangeSource::CloudRestore)
         .unwrap();
@@ -3024,8 +3026,14 @@ fn a_course_with_a_newer_versions_language_keeps_it_through_the_form() {
     let renamed = save(form("Renamed", "zh"), Some(opened_on(&own(&shown)))).unwrap();
     assert_eq!(own(&renamed)["title"], "Renamed");
     assert_eq!(own(&renamed)["instructionLanguage"], "zh");
+    assert_eq!(own(&shown)["creditSplit"]["lab"], 0.5);
+    assert_eq!(own(&renamed)["creditSplit"], own(&shown)["creditSplit"]);
     // Only what is there already passes; a choice has to be known.
     assert!(save(form("Renamed", "xx"), Some(opened_on(&own(&renamed)))).is_err());
-    let chosen = save(form("Renamed", "en"), Some(opened_on(&own(&renamed)))).unwrap();
+    let mut changed = form("Renamed", "en");
+    changed["credits"] = json!(2);
+    let chosen = save(changed, Some(opened_on(&own(&renamed)))).unwrap();
+    assert_eq!(own(&chosen)["creditSplit"]["lecture"].as_f64(), Some(2.0));
+    assert_eq!(own(&chosen)["creditSplit"]["lab"].as_f64(), Some(0.0));
     assert_eq!(own(&chosen)["instructionLanguage"], "en");
 }

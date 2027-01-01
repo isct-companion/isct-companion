@@ -25,9 +25,8 @@ pub fn keep_unread(kind: &str, previous: &Value, next: &mut Units) {
         _ if USER_BACKUP_TABLES.contains(&kind) => contract_shape(kind, previous).ok(),
         _ => return,
     };
-    // Of a row this version cannot read at all, a write replaces everything.
-    let Some(known) = known else { return };
-    let known = split(kind, &known);
+    // When restoring over an unreadable row, only replace fields the copy names.
+    let known = known.map(|row| split(kind, &row)).unwrap_or_default();
     for (unit, held) in split(kind, previous) {
         if kind == "academicProfile" && unit == "value/years" {
             if let Some(years) = next.get_mut(&unit) {

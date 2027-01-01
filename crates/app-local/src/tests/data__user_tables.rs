@@ -673,6 +673,14 @@ fn a_record_this_version_cannot_read_is_backed_up_and_restored_with_the_rest() {
     assert_eq!(writer.user_rows(EVENTS).unwrap()[0]["title"], "Study");
     assert_eq!(held_field(&writer, EVENTS, id, "future"), "kept");
 
+    // A deletion in an unreadable record still applies to a visible copy.
+    let deleted = "2026-11-16T10:30:00Z";
+    write_field(&peer, EVENTS, id, "deletedAt", json!(deleted));
+    backup
+        .restore(&peer.export_document().unwrap(), WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(held_field(&writer, EVENTS, id, "deletedAt"), deleted);
+
     // And forward again, here and on a device that never had the record.
     let other = data("backup-other");
     for store in [&writer, &other] {
@@ -683,6 +691,7 @@ fn a_record_this_version_cannot_read_is_backed_up_and_restored_with_the_rest() {
         assert_eq!(held_field(store, EVENTS, id, "title"), json!({"later":"Seminar"}));
         assert_eq!(held_field(store, EVENTS, id, "room"), "W1");
     }
+    assert!(held_field(&writer, EVENTS, id, "deletedAt").is_null());
     sync(&writer, &peer);
     write_field(&peer, EVENTS, id, "title", json!("Seminar"));
     sync(&peer, &writer);
@@ -744,6 +753,7 @@ fn interrupted_upgrade_keeps_the_old_store_and_retries_without_duplicate_edits()
         .unwrap();
     let before = store.document_info().unwrap();
     let original = contents(&store);
+    let rev = store.user_rows(EVENTS).unwrap()[0]["rev"].as_u64().unwrap();
     let old = migrations::store_version(10, migrations::SCHOOL_SCHEMA_VERSION - 2);
     let db = store.test_connection();
     let device = read_setting(&db, "deviceId").unwrap().unwrap();
@@ -754,7 +764,8 @@ fn interrupted_upgrade_keeps_the_old_store_and_retries_without_duplicate_edits()
     let pending = changes(&db);
     assert!(pending > 0);
     db.execute_batch(
-        "CREATE TABLE settings AS SELECT * FROM synced_settings UNION ALL SELECT * FROM local_settings;
+        "ALTER TABLE personal_events RENAME COLUMN room TO former_room;
+         CREATE TABLE settings AS SELECT * FROM synced_settings UNION ALL SELECT * FROM local_settings;
          DROP TABLE synced_settings;
          DROP TABLE local_settings;
          DROP TABLE school_identity;
@@ -787,6 +798,7 @@ fn interrupted_upgrade_keeps_the_old_store_and_retries_without_duplicate_edits()
         let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
         assert_eq!(store.document_info().unwrap(), before);
         assert_eq!(contents(&store), original);
+        assert_eq!(store.user_rows(EVENTS).unwrap()[0]["rev"], rev + 1);
         assert_eq!(held_field(&store, EVENTS, id, "future"), json!({"nested":[3,4]}));
         let db = store.test_connection();
         assert_eq!(changes(&db), pending);
@@ -855,20 +867,44 @@ fn restoring_a_copy_older_than_a_field_preserves_it_but_respects_an_explicit_cle
     let saved = store.put_user_record(EVENTS, event("Original")).unwrap();
     let id = saved["id"].as_str().unwrap();
     let older = store.user_document().unwrap();
+    let profile = |value| write_field(&store, "settings", "academicProfile", "value/future", value);
+    let current = || held_field(&store, "settings", "academicProfile", "value/future");
+    profile(json!("new profile field"));
     write_field(&store, EVENTS, id, "later", json!("new field"));
     write_field(&store, EVENTS, id, "title", json!("Changed"));
     store
         .restore(older, None, WorkspaceChangeSource::CloudRestore)
         .unwrap();
     assert_eq!(held_field(&store, EVENTS, id, "later"), "new field");
+    assert_eq!(current(), "new profile field");
     assert_eq!(held_field(&store, EVENTS, id, "title"), "Original");
+
+    profile(Value::Null);
     write_field(&store, EVENTS, id, "later", Value::Null);
-    let cleared = store.user_document().unwrap();
+    let cleared = store.export_document().unwrap();
+    profile(json!("changed"));
     write_field(&store, EVENTS, id, "later", json!("newer field"));
-    store
-        .restore(cleared, None, WorkspaceChangeSource::CloudRestore)
+    crate::backup::BackupService::new(store.clone())
+        .restore(&cleared, WorkspaceChangeSource::CloudRestore)
         .unwrap();
     assert!(held_field(&store, EVENTS, id, "later").is_null());
+    assert!(current().is_null());
+}
+
+#[test]
+fn a_synced_setting_missing_from_sqlite_survives_backup_and_restore() {
+    let store = data("missing-pref");
+    let key = "preference.theme";
+    store.put_workspace_setting(key, json!("moss")).unwrap();
+    store
+        .test_connection()
+        .execute("DELETE FROM synced_settings WHERE key=?1", [key])
+        .unwrap();
+    let other = data("restored-pref");
+    crate::backup::BackupService::new(other.clone())
+        .restore(&store.export_document().unwrap(), WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(read_setting(&other.test_connection(), key).unwrap(), Some(json!("moss")));
 }
 
 #[test]

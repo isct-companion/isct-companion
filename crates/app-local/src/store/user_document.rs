@@ -76,6 +76,21 @@ pub(super) fn rows_of(
     doc: &mut AutoCommit,
     table: &str,
 ) -> Result<BTreeMap<String, Held>, DataError> {
+    Ok(read_table(transaction, doc, table)?.rows)
+}
+
+/// A single read of a table, indexed by local id and by document name.
+/// A backup also needs the raw records with no readable row.
+pub(super) struct TableRows {
+    pub rows: BTreeMap<String, Held>,
+    pub records: BTreeMap<String, Record>,
+}
+
+pub(super) fn read_table(
+    transaction: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+) -> Result<TableRows, DataError> {
     let records = document::records_at(doc, table, app_infra::clock::now())?;
     let was_stale = is_stale(transaction)?;
     let mut stale = was_stale;
@@ -128,26 +143,8 @@ pub(super) fn rows_of(
                 log::warn!(target: "app_local::store", "A record of {table} cannot be read");
             }
         }
-        return Ok(found);
+        return Ok(TableRows { rows: found, records });
     }
-}
-
-/// The records of `table` in `doc` that are in no readable one of its `rows`, by
-/// their names: a newer version wrote them, maybe into a table of its own.
-pub(super) fn unread(
-    doc: &mut AutoCommit,
-    table: &str,
-    rows: &BTreeMap<String, Held>,
-) -> Result<BTreeMap<String, Record>, DataError> {
-    let mut records = document::records_at(doc, table, app_infra::clock::now())?;
-    for name in rows
-        .values()
-        .filter(|held| held.readable)
-        .flat_map(|held| &held.names)
-    {
-        records.remove(name);
-    }
-    Ok(records)
 }
 
 fn readable(table: &str, row: &Value) -> bool {

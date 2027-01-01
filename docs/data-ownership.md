@@ -52,11 +52,11 @@ store. Two clients never open the same database.
   live once in `recommended_courses`, in guide order. Catalog search uses the
   offering's stable local integer key. No replicated id depends on that key.
 - JSON backups have their own schema version. The importer reads versions 6
-  through 11. Records, tables and settings the exporting version cannot read go
-  under `unread`, field by field as the document has them, so a backup is always
-  complete. Restoring writes them back the same way, except an unreadable
-  academic setup, which refuses the restore. Restoring an earlier copy preserves
-  fields unknown to the client unless the copy explicitly cleared them.
+  through 12. Version 12 requires an `unread` array for records, tables and
+  settings the exporting version cannot read. Older importers reject the file
+  instead of treating those records as missing. Restore honours deletions and
+  explicit clears, preserves unknown fields an older copy lacks, and stops if
+  the academic setup cannot be read.
 
 Only the user document syncs. Local tasks and course identity mappings stay on
 the device. Daily maintenance keeps a JSON backup of the user's synced records
@@ -71,13 +71,20 @@ user tables and the synced settings rows are generated from it
 and nothing else writes them. Cloud copies, imports, restores and other
 devices' edits all reach the store as a document that is merged into this one.
 
-The Rust rewrite establishes the compatibility boundary. All devices using the
-previous cloud format must upgrade before resuming sync. Starting with the
-rewrite, releases can sync across app versions while they share Automerge
-format 11. A peer with an incompatible format stops the sync before any write.
-Adding an optional field or enum value keeps the format. A change that cannot
-survive an older writer needs a new format. Unreadable rows stay in Automerge
-and retain their local revision in `user_hidden_revisions` until they return.
+Before the Rust rewrite, all devices must run the same version. Upgrade them
+all before resuming sync. From the rewrite onward we recommend keeping versions
+aligned. Different releases can sync while they share Automerge format 11.
+An older client may hide records it cannot read. They stay in Automerge and
+keep their local revision in `user_hidden_revisions` until they return.
+A peer with an incompatible format stops the sync before any write.
+
+For a column on a user table generated from Automerge, update the Rust struct,
+its `record!` mapping and `COLUMN_SCHEMA`, then bump `USER_SCHEMA_VERSION`.
+The upgrade regenerates changed tables from the document and carries revisions
+forward. Give new fields a default or use `Option`. Keep the serialized name
+when renaming a Rust field. Retiring a field leaves its key in the document
+for other devices. Changing a key's meaning or how fields merge requires a
+separate compatibility review and may require a new document format.
 
 - Each field is one key, `<table>/<record id>/<field>` (`merge/document.rs`,
   `merge/units.rs`). Changes of different fields all stay. Fields that only mean

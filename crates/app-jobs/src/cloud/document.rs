@@ -5,7 +5,7 @@ use super::{CloudCopy, CloudFuture, CloudProvider, CloudSyncError, CloudTranspor
 use app_rules::{
     error::{Coded, CoreFailure, ErrorCode, RuleError},
     merge::{document, old_copy},
-    workspace::backup::{parse_import, BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION},
+    workspace::backup::{parse_import, MIN_BACKUP_SCHEMA_VERSION},
 };
 use automerge::AutoCommit;
 use serde_json::{json, Value};
@@ -21,6 +21,8 @@ pub(super) const CLOUD_FILE_NAME: &str = "IsctCompanion.automerge";
 const OLD_FILE_NAME: &str = "IsctCompanion.json";
 /// In the old file's records: the format they still have.
 const CONVERTED_FROM: &str = "convertedFrom";
+/// The first schema the old clients refuse. Local backup formats evolve independently.
+const CLOSED_SCHEMA: u64 = 11;
 pub(crate) const MAX_DOCUMENT_BYTES: usize = 25 * 1024 * 1024;
 /// Where Apple devices keep the objects: a record of this type for each, in
 /// this container's private database, with its bytes in an asset field. The
@@ -411,9 +413,7 @@ impl OldFile {
             return Err(DocumentError::InvalidFormat);
         }
         match file["document"]["schemaVersion"].as_u64() {
-            Some(found) if found > BACKUP_SCHEMA_VERSION => {
-                Err(DocumentError::NewerFormat { found })
-            }
+            Some(found) if found > CLOSED_SCHEMA => Err(DocumentError::NewerFormat { found }),
             Some(_) => Ok(Self(file)),
             None => Err(DocumentError::InvalidFormat),
         }
@@ -453,7 +453,7 @@ impl OldFile {
     fn fence(&self) -> Result<Vec<u8>, DocumentError> {
         let mut file = self.0.clone();
         file["document"][CONVERTED_FROM] = self.schema().into();
-        file["document"]["schemaVersion"] = BACKUP_SCHEMA_VERSION.into();
+        file["document"]["schemaVersion"] = CLOSED_SCHEMA.into();
         serde_json::to_vec(&file)
             .map_err(|error| DocumentError::failed(ErrorCode::Internal, error.to_string()))
     }

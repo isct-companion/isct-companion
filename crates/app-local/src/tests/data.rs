@@ -711,6 +711,7 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     let mut document: Value = store.export_document().unwrap();
     // Older backups also carried localNotes in a different shape.
     document["localNotes"] = json!({ "notes": [] });
+    document.as_object_mut().unwrap().remove("unread");
     for version in 6..=11 {
         document["schemaVersion"] = json!(version);
         assert!(parse_import(&document.to_string()).is_ok(), "schema {version}");
@@ -724,7 +725,7 @@ fn backup_from_another_schema_is_rejected_by_its_version() {
     assert!(parse_import(&document.to_string()).is_ok());
     document["schemaVersion"] = json!(10);
     assert!(parse_import(&document.to_string()).is_err());
-    for version in [5, 12] {
+    for version in [5, BACKUP_SCHEMA_VERSION + 1] {
         document["schemaVersion"] = json!(version);
         let rejected = parse_import(&document.to_string());
         assert!(matches!(rejected, Err(RuleError::Compatibility(_))), "schema {version}");
