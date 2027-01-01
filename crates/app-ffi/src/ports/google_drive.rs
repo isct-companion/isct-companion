@@ -44,6 +44,10 @@ pub(crate) struct DriveAuth {
 
 #[cfg(target_os = "ios")]
 impl DriveAuth {
+    #[cfg_attr(
+        feature = "demo",
+        allow(dead_code, reason = "the demo scene has no cloud")
+    )]
     pub(crate) fn new(
         vault: Arc<dyn NativeVault>,
         session: Arc<dyn NativeWebAuthSession>,
@@ -88,6 +92,10 @@ const DRIVE_CONNECTED: &str = "connected";
 
 #[cfg(not(target_os = "ios"))]
 impl DriveAuth {
+    #[cfg_attr(
+        feature = "demo",
+        allow(dead_code, reason = "the demo scene has no cloud")
+    )]
     pub(crate) fn new(vault: Arc<dyn NativeVault>, tokens: Arc<dyn NativeDriveTokens>) -> Self {
         Self { tokens, vault: Vault(vault) }
     }

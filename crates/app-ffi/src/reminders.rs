@@ -1,3 +1,4 @@
+//! The system's reminders, which the shell lists and changes for Core.
 use crate::{
     json::{project, project_input},
     types::{ReminderDeliveryPlan, ReminderPortFacts, ReminderReceipt},

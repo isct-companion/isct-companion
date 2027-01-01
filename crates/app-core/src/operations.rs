@@ -18,8 +18,8 @@ pub use from_type::kebab;
 pub use list::operations;
 
 #[cfg(feature = "agent")]
-use crate::workspace::GivenIntent;
-use crate::{course_files::CourseFiles, workspace::WorkspaceIntent, Core};
+use crate::workspace::{GivenIntent, WorkspaceIntent};
+use crate::{course_files::CourseFiles, Core};
 use app_rules::error::{Coded, CoreFailure, ErrorCode};
 use futures_util::future::BoxFuture;
 use serde::{de::DeserializeOwned, Serialize};

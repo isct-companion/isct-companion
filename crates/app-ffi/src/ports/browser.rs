@@ -259,7 +259,7 @@ impl BrowserEvents {
         self.listener()?.load_failed(core::LoadFailed {
             page: project_input(page)?,
             cause: cause.map(core::ActionId),
-            url: url.map(|v| parse_url(&v)).transpose()?,
+            url: url.map(|text| parse_url(&text)).transpose()?,
             reason: project_input(reason)?,
             message: detail,
         });
@@ -491,5 +491,5 @@ pub fn attachment_shown_in_place(mime: String) -> bool {
 }
 
 fn parse_url(text: &str) -> Result<Url, SdkError> {
-    Url::parse(text).map_err(|e| SdkError::new(ErrorCode::InvalidInput, e))
+    Url::parse(text).map_err(|error| SdkError::new(ErrorCode::InvalidInput, error))
 }

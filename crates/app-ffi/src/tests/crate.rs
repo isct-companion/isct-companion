@@ -1,3 +1,5 @@
+//! The SDK as a shell uses it: a real Core over a temporary folder, with
+//! stand-ins for the ports only a phone has.
 use super::*;
 use crate::{
     ports::{CloudObject, NativeCloud, NativeVault, PlatformPorts},

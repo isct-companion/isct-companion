@@ -22,7 +22,8 @@ pub struct VaultItem {
 
 #[uniffi::export]
 pub fn vault_item(account: String) -> Result<VaultItem, SdkError> {
-    let item = core::vault_item(&account).map_err(|e| SdkError::new(ErrorCode::InvalidInput, e))?;
+    let item = core::vault_item(&account)
+        .map_err(|error| SdkError::new(ErrorCode::InvalidInput, error))?;
     Ok(VaultItem {
         service: item.service.into(),
         key: item.key,
