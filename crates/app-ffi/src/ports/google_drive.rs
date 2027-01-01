@@ -46,16 +46,13 @@ pub(crate) struct DriveAuth {
 impl DriveAuth {
     pub(crate) fn new(
         vault: Arc<dyn NativeVault>,
-        session: Option<Arc<dyn NativeWebAuthSession>>,
-        client_id: Option<String>,
-    ) -> Result<Option<Self>, SdkError> {
-        let (Some(session), Some(id)) = (session, client_id) else {
-            return Ok(None);
-        };
-        Ok(Some(Self {
-            pkce: Arc::new(Pkce::new(Vault(vault), OAuthClient { id, secret: None })?),
+        session: Arc<dyn NativeWebAuthSession>,
+        client: OAuthClient,
+    ) -> Result<Self, SdkError> {
+        Ok(Self {
+            pkce: Arc::new(Pkce::new(Vault(vault), client)?),
             browser: BrowserAuth(session),
-        }))
+        })
     }
 
     pub(crate) fn authorized(&self) -> Result<bool, CloudSyncError> {
@@ -91,11 +88,8 @@ const DRIVE_CONNECTED: &str = "connected";
 
 #[cfg(not(target_os = "ios"))]
 impl DriveAuth {
-    pub(crate) fn new(
-        vault: Arc<dyn NativeVault>,
-        tokens: Option<Arc<dyn NativeDriveTokens>>,
-    ) -> Option<Self> {
-        tokens.map(|tokens| Self { tokens, vault: Vault(vault) })
+    pub(crate) fn new(vault: Arc<dyn NativeVault>, tokens: Arc<dyn NativeDriveTokens>) -> Self {
+        Self { tokens, vault: Vault(vault) }
     }
 
     pub(crate) fn authorized(&self) -> Result<bool, CloudSyncError> {

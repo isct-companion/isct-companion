@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    ports::{CloudObject, NativeCloud, NativeVault},
+    ports::{CloudObject, NativeCloud, NativeVault, PlatformPorts},
     types::*,
 };
 use app_core::sync;
@@ -58,8 +58,32 @@ fn config(root: &std::path::Path) -> SessionConfig {
 struct Ports {
     vault: Option<Arc<dyn NativeVault>>,
     browser: Option<Arc<dyn crate::ports::NativeBrowser>>,
-    cloud: Option<Arc<dyn NativeCloud>>,
-    tokens: Option<Arc<dyn crate::ports::NativeDriveTokens>>,
+    platform: Option<PlatformPorts>,
+}
+
+/// The system sign-ins and the browser no test reaches.
+struct NoSignIn;
+#[async_trait::async_trait]
+impl crate::ports::NativeWebAuthSession for NoSignIn {
+    async fn authenticate(&self, _: String, _: String) -> Result<String, SdkError> {
+        Err(SdkError::new(ErrorCode::Cancelled, "no sign-in here"))
+    }
+    async fn cancel(&self) {}
+}
+#[async_trait::async_trait]
+impl crate::ports::NativeBrowserOpener for NoSignIn {
+    async fn open_url(&self, _: String) -> Result<(), SdkError> {
+        Err(SdkError::new(ErrorCode::Cancelled, "no browser here"))
+    }
+}
+
+/// What an iPhone brings, with `cloud` as its iCloud.
+fn iphone(cloud: Option<Arc<dyn NativeCloud>>) -> PlatformPorts {
+    PlatformPorts::Ios {
+        cloud,
+        web_auth: Arc::new(NoSignIn),
+        google_client_id: None,
+    }
 }
 
 async fn open(config: SessionConfig, ports: Ports) -> Result<Arc<Session>, SdkError> {
@@ -67,12 +91,8 @@ async fn open(config: SessionConfig, ports: Ports) -> Result<Arc<Session>, SdkEr
         config,
         ports.vault.unwrap_or_else(|| Arc::new(Vault::default())),
         ports.browser,
-        ports.cloud,
         None,
-        None,
-        None,
-        None,
-        ports.tokens,
+        ports.platform.unwrap_or_else(|| iphone(None)),
     )
     .await
 }
@@ -153,7 +173,10 @@ impl Fixture {
                 device_name: Some("Test device".into()),
                 ..config(&root)
             },
-            Ports { cloud, ..Default::default() },
+            Ports {
+                platform: Some(iphone(cloud)),
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
@@ -925,7 +948,10 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
             },
             Ports {
                 vault: Some(vault.clone()),
-                tokens: Some(tokens.clone()),
+                platform: Some(PlatformPorts::Android {
+                    browser_opener: Arc::new(NoSignIn),
+                    drive_tokens: tokens.clone(),
+                }),
                 ..Default::default()
             },
         )

@@ -56,8 +56,12 @@ UNUSED_EXPRESSION warnings on newer compilers; sources are not patched.
 
 ## One session and explicit operation ownership
 
-Create `Session.open(config, vault, browser?, cloud?, notifications?, downloads?)`
-once per app data directory. Opening storage runs on an owned worker. Directory
+Create `Session.open(config, vault, browser?, webCookies?, platform)` once per app
+data directory. `platform` is the shell's own case of `PlatformPorts`: the iCloud
+store and web authentication of iOS, or the browser and account tokens of Android.
+Both cases are in the type on every target, because the bindings are generated from
+the host's library (a release library for a phone is stripped of the metadata), and
+each target compiles only what its own case needs. Opening storage runs on an owned worker. Directory
 paths must be absolute and supplied by the native shell. The SDK keeps one
 `store/<generation>/store.db` in that directory and copies the user tables of an
 earlier `user.db` found there once (`crates/app-local/src/store/root.rs`); it does

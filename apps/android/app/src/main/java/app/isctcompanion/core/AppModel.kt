@@ -207,7 +207,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             deviceName = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME),
         )
         val session = Session.open(
-            config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
+            config, KeystoreVault(context), browser, WebCookieSeed(),
+            PlatformPorts.Android(ExamBrowserOpener(context), drive),
         )
         session.attachWidgets(WidgetStorage(context))
         session.attachOwnerCheck(OwnerCheck(context))

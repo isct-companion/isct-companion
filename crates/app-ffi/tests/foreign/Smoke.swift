@@ -49,6 +49,10 @@ final class MemoryVault: NativeVault, @unchecked Sendable {
     }
     func delete(account: String) throws { _ = lock.withLock { values.removeValue(forKey: account) } }
 }
+final class NoSignIn: NativeWebAuthSession, Sendable {
+    func authenticate(url: String, callbackScheme: String) async throws -> String { throw SdkError(.cancelled, "no sign-in here") }
+    func cancel() async {}
+}
 final class WaitingOperation: IsctCore.Operation, @unchecked Sendable {
     private let lock = NSCondition()
     private var waiting = false
@@ -96,7 +100,7 @@ func require(_ condition: Bool, _ detail: String) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("isct-swift-\(UUID().uuidString)")
         let config = SessionConfig(dataDirectory: directory.appendingPathComponent("data").path, filesDirectory: directory.appendingPathComponent("files").path, appVersion: "1.0.0", initialNetwork: .offline, startSuspended: false, cloudProviders: [], authorizedCloudProviders: [], deviceName: nil)
         let vault = MemoryVault()
-        let session = try await Session.open(config: config, vault: vault, browser: nil, cloud: nil, webCookies: nil, webAuth: nil, iosGoogleClientId: nil, browserOpener: nil, driveTokens: nil)
+        let session = try await Session.open(config: config, vault: vault, browser: nil, webCookies: nil, platform: .ios(cloud: nil, webAuth: NoSignIn(), googleClientId: nil))
         let logs = try exportApplicationLogs(about: "smoke")
         try require(logs.hasPrefix("smoke\n") && logs.contains("Application started"), "Opening a session must install Core's logger")
         let waitingOperation = WaitingOperation()

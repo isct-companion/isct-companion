@@ -165,11 +165,10 @@ final class AppModel {
                 cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud,
                 deviceName: UIDevice.current.name)
             let session = try await Session.open(
-                config: config, vault: KeychainVault(), browser: browser, cloud: cloud,
-                webCookies: WebCookieSeed(),
-                webAuth: BrowserAuthentication(),
-                iosGoogleClientId: Bundle.main.object(forInfoDictionaryKey: "IsctGoogleClientID") as? String,
-                browserOpener: nil, driveTokens: nil)
+                config: config, vault: KeychainVault(), browser: browser, webCookies: WebCookieSeed(),
+                platform: .ios(
+                    cloud: cloud, webAuth: BrowserAuthentication(),
+                    googleClientId: Bundle.main.object(forInfoDictionaryKey: "IsctGoogleClientID") as? String))
             if let widgets = WidgetStorage() {
                 try session.attachWidgets(port: widgets)
             }

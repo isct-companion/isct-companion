@@ -225,24 +225,15 @@ impl Session {
 }
 #[uniffi::export]
 impl Session {
-    // One argument per native port keeps every shell's call site explicit
-    // about which ports it installs.
-    #[allow(clippy::too_many_arguments)]
+    /// Opens Core over the app's folders with what the system lends it: the
+    /// secret vault, the school's web views and their cookies, and `platform`.
     #[uniffi::constructor]
     pub async fn open(
         config: SessionConfig,
         vault: Arc<dyn NativeVault>,
         browser: Option<Arc<dyn NativeBrowser>>,
-        cloud: Option<Arc<dyn NativeCloud>>,
         web_cookies: Option<Arc<dyn NativeWebCookies>>,
-        // iOS: Google sign-in in a web authentication session, with the
-        // app's registered client.
-        web_auth: Option<Arc<dyn NativeWebAuthSession>>,
-        ios_google_client_id: Option<String>,
-        // Android: the browser Core's loopback sign-in opens, and Drive's
-        // tokens from the OS account.
-        browser_opener: Option<Arc<dyn NativeBrowserOpener>>,
-        drive_tokens: Option<Arc<dyn NativeDriveTokens>>,
+        platform: PlatformPorts,
     ) -> Result<Arc<Self>, SdkError> {
         // The first session installs Core's logger for the process; later
         // sessions find it in place, which is not an error.
@@ -266,19 +257,7 @@ impl Session {
             .handle()
             .clone();
         let inner = handle
-            .spawn(initialize(
-                config,
-                vault,
-                browser,
-                Ports {
-                    cloud,
-                    web_cookies,
-                    web_auth,
-                    ios_google_client_id,
-                    browser_opener,
-                    drive_tokens,
-                },
-            ))
+            .spawn(initialize(config, vault, browser, web_cookies, platform))
             .await
             .map_err(app_core::process::RuntimeTaskError::from)??;
         Ok(Arc::new(Self {
@@ -604,56 +583,17 @@ fn ocr_available() -> bool {
     }
 }
 
-/// The optional native ports a shell passed to `Session::open`.
-struct Ports {
-    cloud: Option<Arc<dyn NativeCloud>>,
-    web_cookies: Option<Arc<dyn NativeWebCookies>>,
-    web_auth: Option<Arc<dyn NativeWebAuthSession>>,
-    ios_google_client_id: Option<String>,
-    browser_opener: Option<Arc<dyn NativeBrowserOpener>>,
-    drive_tokens: Option<Arc<dyn NativeDriveTokens>>,
-}
-
 async fn initialize(
     config: SessionConfig,
     vault: Arc<dyn NativeVault>,
     browser: Option<Arc<dyn NativeBrowser>>,
-    ports: Ports,
+    web_cookies: Option<Arc<dyn NativeWebCookies>>,
+    platform: PlatformPorts,
 ) -> Result<Arc<Inner>, SdkError> {
-    let Ports {
-        cloud,
-        web_cookies,
-        web_auth,
-        ios_google_client_id,
-        browser_opener,
-        drive_tokens,
-    } = ports;
     let data = PathBuf::from(&config.data_directory);
     let files = PathBuf::from(&config.files_directory);
-    // Each target takes the ports its sign-in uses; the others go unused.
-    #[cfg(all(not(feature = "demo"), target_os = "ios"))]
-    let exam_sign_in = crate::exam_share::sign_in(web_auth.clone(), ios_google_client_id.clone());
-    #[cfg(all(not(feature = "demo"), not(target_os = "ios")))]
-    let exam_sign_in = crate::exam_share::sign_in(browser_opener);
-    #[cfg(target_os = "ios")]
-    let drive = {
-        let _ = (browser_opener, drive_tokens);
-        DriveAuth::new(vault.clone(), web_auth, ios_google_client_id)?
-    };
-    #[cfg(not(target_os = "ios"))]
-    let drive = {
-        let _ = (web_auth, ios_google_client_id);
-        #[cfg(feature = "demo")]
-        let _ = browser_opener;
-        DriveAuth::new(vault.clone(), drive_tokens)
-    };
-    // The demo scene's fictional workspace never reaches a cloud: no store,
-    // so it supports no provider.
-    #[cfg(feature = "demo")]
-    let (cloud, drive): (Option<Arc<dyn NativeCloud>>, Option<DriveAuth>) = {
-        let _ = (cloud, drive);
-        (None, None)
-    };
+    let platform = platform.connect(&vault)?;
+    let (cloud, drive) = (platform.cloud, platform.drive);
     let capabilities = Capabilities {
         school_browser: browser.is_some(),
         cloud: cloud.is_some() || drive.is_some(),
@@ -678,7 +618,7 @@ async fn initialize(
     app_core::updates::set_app_version(&config.app_version);
     let core = Arc::new(Core::with_events(store, auth, events.clone()));
     #[cfg(not(feature = "demo"))]
-    core.open_exam_share(exam_vault, exam_sign_in, config.app_version.clone());
+    core.open_exam_share(exam_vault, platform.exam_sign_in, config.app_version.clone());
     if let Some(web_cookies) = web_cookies {
         core.attach_web_cookies(Arc::new(crate::ports::WebCookies(web_cookies)));
     }

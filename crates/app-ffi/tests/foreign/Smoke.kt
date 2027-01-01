@@ -16,11 +16,18 @@ class MemoryVault : NativeVault {
     }
     @Synchronized override fun delete(account:String) { values.remove(account) }
 }
+object NoBrowser : NativeBrowserOpener {
+    override suspend fun openUrl(url:String) = throw IllegalStateException("no browser here")
+}
+object NoTokens : NativeDriveTokens {
+    override suspend fun accessToken(scope:String,interactive:Boolean):String = throw IllegalStateException("no account here")
+    override fun signOut() {}
+}
 fun main(args:Array<String>) = runBlocking {
     val directory=if(args.isNotEmpty())File(args[0]) else File(System.getProperty("java.io.tmpdir"),"isct-kotlin-${System.nanoTime()}")
     val config=SessionConfig(File(directory,"data").absolutePath,File(directory,"files").absolutePath,"1.0.0",SyncNetwork.OFFLINE,false,listOf(),listOf(),null)
     val vault=MemoryVault()
-    val session=Session.open(config,vault,null,null,null,null,null,null,null)
+    val session=Session.open(config,vault,null,null,PlatformPorts.Android(NoBrowser,NoTokens))
     val logs=exportApplicationLogs("smoke")
     check(logs.startsWith("smoke\n") && logs.contains("Application started")) { "Opening a session must install Core's logger" }
     val credentials=SchoolCredentials("fixture","not-a-real-password","","A".repeat(70))
