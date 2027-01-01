@@ -2998,3 +2998,34 @@ fn repairing_one_year_preserves_another_years_unknown_fields() {
     assert_eq!(after["years"][1], configured_year(2027));
     assert_eq!(after["years"][0]["later"], first["later"]);
 }
+
+#[test]
+fn a_course_with_a_newer_versions_language_keeps_it_through_the_form() {
+    let service = service("newer-language");
+    let form = |title: &str, language: &str| {
+        json!({"code":"X.1","title":title,"instructor":"Me","credits":1,"color":"#123456",
+            "instructionLanguage":language,"meetings":[]})
+    };
+    let save = |draft: Value, editing: Option<EditedRow>| {
+        let term_id = "2026-3Q".into();
+        service.apply(WorkspaceIntent::SaveCourse { draft, term_id, editing })
+    };
+    save(form("Own", "ja"), None).unwrap();
+    let mut copy = service.store.export_document().unwrap();
+    let id = copy["tables"]["manual_courses"][0]["id"].clone();
+    copy["tables"]["manual_courses"][0]["instructionLanguage"] = json!("zh");
+    backup::BackupService::new(service.store.clone())
+        .restore(&copy, store::WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+
+    let shown = service.read_back().unwrap();
+    let own = |shown: &ReadBack| course(shown, id.as_str().unwrap()).clone();
+    assert_eq!(own(&shown)["instructionLanguage"], "zh");
+    let renamed = save(form("Renamed", "zh"), Some(opened_on(&own(&shown)))).unwrap();
+    assert_eq!(own(&renamed)["title"], "Renamed");
+    assert_eq!(own(&renamed)["instructionLanguage"], "zh");
+    // Only what is there already passes; a choice has to be known.
+    assert!(save(form("Renamed", "xx"), Some(opened_on(&own(&renamed)))).is_err());
+    let chosen = save(form("Renamed", "en"), Some(opened_on(&own(&renamed)))).unwrap();
+    assert_eq!(own(&chosen)["instructionLanguage"], "en");
+}

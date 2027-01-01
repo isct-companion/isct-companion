@@ -77,7 +77,7 @@ impl WorkspaceEdit<'_> {
         draft: &Map<String, Value>,
         term_id: String,
     ) -> Result<(), DataError> {
-        CourseDraft::read(draft)?.apply_to(&mut course);
+        CourseDraft::read(draft, &course)?.apply_to(&mut course);
         course.term_id = term_id;
         self.write.save(&course)?;
 
@@ -304,7 +304,7 @@ fn new_course() -> Course {
 }
 
 /// What the editor left of a course of the person's own; none for a field it
-/// did not send, which keeps its value.
+/// did not send, which keeps its value, and for a language it left as it was.
 struct CourseDraft {
     code: Option<String>,
     title: Option<String>,
@@ -318,7 +318,7 @@ struct CourseDraft {
 }
 
 impl CourseDraft {
-    fn read(draft: &Map<String, Value>) -> Result<Self, DataError> {
+    fn read(draft: &Map<String, Value>, course: &Course) -> Result<Self, DataError> {
         const TABLE: &str = "manual_courses";
         /// A field a course cannot be without: sent empty, it is missing.
         fn given<T: DeserializeOwned>(
@@ -332,12 +332,19 @@ impl CourseDraft {
                 _ => read_field(TABLE, draft, key),
             }
         }
+        // A form sends back the language it showed, which can be one that only a
+        // newer version knows. A new choice must be one of this version's.
+        let shown = course.instruction_language.as_str();
+        let language = match draft.get("instructionLanguage").and_then(Value::as_str) {
+            Some(language) if language == shown => None,
+            _ => given(draft, "instructionLanguage")?,
+        };
         Ok(Self {
             code: given(draft, "code")?,
             title: given(draft, "title")?,
             instructor: given(draft, "instructor")?,
             credits: given(draft, "credits")?,
-            instruction_language: given(draft, "instructionLanguage")?,
+            instruction_language: language,
             color: given(draft, "color")?,
             meetings: given(draft, "meetings")?,
             url: match draft.contains_key("url") {
