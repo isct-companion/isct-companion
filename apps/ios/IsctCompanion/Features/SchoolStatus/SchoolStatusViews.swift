@@ -6,44 +6,31 @@ import SwiftUI
 /// Words for Core's sync snapshot (`plan`). Core decides what runs, what
 /// waits, what failed and when it retries; these only name it.
 enum SyncText {
-    /// A source as Core names it in `SourceView.source`.
-    static func source(_ source: String) -> String {
+    static func source(_ source: SyncSource) -> String {
         switch source {
-        case "lms": return t("syncStatus.source.lms")
-        case "kyomu": return t("syncStatus.source.kyomu")
-        case "references": return t("syncStatus.dataset.referenceData")
-        case "catalog": return t("syncStatus.dataset.courseCatalog")
-        default: return source
+        case .lms: return t("syncStatus.source.lms")
+        case .kyomu: return t("syncStatus.source.kyomu")
+        case .references: return t("syncStatus.dataset.referenceData")
         }
     }
 
-    /// Dataset names, keyed by the dataset id Core puts in `RunView.dataset`
-    /// and in its labels' keys.
-    private static func datasetName(_ key: String) -> String? {
-        switch key {
+    /// A dataset by the id Core puts in `RunView.dataset`.
+    static func dataset(_ dataset: String) -> String {
+        switch dataset {
         case "lms.enrolment": return t("common.courses")
         case "lms.deadlines": return t("syncStatus.dataset.deadlines")
         case "lms.course": return t("syncStatus.dataset.courseContent")
         case "lms.assign": return t("common.assignments")
         case "lms.history": return t("syncStatus.dataset.pastCourses")
         case "kyomu.page": return t("syncStatus.dataset.kyomuPages")
-        case "catalog.official": return t("syncStatus.dataset.courseCatalog")
         case "reference": return t("syncStatus.dataset.referenceData")
-        default: return nil
+        default: return dataset
         }
     }
 
-    static func dataset(_ dataset: String) -> String {
-        datasetName(dataset) ?? dataset
-    }
-
-    /// A Core label: a dataset key reads as the dataset's name; any other key
-    /// is a catalog key filled with Core's arguments.
+    /// A Core label: a catalog key filled with Core's arguments.
     static func label(_ label: SyncLabel) -> String {
-        let key = label.key.hasPrefix("sync.") ? String(label.key.dropFirst("sync.".count)) : label.key
-        if let name = datasetName(key) ?? datasetName(label.key) { return name }
-        let values = (try? JSONSerialization.jsonObject(with: Data(label.args.utf8))) as? [String: Any] ?? [:]
-        return lookup(label.key, values) ?? label.key
+        lookup(label.key, label.args.compactMapValues { $0 }) ?? label.key
     }
 
     static func held(_ held: Held) -> String {
@@ -139,7 +126,7 @@ enum SchoolSessionText {
     /// An account's site under maintenance (LMS for Science Tokyo, 教務Web for
     /// Tokyo Tech), with the school's own notice.
     static func maintenance(_ maintenance: SchoolMaintenance, profile: SchoolAuthProfile) -> String {
-        let source = SyncText.source(profile == .science ? "lms" : "kyomu")
+        let source = SyncText.source(profile == .science ? .lms : .kyomu)
         return ([t("schoolSession.maintenance", ["site": source])] + [maintenance.notice].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
     }
 }

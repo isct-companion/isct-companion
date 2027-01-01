@@ -16,7 +16,9 @@ use crate::schedule::occurrence::{
     FieldReview, GridSlot, Occurrence, OccurrenceKind, PlanningWeek, ReviewLesson,
     ScheduleIntensiveDay, SessionDecision, SessionField, SessionIssue, SessionMark, SessionReview,
 };
-use crate::schedule::tasks::{AssignmentState, HandInAvailability, TaskDeadlineView, TaskView};
+use crate::schedule::tasks::{
+    AssignmentState, CountdownTone, HandInAvailability, TaskDeadlineView, TaskView,
+};
 use crate::schedule::{
     alternation, axis, calendar, class_room, exams, occurrence, reminders, tasks,
 };
@@ -132,6 +134,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         CourseCheck::decl(cfg),
         MeetingProblem::decl(cfg),
         EventProblem::decl(cfg),
+        CountdownTone::decl(cfg),
         TaskDeadlineView::decl(cfg),
         tasks::DeadlineState::decl(cfg),
         tasks::CountdownUnit::decl(cfg),

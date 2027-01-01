@@ -62,7 +62,7 @@ impl Shown<'_> {
             return Some(SyncWork::Problem);
         }
         if let Some(source) = self.closed() {
-            return Some(SyncWork::Maintenance { source: source.source.clone() });
+            return Some(SyncWork::Maintenance { source: source.source });
         }
         let waiting = self.runs.iter().find(|run| self.waits(run));
         waiting.map(|run| held(run))
@@ -87,7 +87,7 @@ impl Shown<'_> {
         failed_run.or_else(|| {
             self.sources.iter().find_map(|source| {
                 Some(SyncAttentionProblem::SourceFailed {
-                    source: source.source.clone(),
+                    source: source.source,
                     failure: source.failure.clone()?,
                     retry: source.retry.clone(),
                 })

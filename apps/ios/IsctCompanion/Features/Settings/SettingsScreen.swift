@@ -73,10 +73,10 @@ struct SettingsScreen: View {
             Group {
                 Section(t("settings.main.schoolAccounts")) {
                     NavigationLink(value: SettingsRoute.account(.science)) {
-                        accountRow(.science, "Science Tokyo", model.syncSource("lms")?.lastUpdated)
+                        accountRow(.science, "Science Tokyo", model.syncSource(.lms)?.lastUpdated)
                     }
                     NavigationLink(value: SettingsRoute.account(.tokyoTech)) {
-                        accountRow(.tokyoTech, t("settings.main.tokyoTechFormer"), model.syncSource("kyomu")?.lastUpdated)
+                        accountRow(.tokyoTech, t("settings.main.tokyoTechFormer"), model.syncSource(.kyomu)?.lastUpdated)
                     }
                 }
                 Section {

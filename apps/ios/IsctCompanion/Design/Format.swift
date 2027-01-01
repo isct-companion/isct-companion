@@ -155,12 +155,12 @@ struct DeadlineChip: View {
         AssignmentDeadlineTag(deadline: item.deadline, state: item.state, finished: item.finished, grade: item.grade)
     }
 
-    static func colors(_ tone: String) -> (Color, Color) {
+    static func colors(_ tone: CountdownTone?, finished: Bool) -> (Color, Color) {
+        if finished { return (Theme.ok, Theme.okSoft) }
         switch tone {
-        case "past", "urgent": return (Theme.danger, Theme.dangerSoft)
-        case "soon": return (Theme.warn, Theme.warnSoft)
-        case "done": return (Theme.ok, Theme.okSoft)
-        default: return (Theme.muted, Theme.surface2)
+        case .past, .urgent: return (Theme.danger, Theme.dangerSoft)
+        case .soon: return (Theme.warn, Theme.warnSoft)
+        case .normal, nil: return (Theme.muted, Theme.surface2)
         }
     }
 }
@@ -176,7 +176,7 @@ struct AssignmentDeadlineTag: View {
 
     var body: some View {
         let current = display?.at == deadline?.at ? display ?? deadline : deadline
-        let (ink, fill) = DeadlineChip.colors(finished ? "done" : current?.countdownTone ?? "normal")
+        let (ink, fill) = DeadlineChip.colors(current?.countdownTone, finished: finished)
         Tag(text: label(current), ink: ink, fill: fill)
             .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
             .onChange(of: [deadline?.at, deadline?.nextChangeAt]) { display = nil }

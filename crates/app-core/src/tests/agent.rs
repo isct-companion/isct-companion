@@ -841,6 +841,7 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "query.preferences",
             "query.site-style-source",
             "query.study-profile",
+            "query.departments",
             "commit.set-preferences",
             "commit.update-settings",
             "commit.set-study-profile",

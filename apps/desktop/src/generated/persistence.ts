@@ -490,7 +490,13 @@ export type SyncView = { "kind": "today" } | { "kind": "assignments" } | { "kind
 
 export type SyncScope = { "kind": "everything" } | { "kind": "site", site: SchoolSite, } | { "kind": "course", lmsCourseId: number, } | { "kind": "timetable" } | { "kind": "references" } | { "kind": "catalog", year: number, } | { "kind": "lms-history", year: number, month: number, };
 
-export type SyncLabel = { key: string, args: Record<string, unknown> | null, };
+export type SyncLabel = { key: string, 
+/**
+ * An argument without a value is null.
+ */
+args: { [key in string]: string | null }, };
+
+export type SyncSource = "lms" | "kyomu" | "references";
 
 export type SyncHeld = { "kind": "offline" } | { "kind": "cellular" } | { "kind": "power-saver" } | { "kind": "background" } | { "kind": "backoff", until: string, } | { "kind": "host-paused", host: string, until: string, } | { "kind": "account", profile: SchoolAuthProfile, wait: AccountWait, } | { "kind": "resetting" } | { "kind": "prerequisite" };
 
@@ -521,11 +527,7 @@ export type RunView = { run: string, dataset: string, label: SyncLabel, priority
  */
 scope: string | null, held: SyncHeld | null, failure: SyncFailure | null, retry: RetryPlan | null, };
 
-export type SourceView = { 
-/**
- * `lms`, `kyomu`, `references`, `catalog`.
- */
-source: string, lastUpdated: string | null, running: boolean, held: SyncHeld | null, failure: SyncFailure | null, retry: RetryPlan | null, 
+export type SourceView = { source: SyncSource, lastUpdated: string | null, running: boolean, held: SyncHeld | null, failure: SyncFailure | null, retry: RetryPlan | null, 
 /**
  * The account's session state for school sources.
  */
@@ -562,9 +564,9 @@ kind: string,
  */
 year: number | null, status: DataStatus, };
 
-export type SyncWork = { "kind": "resetting" } | { "kind": "active", run: string, } | { "kind": "held", run: string, } | { "kind": "problem" } | { "kind": "maintenance", source: string, };
+export type SyncWork = { "kind": "resetting" } | { "kind": "active", run: string, } | { "kind": "held", run: string, } | { "kind": "problem" } | { "kind": "maintenance", source: SyncSource, };
 
-export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: string, failure: SyncFailure, retry: RetryPlan | null, };
+export type SyncAttentionProblem = { "kind": "account", profile: SchoolAuthProfile, presentation: SignInPresentation | null, } | { "kind": "run-failed", dataset: string, failure: SyncFailure, retry: RetryPlan | null, } | { "kind": "source-failed", source: SyncSource, failure: SyncFailure, retry: RetryPlan | null, };
 
 export type SyncAttention = { primary: SyncWork | null, problem: SyncAttentionProblem | null, busy: boolean, };
 
@@ -1642,7 +1644,9 @@ export type MeetingProblem = "times" | "periods";
 
 export type EventProblem = "title" | "days" | "order" | "color";
 
-export type TaskDeadlineView = { at: string, state: DeadlineState, units: Array<CountdownComponent>, countdownTone: string, nextChangeAt: string | null, };
+export type CountdownTone = "past" | "urgent" | "soon" | "normal";
+
+export type TaskDeadlineView = { at: string, state: DeadlineState, units: Array<CountdownComponent>, countdownTone: CountdownTone, nextChangeAt: string | null, };
 
 export type DeadlineState = "remaining" | "overdue";
 
@@ -1928,9 +1932,9 @@ edit?: ClassDayEdit, } | { "kind": "courseSearch", courseId: string, query: stri
 /**
  * The colour the form picked, when it picks one.
  */
-color?: string, } | { "kind": "classGroups", today: string, } | { "kind": "records", fields: Array<string>, } | { "kind": "preferences" } | { "kind": "siteStyleSource", site: SchoolSite, } | { "kind": "studyProfile" };
+color?: string, } | { "kind": "classGroups", today: string, } | { "kind": "records", fields: Array<string>, } | { "kind": "preferences" } | { "kind": "siteStyleSource", site: SchoolSite, } | { "kind": "studyProfile" } | { "kind": "departments" };
 
-export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "eventDraft", "value": EventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "sessionReviews", "value": Array<SessionReview> } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "scheduledCourses", "value": Array<Course> } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView };
+export type WorkspaceQueryResult = { "kind": "teachingPeriods", "value": Array<TeachingPeriod> } | { "kind": "workspaceOverview", "value": WorkspaceOverview } | { "kind": "subscriptionViews", "value": unknown } | { "kind": "planningWeek", "value": PlanningWeek } | { "kind": "academicYears", "value": AcademicYearIndex } | { "kind": "taskView", "value": TaskView } | { "kind": "deadlineDisplay", "value": TaskDeadlineView } | { "kind": "today", "value": TodayView } | { "kind": "announcements", "value": AnnouncementsView } | { "kind": "todayAgenda", "value": TodayAgenda } | { "kind": "timetableWeeks", "value": Array<TimetablePage> } | { "kind": "assignmentBoard", "value": AssignmentBoard } | { "kind": "courseDetail", "value": CourseDetail } | { "kind": "assignmentDetail", "value": AssignmentDetail | null } | { "kind": "courseContent", "value": CourseContent | null } | { "kind": "classDays", "value": ClassDaysView | null } | { "kind": "courseSearch", "value": CourseSearch | null } | { "kind": "newEventDraft", "value": NewEventDraft } | { "kind": "eventDraft", "value": EventDraft } | { "kind": "classRoom", "value": ClassRoom } | { "kind": "sessionReviews", "value": Array<SessionReview> } | { "kind": "eventCheck", "value": EventCheck } | { "kind": "courseCheck", "value": CourseCheck } | { "kind": "examAssociation", "value": ExamAssociation } | { "kind": "lectureSearch", "value": LectureSearch } | { "kind": "lectureList", "value": LectureList } | { "kind": "scheduledCourses", "value": Array<Course> } | { "kind": "examCourses", "value": ExamCourseList } | { "kind": "academicYear", "value": AcademicYearCalendar } | { "kind": "timetableYear", "value": TimetableYear } | { "kind": "quarterIcs", "value": string } | { "kind": "intensiveDays", "value": Array<ScheduleIntensiveDay> } | { "kind": "academicProfile", "value": unknown } | { "kind": "classGroups", "value": Array<ClassGroupChoice> } | { "kind": "records", "value": Record<string, unknown> } | { "kind": "preferences", "value": Preferences } | { "kind": "siteStyleSource", "value": SiteStyleSource } | { "kind": "studyProfile", "value": StudyProfileView } | { "kind": "departments", "value": Array<FinderDepartment> };
 
 export type WorkspaceCommit = { 
 /**

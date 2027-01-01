@@ -1,4 +1,9 @@
-import type { RunView, SyncHeld, SyncSnapshot } from '@app/generated/persistence'
+import type {
+  RunView,
+  SyncHeld,
+  SyncSnapshot,
+  SyncSource,
+} from '@app/generated/persistence'
 
 export const EMPTY_SYNC: SyncSnapshot = {
   generation: 0,
@@ -22,7 +27,7 @@ const working = (run: RunView) => !run.held && !run.failure
 export type ProgressLine =
   | { kind: 'idle' | 'resetting' | 'problem' }
   /** The school closed this source's site for maintenance. */
-  | { kind: 'maintenance'; source: string }
+  | { kind: 'maintenance'; source: SyncSource }
   /** A visible run with a known size: a determinate bar. */
   | { kind: 'bar'; run: RunView; done: number; total: number }
   /** A visible run of unknown size: its label, no bar. */

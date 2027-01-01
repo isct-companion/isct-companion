@@ -92,7 +92,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         private set
 
     /** One source in Core's sync snapshot (`lms`, `kyomu`, `references`, `catalog`). */
-    fun syncSource(source: String): SourceView? = syncSnapshot?.sources?.firstOrNull { it.source == source }
+    fun syncSource(source: SyncSource): SourceView? = syncSnapshot?.sources?.firstOrNull { it.source == source }
 
     /** Undo for the last change that offers one (a hide, a lesson change). */
     var undo: UndoAction? by mutableStateOf(null)
@@ -652,15 +652,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         session?.let { runCatching { it.setAppUpdateAside(version) } }
     }
 
-    /** The syllabus departments, as the desktop's course finder lists them. */
-    suspend fun departments(): List<FinderDepartment> {
-        val session = session ?: return emptyList()
-        val term = today?.term ?: return emptyList()
-        val year = term.take(4).toUShortOrNull() ?: return emptyList()
-        val request = FinderRequest(year, term, false, emptyList(), "", null, 0u, 0u)
-        val result = runCatching { session.finderQuery(request).value() }.getOrNull()
-        return (result as? OperationResult.Finder)?.page?.context?.departments.orEmpty()
-    }
+    suspend fun departments(): List<FinderDepartment> =
+        (answer(WorkspaceQuery.Departments, "departments") as? WorkspaceQueryResult.Departments)?.v1.orEmpty()
 
     /** One schedule query's first value, or null when Core cannot answer.
      * A cancelled caller stays cancelled rather than reading "no answer". */

@@ -1491,7 +1491,6 @@
   "syncPrompt.noRetyping": "加密同步账号和密码，不用再输一遍",
   "syncStatus.couldNotUpdateSource": "无法更新 {{source}}",
   "syncStatus.dataset.assignmentStatus": "作业状态",
-  "syncStatus.dataset.courseCatalog": "课程目录",
   "syncStatus.dataset.courseContent": "课程内容",
   "syncStatus.dataset.deadlines": "截止日期",
   "syncStatus.dataset.enrolledCourses": "已选课程",

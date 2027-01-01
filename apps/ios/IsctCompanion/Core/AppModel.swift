@@ -112,8 +112,8 @@ final class AppModel {
         profile == .science ? schoolSessions?.profiles.science : schoolSessions?.profiles.tokyoTech
     }
 
-    /// One of Core's sync sources (`lms`, `kyomu`, `references`, `catalog`).
-    func syncSource(_ source: String) -> SourceView? {
+    /// One of Core's sync sources.
+    func syncSource(_ source: SyncSource) -> SourceView? {
         syncSnapshot?.sources.first { $0.source == source }
     }
 
@@ -1092,14 +1092,9 @@ extension AppModel {
         try await commit(.setStudyProfile(admissionYear: profile.admissionYear, studyEnrollments: profile.enrollments))
     }
 
-    /// The syllabus departments, as the desktop's course finder lists them.
     func departments() async -> [FinderDepartment] {
-        guard let session, let term = today?.term, let year = UInt16(term.prefix(4)),
-            case let .finder(page)? = try? await session.finderQuery(request: FinderRequest(
-                year: year, term: term, includeIneligible: false, keys: [], input: "", action: nil,
-                offset: 0, limit: 0
-            )).value()
+        guard case let .departments(departments)? = await answer(.departments, key: "departments")
         else { return [] }
-        return page.context.departments
+        return departments
     }
 }

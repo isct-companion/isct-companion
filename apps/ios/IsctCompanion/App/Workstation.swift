@@ -164,7 +164,7 @@ struct SchoolStatusBar: View {
     /// The account's sign-in line: LMS signs in with Science Tokyo, 教務Web
     /// with Tokyo Tech.
     private func state(_ source: SourceView) -> String {
-        model.profileSession(source.source == "lms" ? .science : .tokyoTech)
+        model.profileSession(source.source == .lms ? .science : .tokyoTech)
             .map { SchoolSessionText.line($0) } ?? t("common.notConnected")
     }
 

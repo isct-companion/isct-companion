@@ -3,6 +3,7 @@
 
 use crate::announcements::{view, AnnouncementsView, RunningApp};
 use crate::error::RuleError;
+use crate::finder::FinderDepartment;
 use crate::freshness::reference::{subscription_views, SubscriptionViews};
 use crate::schedule::alternation::{class_group_choices, ClassGroupChoice};
 use crate::schedule::calendar::{academic_year_calendar, AcademicYearCalendar, TimetableYear};
@@ -201,6 +202,9 @@ pub enum WorkspaceQuery {
     SiteStyleSource { site: SchoolSite },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
+    /// The departments of the syllabus to choose one's own from, named in the
+    /// content language.
+    Departments,
 }
 
 /// Dated agendas: courses and everything else placed on a day.
@@ -247,7 +251,8 @@ impl WorkspaceQuery {
             Self::Records { .. }
             | Self::Preferences
             | Self::SiteStyleSource { .. }
-            | Self::StudyProfile => &[Settings],
+            | Self::StudyProfile
+            | Self::Departments => &[Settings],
             Self::EventCheck { .. }
             | Self::CourseCheck { .. }
             | Self::ValidateAcademicProfile { .. } => &[],
@@ -417,6 +422,7 @@ pub enum WorkspaceQueryResult {
     Preferences(Preferences),
     SiteStyleSource(SiteStyleSource),
     StudyProfile(StudyProfileView),
+    Departments(Vec<FinderDepartment>),
 }
 
 impl WorkspaceQueryResult {
@@ -576,5 +582,8 @@ pub fn query(
             Answer::SiteStyleSource(preferences::site_style_source(workspace, site)?)
         }
         Query::StudyProfile => Answer::StudyProfile(preferences::study_profile(workspace)),
+        Query::Departments => {
+            Answer::Departments(FinderDepartment::all(workspace.settings.language()))
+        }
     })
 }

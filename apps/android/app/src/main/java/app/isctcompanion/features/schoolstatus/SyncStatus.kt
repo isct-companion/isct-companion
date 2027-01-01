@@ -69,10 +69,10 @@ import app.isctcompanion.core.SyncLabel
 import app.isctcompanion.core.SyncPriority
 import app.isctcompanion.core.RetryPlan
 import app.isctcompanion.core.SyncSnapshot
+import app.isctcompanion.core.SyncSource
 import app.isctcompanion.core.SyncAttentionProblem
 import app.isctcompanion.core.SyncWork
 import kotlinx.coroutines.delay
-import org.json.JSONObject
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,37 +86,27 @@ import app.isctcompanion.core.retrySchool
  * waits, what failed and when it retries; these only name it, with the iOS
  * shell's strings (`Features/SchoolStatus/SchoolStatusViews.swift`). */
 
-/** A source as Core names it in `SourceView.source`. */
-fun sourceName(source: String): String = when (source) {
-    "lms" -> "LMS"
-    "kyomu" -> t("syncStatus.source.kyomu")
-    "references" -> t("syncStatus.dataset.referenceData")
-    "catalog" -> t("syncStatus.dataset.courseCatalog")
-    else -> source
+fun sourceName(source: SyncSource): String = when (source) {
+    SyncSource.LMS -> "LMS"
+    SyncSource.KYOMU -> t("syncStatus.source.kyomu")
+    SyncSource.REFERENCES -> t("syncStatus.dataset.referenceData")
 }
 
-/** Dataset names, keyed by the dataset id Core puts in `RunView.dataset` and
- * in its labels' keys. */
-private fun datasetName(key: String): String? = when (key) {
+/** A dataset by the id Core puts in `RunView.dataset`. */
+fun dataset(dataset: String): String = when (dataset) {
     "lms.enrolment" -> t("common.courses")
     "lms.deadlines" -> t("syncStatus.dataset.deadlines")
     "lms.course" -> t("syncStatus.dataset.courseContent")
     "lms.assign" -> t("common.assignments")
     "lms.history" -> t("syncStatus.dataset.pastCourses")
     "kyomu.page" -> t("syncStatus.dataset.kyomuPages")
-    "catalog.official" -> t("syncStatus.dataset.courseCatalog")
     "reference" -> t("syncStatus.dataset.referenceData")
-    else -> null
+    else -> dataset
 }
 
-fun dataset(dataset: String): String = datasetName(dataset) ?: dataset
-
-/** A Core label: a dataset key reads as the dataset's name; any other key is
- * a catalog key filled with Core's arguments. */
+/** A Core label: a catalog key filled with Core's arguments. */
 fun label(label: SyncLabel): String {
-    datasetName(label.key.removePrefix("sync."))?.let { return it }
-    val args = runCatching { JSONObject(label.args) }.getOrNull()
-    val values = args?.keys()?.asSequence()?.map { it to args.get(it) }?.toList().orEmpty()
+    val values = label.args.mapNotNull { (name, value) -> value?.let { name to it } }
     return lookup(label.key, *values.toTypedArray()) ?: label.key
 }
 

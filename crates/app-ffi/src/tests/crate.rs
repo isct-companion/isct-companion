@@ -556,7 +556,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             dataset: "lms.course".into(),
             label: sync::Label {
                 key: "sync.dataset.lms.course".into(),
-                args: json!({"term": "2026-3Q"}),
+                args: [("term".into(), Some("2026-3Q".into()))].into(),
             },
             priority: sync::Priority::Interactive,
             done: 4,
@@ -569,7 +569,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
                 kind: "http-503".into(),
                 reason: sync::Label {
                     key: "syncStatus.failure.serverFailed".into(),
-                    args: json!({ "status": "503" }),
+                    args: [("status".into(), Some("503".into()))].into(),
                 },
                 keys_failed: 1,
                 retry_at: Some(retry),

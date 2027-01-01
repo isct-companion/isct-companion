@@ -1491,7 +1491,6 @@
   "syncPrompt.noRetyping": "アカウントとパスワードを暗号化して同期すれば、入力し直さずに済みます",
   "syncStatus.couldNotUpdateSource": "{{source}} を更新できませんでした",
   "syncStatus.dataset.assignmentStatus": "課題の状態",
-  "syncStatus.dataset.courseCatalog": "科目一覧",
   "syncStatus.dataset.courseContent": "授業内容",
   "syncStatus.dataset.deadlines": "締切",
   "syncStatus.dataset.enrolledCourses": "履修中の授業",

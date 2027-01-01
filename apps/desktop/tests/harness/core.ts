@@ -396,7 +396,7 @@ function idleSync(): SyncSnapshot {
     resetting: false,
     attention: { primary: null, problem: null, busy: false },
     runs: [],
-    sources: ['lms', 'kyomu'].map((source) => ({
+    sources: (['lms', 'kyomu'] as const).map((source) => ({
       source,
       lastUpdated: null,
       running: false,

@@ -25,6 +25,7 @@ use super::super::{
 use super::PlanEngine;
 #[cfg(feature = "agent")]
 use super::{ReadRefused, ReadRequest};
+use crate::status::SyncSource;
 use app_infra::lock::Guarded;
 #[cfg(not(feature = "demo"))]
 use app_infra::vault::test_support::MemoryVault;
@@ -1709,7 +1710,7 @@ async fn a_late_session_event_does_not_take_a_source_back() {
             .snapshot()
             .sources
             .into_iter()
-            .find(|source| source.source == "lms")
+            .find(|source| source.source == SyncSource::Lms)
             .and_then(|source| source.session)
     };
     engine.observe(&session(5, SchoolSessionState::Refused));
@@ -1802,8 +1803,8 @@ fn retry_scopes_cover_failed_keys_without_guessing_from_malformed_scopes() {
             .unwrap()
             .scopes
     };
-    assert_eq!(scopes_for("kyomu"), &[Scope::Site { site: SchoolSite::Kyomu }]);
-    assert_eq!(scopes_for("lms"), &[Scope::Site { site: SchoolSite::ScienceLms }]);
+    assert_eq!(scopes_for(SyncSource::Kyomu), &[Scope::Site { site: SchoolSite::Kyomu }]);
+    assert_eq!(scopes_for(SyncSource::Lms), &[Scope::Site { site: SchoolSite::ScienceLms }]);
 
     let run = |target: Key, scope: Option<&str>| {
         let failed = FailedKey {
@@ -1967,7 +1968,7 @@ fn attention_prioritizes_visible_work_and_account_blockers_below_reset() {
     for batches in [&[][..], &paused] {
         let attention = closed(batches);
         assert_eq!(attention.problem, None);
-        assert_eq!(attention.primary, Some(SyncWork::Maintenance { source: "kyomu".into() }));
+        assert_eq!(attention.primary, Some(SyncWork::Maintenance { source: SyncSource::Kyomu }));
     }
     assert_eq!(closed(&batches[1..2]).primary, Some(SyncWork::Problem));
 }
@@ -1986,7 +1987,7 @@ fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
         snapshot_of(&[], false, &HashMap::new(), &inputs)
             .sources
             .into_iter()
-            .find(|source| source.source == "references")
+            .find(|source| source.source == SyncSource::References)
             .unwrap()
             .failure
             .unwrap()
@@ -2010,7 +2011,10 @@ fn sync_failure_exposes_the_shared_reason_key_and_http_status() {
             assert!(catalog[&shown.key].is_string(), "{}", shown.key);
         }
         assert_eq!(
-            shown.args.get("status").and_then(|status| status.as_str()),
+            shown
+                .args
+                .get("status")
+                .and_then(|status| status.as_deref()),
             kind.strip_prefix("http-"),
             "{kind}"
         );

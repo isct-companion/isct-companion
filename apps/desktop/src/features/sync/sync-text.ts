@@ -13,6 +13,7 @@ import type {
   SyncFailure,
   SyncHeld,
   SyncLabel,
+  SyncSource,
   SyncSnapshot,
 } from '@app/generated/persistence'
 import type { ProgressLine } from '@app/api/sync'
@@ -31,29 +32,24 @@ const DATASET_NAMES: Record<string, MessageKey> = {
   reference: 'syncStatus.dataset.referenceData',
 }
 
-const SOURCE_NAMES: Record<string, MessageKey> = {
+const SOURCE_NAMES: Record<SyncSource, MessageKey> = {
   lms: 'syncStatus.source.lms',
   kyomu: 'syncStatus.source.kyomu',
   references: 'syncStatus.dataset.referenceData',
-  catalog: 'syncStatus.dataset.courseCatalog',
 }
 
 export const datasetName = (dataset: string) =>
   DATASET_NAMES[dataset] ? t(DATASET_NAMES[dataset]) : dataset
-export const sourceName = (source: string) =>
-  SOURCE_NAMES[source] ? t(SOURCE_NAMES[source]) : source
+export const sourceName = (source: SyncSource) => t(SOURCE_NAMES[source])
 
 /** A Core label in the UI language. Core owns these identifier-style keys
  * (`sync.run.reference`), so a key no catalog knows yet falls back to the
  * dataset's own name and a new Core key never shows as an identifier. */
 export const labelText = (label: SyncLabel, dataset?: string) => {
-  const text = lookup(label.key, label.args ?? undefined)
+  const text = lookup(label.key, label.args)
   if (text !== undefined) return text
   if (dataset) return datasetName(dataset)
-  const named = Object.values(label.args ?? {}).find(
-    (value) => typeof value === 'string' && value.trim()
-  )
-  return typeof named === 'string' ? named : label.key
+  return Object.values(label.args).find((value) => value?.trim()) ?? label.key
 }
 
 export const runText = (run: RunView) => {

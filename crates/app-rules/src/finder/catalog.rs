@@ -30,8 +30,16 @@ pub struct FinderDepartment {
     pub(crate) names: Localized,
 }
 impl FinderDepartment {
+    /// Every department of the syllabus, named in `language`.
+    pub fn all(language: ContentLanguage) -> Vec<Self> {
+        let departments = SyllabusDepartment::all().iter();
+        departments
+            .map(|department| Self::shown(department, language))
+            .collect()
+    }
+
     /// `department` with its name in `language`.
-    pub fn shown(department: &SyllabusDepartment, language: ContentLanguage) -> Self {
+    fn shown(department: &SyllabusDepartment, language: ContentLanguage) -> Self {
         let name = department
             .name
             .pick(language)

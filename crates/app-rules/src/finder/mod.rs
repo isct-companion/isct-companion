@@ -3,7 +3,6 @@
 //! application-specific; regex and Unicode normalization handle the parsing
 //! primitives. Keeping prepared catalogs between searches is the caller's.
 use crate::error::RuleError;
-use crate::school::departments::SyllabusDepartment;
 use crate::workspace::changes::{loaded_fields, WorkspaceChange};
 use crate::workspace::dates::Term;
 use serde::{Deserialize, Serialize};
@@ -184,12 +183,9 @@ pub fn page(
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
 ) -> Result<FinderPage, RuleError> {
-    let departments = SyllabusDepartment::all().iter();
     let ctx = FinderContext {
         recommended: personal.recommended.clone(),
-        departments: departments
-            .map(|department| FinderDepartment::shown(department, catalog.language))
-            .collect(),
+        departments: FinderDepartment::all(catalog.language),
         taken: personal.taken.clone(),
     };
     let chosen = chosen_keys(request.keys, request.action.as_ref(), &ctx);

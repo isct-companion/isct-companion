@@ -23,7 +23,7 @@ struct RoomMapButton<Content: View>: View {
         }
         // Again once the map's file lands (the reference source's update)
         // or the data changes.
-        .task(id: "\(room ?? "")|\(model.contentRevision)|\(model.syncSource("references")?.lastUpdated ?? "")") {
+        .task(id: "\(room ?? "")|\(model.contentRevision)|\(model.syncSource(.references)?.lastUpdated ?? "")") {
             guard let room else { return }
             let known = await model.campusMapHas(room)
             guard !Task.isCancelled else { return }
