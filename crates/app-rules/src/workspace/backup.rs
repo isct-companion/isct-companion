@@ -1,10 +1,9 @@
 //! The document a backup, a cloud copy and a restore share: the person's own
 //! records and settings, and never a school cache.
 use crate::error::RuleError;
-use crate::merge::old_copy::{setting_rows, UNREAD};
 use crate::workspace::checks::validate_user_record;
-use crate::workspace::records::{string_field, updated_at};
-use crate::workspace::settings::{synced_preference, validate_setting};
+use crate::workspace::records::{array, string_field, text, updated_at};
+use crate::workspace::settings::{legacy_preference_rows, synced_preference, validate_setting};
 use crate::workspace::versions::{row_version, setting_version};
 use chrono::DateTime;
 use serde_json::{json, Value};
@@ -31,6 +30,11 @@ pub const USER_BACKUP_TABLES: &[&str] = &[
 pub fn is_backup_setting(key: &str) -> bool {
     matches!(key, "academicProfile" | "terms" | "classGroups") || synced_preference(key).is_some()
 }
+
+/// Where a backup keeps the records its writer could not read, field by field as
+/// the document has them: one a newer version wrote has no row to export, and
+/// its table may be unknown.
+pub const UNREAD: &str = "unread";
 
 const BACKUP_KIND: &str = "IsctCompanion.local-backup";
 
@@ -131,6 +135,18 @@ pub fn parse_import(document: &str) -> Result<Value, RuleError> {
     }
 
     Ok(parsed)
+}
+
+/// The synced settings of a copy by key, those of the releases that kept every
+/// preference in one row included.
+pub(crate) fn setting_rows(copy: &Value) -> impl Iterator<Item = (String, Value)> + '_ {
+    array(&copy["tables"], "settings").iter().flat_map(|row| {
+        let own = text(row, "key").filter(|key| is_backup_setting(key));
+        let own = own.map(|key| (key.to_owned(), row.clone()));
+        let bundled = legacy_preference_rows(row)
+            .filter_map(|row| Some((text(&row, "key")?.to_owned(), row)));
+        own.into_iter().chain(bundled)
+    })
 }
 
 pub fn validate_sync_document(document: &Value) -> Result<(), RuleError> {

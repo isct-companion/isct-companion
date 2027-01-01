@@ -1,8 +1,10 @@
 use super::*;
 use app_rules::merge::document::{self, field_key, Origin, Record, DELETED, SETTINGS};
-use app_rules::merge::old_copy::{self, UNREAD};
+use app_rules::merge::old_copy;
 use app_rules::merge::units::Units;
-use app_rules::workspace::backup::{backup_document, is_backup_setting, USER_BACKUP_TABLES};
+use app_rules::workspace::backup::{
+    backup_document, is_backup_setting, UNREAD, USER_BACKUP_TABLES,
+};
 use app_rules::workspace::fields::HISTORY;
 use app_rules::workspace::records::not_deleted;
 use app_rules::workspace::settings::{synced_preference, SYNCED_PREFERENCES};

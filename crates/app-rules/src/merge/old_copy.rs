@@ -13,12 +13,11 @@
 use crate::error::RuleError;
 use crate::merge::document::{field_key, new, with_actor, Origin, Record, DELETED, SETTINGS};
 use crate::merge::units::{identity, split, written_empty};
-use crate::workspace::backup::{is_backup_setting, USER_BACKUP_TABLES};
+use crate::workspace::backup::{setting_rows, UNREAD, USER_BACKUP_TABLES};
 use crate::workspace::checks::current_shape;
 use crate::workspace::course_ids::is_formal;
 use crate::workspace::fields::{Stamp, HISTORY, LEGACY_ID};
 use crate::workspace::records::{array, not_deleted, text, text_or_empty};
-use crate::workspace::settings::legacy_preference_rows;
 use crate::workspace::versions::canonical_json;
 use automerge::{transaction::CommitOptions, transaction::Transactable};
 use automerge::{ActorId, AutoCommit, Change, ROOT};
@@ -125,11 +124,6 @@ pub fn edits(kind: &str, table: &str, id: &str, row: &Value) -> Vec<OldEdit> {
     found
 }
 
-/// Where a backup keeps the records its writer could not read, field by field as
-/// the document has them: one a newer version wrote has no row to export, and
-/// its table may be unknown.
-pub const UNREAD: &str = "unread";
-
 /// The fields of a record as a backup keeps them under [`UNREAD`].
 pub fn unread<'a>(
     table: &'a str,
@@ -228,18 +222,6 @@ fn with_legacy_id(table: &str, id: &str, row: &Value) -> Value {
         }
     }
     row
-}
-
-/// The synced settings of a copy by key, those of the releases that kept every
-/// preference in one row included.
-pub(crate) fn setting_rows(copy: &Value) -> impl Iterator<Item = (String, Value)> + '_ {
-    array(&copy["tables"], SETTINGS).iter().flat_map(|row| {
-        let own = text(row, "key").filter(|key| is_backup_setting(key));
-        let own = own.map(|key| (key.to_owned(), row.clone()));
-        let bundled = legacy_preference_rows(row)
-            .filter_map(|row| Some((text(&row, "key")?.to_owned(), row)));
-        own.into_iter().chain(bundled)
-    })
 }
 
 /// A backup, or a cloud copy of format 6 to 10, as a document of its own.
