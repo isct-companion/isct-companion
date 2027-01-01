@@ -1,5 +1,5 @@
 use super::record::{select, upsert};
-use super::record_json::{from_row, to_row};
+use super::record_json::from_row;
 use super::*;
 use app_rules::freshness::{Key, KeyState};
 use app_rules::school::subjects::SubjectIndex;
@@ -17,16 +17,14 @@ impl DataStore {
     }
 
     /// Merges offerings inside the caller's transaction, so an import commits
-    /// its rows and its freshness together. One call takes a whole import:
-    /// each call that changes a row reads the search index's row ids again.
+    /// its rows and its freshness together.
     pub fn catalog_upsert_offerings_in(
         transaction: &Transaction<'_>,
         offerings: impl IntoIterator<Item = Value>,
     ) -> Result<usize, DataError> {
         let mut changed = 0;
-        let mut fts_rowids = FtsRowIds::default();
         for offering in offerings {
-            changed += usize::from(upsert_offering_in(transaction, offering, &mut fts_rowids)?);
+            changed += usize::from(upsert_offering_in(transaction, offering)?);
         }
         Ok(changed)
     }
@@ -83,46 +81,14 @@ pub fn known_course_files(
     Ok(files)
 }
 
-/// Bookkeeping fields every write sets anew; they do not make a row differ.
-const ROW_METADATA: [&str; 4] = ["rev", "updatedAt", "updatedBy", "lastSeenAt"];
-
-fn same_content(incoming: &Offering, stored: &Offering) -> Result<bool, DataError> {
-    let content = |offering: &Offering| {
-        let mut row = to_row::<_, true>(offering)?;
-        if let Some(object) = row.as_object_mut() {
-            for field in ROW_METADATA {
-                object.remove(field);
-            }
-        }
-        Ok::<_, DataError>(row)
-    };
-    Ok(content(incoming)? == content(stored)?)
-}
-
-/// `offering_id -> FTS rowids` for one catalog batch, read on its first use, so
-/// updates delete by rowid instead of scanning the unindexed `offering_id`.
-#[derive(Default)]
-struct FtsRowIds(Option<HashMap<String, Vec<i64>>>);
-
-impl FtsRowIds {
-    fn load(
-        &mut self,
-        transaction: &Transaction<'_>,
-    ) -> Result<&mut HashMap<String, Vec<i64>>, DataError> {
-        match &mut self.0 {
-            Some(map) => Ok(map),
-            empty => {
-                let mut map: HashMap<String, Vec<i64>> = HashMap::new();
-                let mut statement =
-                    transaction.prepare("SELECT rowid, offering_id FROM offerings_fts")?;
-                let mut rows = statement.query([])?;
-                while let Some(row) = rows.next()? {
-                    map.entry(row.get(1)?).or_default().push(row.get(0)?);
-                }
-                Ok(empty.insert(map))
-            }
-        }
-    }
+/// An unchanged import differs only in bookkeeping stamps. Compare the
+/// typed records without allocating two JSON trees for each offering.
+fn same_content(incoming: &Offering, mut stored: Offering) -> bool {
+    stored.meta.rev = incoming.meta.rev;
+    stored.meta.updated_at.clone_from(&incoming.meta.updated_at);
+    stored.meta.updated_by.clone_from(&incoming.meta.updated_by);
+    stored.last_seen_at.clone_from(&incoming.last_seen_at);
+    &stored == incoming
 }
 
 /// Merges one offering into `offerings` and its search index. A source that
@@ -131,7 +97,6 @@ impl FtsRowIds {
 fn upsert_offering_in(
     transaction: &Transaction<'_>,
     mut offering: Value,
-    fts_rowids: &mut FtsRowIds,
 ) -> Result<bool, DataError> {
     let timestamp = now();
     let object = offering
@@ -148,21 +113,24 @@ fn upsert_offering_in(
     let offering: Offering = from_row(&offering)?;
     let stored = select::<Offering>(transaction, "WHERE t.id=?1", [&offering.meta.id])?.pop();
     if let Some(stored) = stored {
-        if same_content(&offering, &stored)? {
+        if same_content(&offering, stored) {
             return Ok(false);
         }
     }
     upsert(transaction, &offering)?;
-    index_offering(transaction, &offering, fts_rowids)?;
+    index_offering(transaction, &offering)?;
     Ok(true)
 }
 
+/// Rebuild the derived index when upgrading from independent FTS row ids.
+pub(super) fn rebuild_index(tx: &Transaction<'_>) -> Result<(), DataError> {
+    tx.execute("DELETE FROM offerings_fts", [])?;
+    super::record::scan::<Offering>(tx, |offering| index_offering(tx, &offering))?;
+    Ok(())
+}
+
 /// Replaces one offering's search index row.
-fn index_offering(
-    transaction: &Transaction<'_>,
-    offering: &Offering,
-    fts_rowids: &mut FtsRowIds,
-) -> Result<(), DataError> {
+fn index_offering(transaction: &Transaction<'_>, offering: &Offering) -> rusqlite::Result<()> {
     let id = &offering.meta.id;
     let names = |language: fn(&Localized) -> &Option<String>| {
         let names = offering
@@ -172,33 +140,21 @@ fn index_offering(
         names.collect::<Vec<_>>().join(" ")
     };
     let title = &offering.title;
-    let rowids = fts_rowids.load(transaction)?;
-    if let Some(existing) = rowids.remove(id) {
-        for rowid in existing {
-            transaction
-                .execute("DELETE FROM offerings_fts WHERE rowid=?1", [rowid])
-                .map_err(DataError::from)?;
-        }
-    }
+    // An explicit INTEGER PRIMARY KEY survives VACUUM. This replaces a
+    // full scan of the search index on every changed batch.
     transaction
-        .execute(
-            "INSERT INTO offerings_fts
-                     (offering_id, code, title_ja, title_en, instructors_ja, instructors_en)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                id,
-                offering.code,
-                title.ja.as_deref().unwrap_or_default(),
-                title.en.as_deref().unwrap_or_default(),
-                names(|name| &name.ja),
-                names(|name| &name.en),
-            ],
-        )
-        .map_err(DataError::from)?;
-    rowids
-        .entry(id.to_owned())
-        .or_default()
-        .push(transaction.last_insert_rowid());
+        .prepare_cached(
+            "INSERT OR REPLACE INTO offerings_fts
+         (rowid,offering_id,code,title_ja,title_en,instructors_ja,instructors_en)
+         SELECT row_id,id,code,?2,?3,?4,?5 FROM offerings WHERE id=?1",
+        )?
+        .execute(params![
+            id,
+            title.ja.as_deref().unwrap_or_default(),
+            title.en.as_deref().unwrap_or_default(),
+            names(|name| &name.ja),
+            names(|name| &name.en),
+        ])?;
     Ok(())
 }
 
@@ -256,7 +212,7 @@ impl DataStore {
             .join(" ");
         let found = select::<Offering>(
             &connection,
-            "JOIN offerings_fts f ON f.offering_id=t.id
+            "JOIN offerings_fts f ON f.rowid=t.row_id
              WHERE t.deleted_at IS NULL AND t.missing_since IS NULL AND offerings_fts MATCH ?1
              ORDER BY f.rank LIMIT 100",
             [&expression],

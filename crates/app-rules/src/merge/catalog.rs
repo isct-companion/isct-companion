@@ -119,7 +119,7 @@ pub fn planned_catalog_course(
         instructor: instructors.join(" / "),
         credits: offering.credits.total(),
         credit_split: offering.credits.clone(),
-        instruction_language: offering.instruction_language.clone(),
+        instruction_language: offering.instruction_language.into(),
         color: "#556b8d".into(),
         meetings: catalog_meetings(offering, teaching_periods),
         source: SourceRef {

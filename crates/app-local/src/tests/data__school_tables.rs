@@ -113,8 +113,7 @@ fn reference_samples() -> Vec<(&'static str, Value)> {
         "note":"隔年","sourcePages":[12],"sourceKind":"table"});
     let mut recommended = guide.clone();
     recommended.as_object_mut().unwrap().extend(
-        json!({"admissionYear":2025,"cohortYear":2025,"departmentId":"csc",
-            "departmentRowId":"cohort:2025:department:csc",
+        json!({"admissionYear":2025,"departmentId":"csc","position":7,
             "provenance":{"source":[{"title":"Guide","url":"https://example.org/g"}],
                 "guidePdf":"https://example.org/csc.pdf"}})
         .as_object()
@@ -184,7 +183,7 @@ fn reference_samples() -> Vec<(&'static str, Value)> {
                 "cohort:2025:department:csc",
                 json!({"name":{"ja":"情報工学系","en":"Computer Science"},"syllabusScope":"school",
                     "unitCode":"0-904-342000-0-0","guidePdf":"https://example.org/csc.pdf",
-                    "recommended":[guide],"admissionYear":2025,"cohortYear":2025,
+                    "admissionYear":2025,
                     "provenance":{"source":[]}}),
             ),
         ),
@@ -520,4 +519,73 @@ fn a_read_writes_only_what_it_found_new() {
     changed["result"] = json!("95");
     assert!(read(&changed));
     assert_eq!((&stored()["rev"], &stored()["result"]), (&json!(3), &json!("95")));
+}
+
+/// The last column-based catalog used an independent FTS row id and
+/// stored the guide in two places. Keep the order and rebuild search once.
+#[test]
+fn old_guide_order_and_search_survive_upgrade_edits_and_compaction() {
+    let store = data("guide-and-search-upgrade");
+    let directory = store.directory().to_owned();
+    let mut offering = reference_samples().remove(0).1;
+    store.catalog_upsert_offerings(&[offering.clone()]).unwrap();
+    for (table, sample) in reference_samples() {
+        if matches!(table, "departments" | "recommended_courses") {
+            store
+                .write::<_, DataError>(None, |tx| upsert_row(tx, table, &sample))
+                .unwrap();
+        }
+    }
+    let db = store.test_connection();
+    db.execute_batch(
+        r#"DROP INDEX guide_by_year;
+           ALTER TABLE recommended_courses DROP COLUMN position;
+           ALTER TABLE departments ADD COLUMN recommended TEXT;
+           UPDATE departments SET recommended='[{"code":"CSC.T241","group":"B"},{"code":"CSC.T241","group":"A"}]';
+           UPDATE offerings_fts SET rowid=78;
+           CREATE TABLE previous AS SELECT * FROM offerings;
+           ALTER TABLE previous DROP COLUMN row_id;
+           DROP TABLE offerings;
+           CREATE TABLE IF NOT EXISTS offerings (
+             id TEXT PRIMARY KEY NOT NULL, rev INTEGER NOT NULL,
+             updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, deleted_at TEXT,
+             year INTEGER NOT NULL, quarters TEXT NOT NULL, code TEXT NOT NULL, class TEXT,
+             source_key TEXT, unit_code TEXT, units TEXT, title TEXT NOT NULL, instructors TEXT NOT NULL,
+             instruction_language TEXT NOT NULL, format TEXT NOT NULL, credits TEXT NOT NULL,
+             schedule TEXT NOT NULL, intensive INTEGER NOT NULL, syllabus_url TEXT NOT NULL,
+             syllabus_written INTEGER, catalog_file TEXT, last_seen_at TEXT, missing_since TEXT
+           ) STRICT;
+           INSERT INTO offerings SELECT * FROM previous;
+           DROP TABLE previous;"#
+    ).unwrap();
+    let old = migrations::store_version(
+        migrations::USER_SCHEMA_VERSION,
+        migrations::SCHOOL_SCHEMA_VERSION - 2,
+    );
+    db.pragma_update(None, "user_version", old).unwrap();
+    drop((db, store));
+    let store = DataStore::initialize_dir(directory).unwrap().0;
+    let db = store.test_connection();
+    assert_eq!(
+        db.query_row("SELECT position FROM recommended_courses", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    let indexed = |word: &str| {
+        db.query_row(
+        "SELECT count(*) FROM offerings_fts f JOIN offerings o ON f.rowid=o.row_id AND f.offering_id=o.id WHERE offerings_fts MATCH ?1",
+        [word],|r| r.get::<_,i64>(0)).unwrap()
+    };
+    assert_eq!(indexed("Computing"), 1);
+    offering["title"]["en"] = json!("Robotics");
+    assert_eq!(store.catalog_upsert_offerings(&[offering.clone()]).unwrap(), 1);
+    assert_eq!(store.catalog_upsert_offerings(&[offering]).unwrap(), 0);
+    db.execute_batch("VACUUM").unwrap();
+    assert_eq!(indexed("Computing"), 0);
+    assert_eq!(indexed("Robotics"), 1);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM offerings_fts", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
 }

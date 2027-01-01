@@ -18,7 +18,7 @@ named!(
     }
 );
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[cfg_attr(feature = "operations", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
@@ -27,6 +27,12 @@ pub enum InstructionLanguage {
     En,
     JaEn,
     Other,
+}
+
+impl Named for InstructionLanguage {
+    fn name(self) -> &'static str {
+        self.as_str()
+    }
 }
 
 contract!(#[derive(Default)] CreditSplit { pub lecture: f64, pub exercise: f64, pub lab: f64, });
@@ -74,7 +80,9 @@ contract!(Course {
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub names: Option<CourseNames>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional, type = "number"))] pub lms_course_id: Option<u64>,
     pub code: String, pub title: String, pub instructor: String, pub credits: f64,
-    pub credit_split: CreditSplit, pub instruction_language: InstructionLanguage,
+    pub credit_split: CreditSplit,
+    #[cfg_attr(feature = "ts", ts(type = "InstructionLanguage"))]
+    pub instruction_language: OrNewer<InstructionLanguage>,
     pub color: String, pub meetings: Vec<Meeting>, pub source: SourceRef,
     // The person's edits, which views fill in from `course_overrides`.
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub overrides: Option<CourseOverrides>,

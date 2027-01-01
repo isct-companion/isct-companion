@@ -118,7 +118,7 @@ const SOURCES: &[&str] = &[
     "manual_memberships",
     "plan_items",
     "course_keys",
-    "settings",
+    "synced_settings",
 ];
 
 /// The derivation saved in `merge_state`, rebuilt after the rules change.
@@ -176,7 +176,7 @@ pub(super) fn refresh(
         }
         rows.entry(table.as_str()).or_default().push(*rowid);
     }
-    if rows.remove("settings").is_some() && Inputs::read(transaction)? != *before {
+    if rows.remove("synced_settings").is_some() && Inputs::read(transaction)? != *before {
         return rebuild(transaction);
     }
     for (table, rowids) in rows {
@@ -232,10 +232,14 @@ fn courses_fed_by(
             }
         }
         "offerings" => {
-            for offering in select::<Offering>(transaction, this, [rowid])? {
-                let key = course_ids::catalog_key(offering.year, &offering.meta.id);
-                ids.extend(named(Some(key))?);
-            }
+            let mut statement =
+                transaction.prepare_cached("SELECT year,id FROM offerings WHERE row_id=?1")?;
+            let key = statement
+                .query_row([rowid], |row| {
+                    Ok(course_ids::catalog_key(row.get(0)?, &row.get::<_, String>(1)?))
+                })
+                .optional()?;
+            ids.extend(named(key)?);
         }
         "manual_courses" => {
             for course in select::<Course>(transaction, this, [rowid])? {

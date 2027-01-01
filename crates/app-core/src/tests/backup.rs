@@ -29,7 +29,7 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
     original
         .test_connection()
         .execute(
-            "INSERT INTO settings (key, value, hash, updated_at, updated_by, rev, source)
+            "INSERT INTO local_settings (key, value, hash, updated_at, updated_by, rev, source)
              VALUES ('userPreferences', ?1, 'old', '2026-10-01T00:00:00Z', 'old-device', 30, 'user')",
             [legacy.to_string()],
         )
@@ -46,7 +46,9 @@ fn opening_an_old_store_fills_missing_preferences_without_replacing_edits() {
     assert_eq!(settings["notifications"]["examLeadMinutes"], 25);
     let original_value: String = store
         .test_connection()
-        .query_row("SELECT value FROM settings WHERE key='userPreferences'", [], |row| row.get(0))
+        .query_row("SELECT value FROM local_settings WHERE key='userPreferences'", [], |row| {
+            row.get(0)
+        })
         .unwrap();
     assert_eq!(serde_json::from_str::<Value>(&original_value).unwrap(), legacy);
     let first = BackupService::new(store).snapshot().unwrap();

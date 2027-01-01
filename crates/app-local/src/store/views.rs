@@ -157,6 +157,11 @@ impl ViewReader {
         // out would show old rows; one too many only reads again.
         connection.authorizer(Some(move |context: AuthContext<'_>| {
             if let AuthAction::Read { table_name, .. } = context.action {
+                let table_name = if super::connection::is_settings_table(table_name) {
+                    "settings"
+                } else {
+                    table_name
+                };
                 if !table_name.starts_with("sqlite_") {
                     sink.lock()
                         .unwrap_or_else(PoisonError::into_inner)

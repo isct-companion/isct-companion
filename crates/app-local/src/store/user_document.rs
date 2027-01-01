@@ -17,7 +17,6 @@ use app_rules::merge::old_copy::{self, OldEdit};
 use app_rules::merge::units::{identity, split, Units};
 use app_rules::workspace::backup::is_backup_setting;
 use app_rules::workspace::contracts::SyncMeta;
-use app_rules::workspace::fields::HISTORY;
 use automerge::{AutoCommit, ChangeHash};
 use std::collections::BTreeMap;
 
@@ -34,6 +33,8 @@ pub(super) struct Held {
     names: Vec<String>,
 }
 
+mod bootstrap;
+pub(super) use bootstrap::convert_older;
 mod storage;
 pub(super) use storage::Cache;
 pub(crate) use storage::{info, load};
@@ -62,83 +63,11 @@ pub(super) fn refresh(transaction: &Transaction<'_>) -> Result<(), DataError> {
 /// Gives a new store a document, of its defaults, and generates the tables an
 /// upgrade left to it.
 pub(super) fn ensure(transaction: &Transaction<'_>) -> Result<(), DataError> {
-    if !exists(transaction)? {
-        convert(transaction, &[])?;
+    if !bootstrap::exists(transaction)? {
+        bootstrap::convert(transaction, &[])?;
     }
     storage::initialize(transaction)?;
     refresh(transaction)
-}
-
-/// Makes the document of an older store's rows, which still are JSON in
-/// `value` of `json_tables`. A store without a device id never got its
-/// defaults, so it holds nothing of the person's: it is given a document as a
-/// new one is.
-pub(super) fn convert_older(
-    transaction: &Transaction<'_>,
-    json_tables: &[&str],
-) -> Result<(), DataError> {
-    if exists(transaction)? || read_setting(transaction, "deviceId")?.is_none() {
-        return Ok(());
-    }
-    convert(transaction, json_tables)
-}
-
-fn exists(transaction: &Transaction<'_>) -> Result<bool, DataError> {
-    Ok(
-        transaction
-            .query_row("SELECT EXISTS(SELECT 1 FROM user_document)", [], |row| row.get(0))?,
-    )
-}
-
-/// Stores a document of the synced settings and the JSON rows of `tables`, as
-/// any older copy is converted. The tables are stale until generated from it.
-fn convert(transaction: &Transaction<'_>, json_tables: &[&str]) -> Result<(), DataError> {
-    transaction.execute("DELETE FROM user_changes", [])?;
-    let courses = if json_tables.contains(&"manual_courses") {
-        json_rows(transaction, "manual_courses")?
-    } else {
-        Vec::new()
-    };
-    let mut tables = Map::new();
-    for table in json_tables {
-        let mut rows = json_rows(transaction, table)?;
-        for row in &mut rows {
-            course_keys::to_synced_among(transaction, &courses, table, row)?;
-        }
-        tables.insert((*table).into(), rows.into());
-    }
-    let mut settings = read_settings_export(transaction)?;
-    for row in &mut settings {
-        let kept: Option<String> = transaction
-            .query_row(
-                "SELECT value FROM settings WHERE key='history:' || ?1",
-                [string_field(row, "key")?],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(history) = kept {
-            row[HISTORY] = serde_json::from_str(&history).unwrap_or(Value::Null);
-        }
-    }
-    tables.insert(SETTINGS.into(), settings.into());
-    let mut doc = old_copy::convert(&json!({"tables": tables}))?;
-    transaction
-        .execute("INSERT INTO user_document (id, data, stale) VALUES (1, ?1, 1)", [doc.save()])?;
-    transaction.execute("DELETE FROM settings WHERE key LIKE 'history:%'", [])?;
-    Ok(())
-}
-
-/// The rows of a table an older format kept as JSON in `value`.
-fn json_rows(transaction: &Transaction<'_>, table: &str) -> Result<Vec<Value>, DataError> {
-    let mut statement = transaction.prepare(&format!("SELECT value FROM {table} ORDER BY id"))?;
-    let rows = statement
-        .query_map([], |row| row.get::<_, String>(0))?
-        .map(|raw| {
-            serde_json::from_str(&raw?)
-                .map_err(|_| DataError::storage(format!("{table} contains invalid JSON")))
-        })
-        .collect();
-    rows
 }
 
 /// The records of `table` in `doc`, by their row's id.
@@ -146,6 +75,25 @@ pub(super) fn rows_of(
     transaction: &Transaction<'_>,
     doc: &mut AutoCommit,
     table: &str,
+) -> Result<BTreeMap<String, Held>, DataError> {
+    resolve_rows(transaction, doc, table, false)
+}
+
+/// A JSON backup represents absence as deletion. Even a record whose id
+/// cannot be interpreted must prevent publishing a partial snapshot.
+pub(super) fn rows_for_snapshot(
+    transaction: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+) -> Result<BTreeMap<String, Held>, DataError> {
+    resolve_rows(transaction, doc, table, true)
+}
+
+fn resolve_rows(
+    transaction: &Transaction<'_>,
+    doc: &mut AutoCommit,
+    table: &str,
+    snapshot: bool,
 ) -> Result<BTreeMap<String, Held>, DataError> {
     let records = document::records_at(doc, table, app_infra::clock::now())?;
     let was_stale = is_stale(transaction)?;
@@ -164,7 +112,14 @@ pub(super) fn rows_of(
                 }
                 _ => identity(table, &row),
             };
-            let Some(id) = id else { continue };
+            let Some(id) = id else {
+                if snapshot {
+                    return Err(DataError::Compatibility(format!(
+                        "unrecognized identity in {table}"
+                    )));
+                }
+                continue;
+            };
             match found.get_mut(&id) {
                 Some(held) => {
                     held.record.join(table, record.clone());
@@ -421,7 +376,7 @@ fn generate_settings(transaction: &Transaction<'_>, doc: &mut AutoCommit) -> Res
         }
     }
     for key in stored.keys() {
-        transaction.execute("DELETE FROM settings WHERE key=?1", [key])?;
+        transaction.execute("DELETE FROM synced_settings WHERE key=?1", [key])?;
     }
     Ok(())
 }
@@ -641,6 +596,7 @@ pub(crate) fn merge(
     doc: &mut AutoCommit,
     other: &mut AutoCommit,
 ) -> Result<(), DataError> {
+    document::check_format(other)?;
     let before = doc.get_heads();
     doc.merge(other)
         .map_err(app_rules::error::RuleError::from)?;

@@ -307,7 +307,7 @@ impl<'a> CourseMerge<'a> {
                     if course.code.is_empty() {
                         course.code.clone_from(&offering.code);
                     }
-                    course.instruction_language = offering.instruction_language.clone();
+                    course.instruction_language = offering.instruction_language.into();
                     course.credit_split = offering.credits.clone();
                     course.credits = offering.credits.total();
                 }
@@ -384,7 +384,7 @@ fn described_by_lms(lms: &LmsCourseRecord, term: &str) -> Course {
         instructor: String::new(),
         credits: 0.0,
         credit_split: CreditSplit::default(),
-        instruction_language: InstructionLanguage::Other,
+        instruction_language: InstructionLanguage::Other.into(),
         color: "#526e91".into(),
         meetings: Vec::new(),
         source: lms_source(lms),

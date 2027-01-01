@@ -250,12 +250,15 @@ fn changed_tables(
 ) -> Result<BTreeSet<String>, DataError> {
     let mut tables = BTreeSet::new();
     for (action, table, rowid) in touched {
-        if table == "settings" {
+        if is_settings_table(table) {
+            tables.insert("settings".to_string());
             let key: Option<String> = if *action == Action::SQLITE_DELETE {
                 None
             } else {
                 transaction
-                    .query_row("SELECT key FROM settings WHERE rowid=?1", [rowid], |row| row.get(0))
+                    .query_row(&format!("SELECT key FROM {table} WHERE rowid=?1"), [rowid], |row| {
+                        row.get(0)
+                    })
                     .optional()?
             };
             tables.insert(setting_table(key.as_deref().unwrap_or("*")));
@@ -263,6 +266,10 @@ fn changed_tables(
         tables.insert(table.clone());
     }
     Ok(tables)
+}
+
+pub(super) fn is_settings_table(table: &str) -> bool {
+    matches!(table, "synced_settings" | "local_settings" | "school_identity")
 }
 
 /// The name a commit reports a written settings row under.

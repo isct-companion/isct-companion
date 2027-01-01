@@ -107,10 +107,10 @@ fn apply_page(
             let academic = json!({"department":payload.data["department"],"admittedOn":payload.data["admittedOn"],"programme":payload.data["programme"],"entryCategory":payload.data["entryCategory"]});
             let value = serde_json::to_string(&academic)?;
             let hash = content_hash(&academic)?;
-            changed += tx.execute("INSERT INTO settings(key,value,hash,updated_at,updated_by,rev,source)
+            changed += tx.execute("INSERT INTO school_identity(key,value,hash,updated_at,updated_by,rev,source)
                 VALUES('kyomuAcademicIdentity',?1,?2,?3,'kyomu',1,'kyomu') ON CONFLICT(key) DO UPDATE SET
-                value=excluded.value,hash=excluded.hash,updated_at=excluded.updated_at,rev=settings.rev+1
-                WHERE settings.hash<>excluded.hash", params![value,hash,app_infra::clock::now().to_rfc3339()])?;
+                value=excluded.value,hash=excluded.hash,updated_at=excluded.updated_at,rev=school_identity.rev+1
+                WHERE school_identity.hash<>excluded.hash", params![value,hash,app_infra::clock::now().to_rfc3339()])?;
         }
         "registrations" => {
             let mut state_ids = HashSet::new();

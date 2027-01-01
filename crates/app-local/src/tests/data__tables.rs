@@ -45,6 +45,10 @@ fn a_table_declares_exactly_its_structs_fields() {
             .iter()
             .map(|column| (column.name.to_owned(), column.sql_type.to_owned(), column.nullable))
             .collect();
+        if table == "offerings" {
+            // Stable local key for the FTS index, never a catalog field.
+            declared.retain(|(name, _, _)| name != "row_id");
+        }
         declared.sort();
         fields.sort();
         assert_eq!(declared, fields, "{table}");

@@ -199,3 +199,57 @@ fn a_checkpoint_preserves_history_and_an_incomplete_tail_is_refused() {
     .unwrap();
     assert!(fixture.store.user_document().is_err());
 }
+
+#[test]
+fn every_supported_backup_restores_an_event_without_replacing_the_device() {
+    use app_rules::workspace::backup::{BACKUP_SCHEMA_VERSION, MIN_BACKUP_SCHEMA_VERSION};
+    let source = Fixture::default();
+    source.add_event("Earlier");
+    let original = source.backup.snapshot().unwrap();
+    for schema in MIN_BACKUP_SCHEMA_VERSION..=BACKUP_SCHEMA_VERSION {
+        let mut copy = original.clone();
+        copy["schemaVersion"] = json!(schema);
+        if schema < 10 {
+            copy["tables"]
+                .as_object_mut()
+                .unwrap()
+                .remove("session_records");
+            copy["tables"]["personal_events"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("history");
+        }
+        let target = Fixture::default();
+        let device = target.backup.device_id().unwrap();
+        target
+            .backup
+            .restore(&copy, WorkspaceChangeSource::CloudRestore)
+            .unwrap();
+        assert_eq!(target.backup.device_id().unwrap(), device);
+        assert_eq!(target.events(), ["Earlier"], "schema {schema}");
+        let restored = target.backup.snapshot().unwrap();
+        assert_eq!(
+            restored["tables"]["personal_events"][0]["id"],
+            copy["tables"]["personal_events"][0]["id"]
+        );
+    }
+}
+
+#[test]
+fn a_snapshot_with_an_unknown_table_or_preference_cannot_partially_restore() {
+    let target = Fixture::default();
+    let mut table = target.backup.snapshot().unwrap();
+    let mut setting = table.clone();
+    table["tables"]["future"] = json!([]);
+    setting["tables"]["settings"][0]["key"] = json!("preference.future");
+    target.add_event("Keep");
+    let before = target.backup.document_info().unwrap();
+    for copy in [table, setting] {
+        assert!(target
+            .backup
+            .restore(&copy, WorkspaceChangeSource::CloudRestore)
+            .is_err());
+        assert_eq!(target.backup.document_info().unwrap(), before);
+        assert_eq!(target.events(), ["Keep"]);
+    }
+}

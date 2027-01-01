@@ -192,7 +192,7 @@ pub fn readable(document: &Value, initial: Workspace) -> Workspace {
 
 /// A table of class times counts whole or not at all: without the period that
 /// cannot be read there would be no timetable.
-fn readable_profile(stored: &Value) -> Option<AcademicProfile> {
+pub(crate) fn readable_profile(stored: &Value) -> Option<AcademicProfile> {
     let mut profile: AcademicProfile = readable_part(initial_profile(), stored)?;
     profile
         .teaching_periods

@@ -29,6 +29,20 @@ fn isct_data_stored_recommendations_are_namespaced_and_tagged_by_admission_cohor
     applied(&mut connection, Some(&calendar), Some(&departments_2025));
     applied(&mut connection, Some(&calendar), Some(&departments_2026));
 
+    for department in &departments_2026.departments {
+        let stored: Vec<RecommendedCourse> = records(
+            &connection,
+            "WHERE t.admission_year=2026 AND t.department_id=?1 ORDER BY t.position",
+            [&department.id],
+        )
+        .unwrap();
+        assert_eq!(stored.len(), department.recommended.len(), "{}", department.id);
+        for (position, (row, course)) in stored.iter().zip(&department.recommended).enumerate() {
+            assert_eq!(row.position as usize, position);
+            assert_eq!((&row.course.code, &row.course.group), (&course.code, &course.group));
+        }
+    }
+
     let rows: Vec<RecommendedCourse> =
         records(&connection, "WHERE t.code='CSC.T241' AND t.\"group\"='A'", []).unwrap();
     assert_eq!(rows.len(), 2, "both real cohorts must remain stored");

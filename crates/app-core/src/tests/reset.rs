@@ -77,9 +77,9 @@ fn seed(fixture: &Fixture) {
         .execute_batch(
             "INSERT INTO offerings_fts(offering_id,code,title_ja,title_en,instructors_ja,instructors_en)
                VALUES('2026-202601234','MTH.A201','線形代数学第一','Linear Algebra I','','');
-             INSERT INTO settings(key,value,hash,updated_at,updated_by,rev)
+             INSERT INTO school_identity(key,value,hash,updated_at,updated_by,rev)
                VALUES('kyomuSearchOptions:2026','[]','hash','2026-10-01T00:00:00Z','catalog',1);
-             INSERT INTO settings(key,value,hash,updated_at,updated_by,rev,source)
+             INSERT INTO school_identity(key,value,hash,updated_at,updated_by,rev,source)
                VALUES('kyomuAcademicIdentity','{}','hash','2026-10-01T00:00:00Z','kyomu',1,'kyomu');
              INSERT INTO sync_runs(run,dataset,key,started_at,finished_at,outcome)
                VALUES('run-1','lms.course','7','2026-10-01T00:00:00Z','2026-10-01T00:00:01Z','complete');",
@@ -147,7 +147,7 @@ fn count(store: &DataStore, table: &str) -> i64 {
 fn setting(store: &DataStore, key: &str) -> Option<String> {
     store
         .test_connection()
-        .query_row("SELECT value FROM settings WHERE key=?1", [key], |row| row.get(0))
+        .query_row("SELECT value FROM local_settings WHERE key=?1 UNION ALL SELECT value FROM synced_settings WHERE key=?1 UNION ALL SELECT value FROM school_identity WHERE key=?1", [key], |row| row.get(0))
         .ok()
 }
 

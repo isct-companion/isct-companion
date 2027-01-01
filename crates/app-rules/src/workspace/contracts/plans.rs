@@ -49,6 +49,6 @@ contract!(PlanItem {
 contract!(CalendarException {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     pub date: String,
-    #[serde(rename = "type")] #[cfg_attr(feature = "ts", ts(type = "\"no-class\" | \"replacement\" | \"break\""))] pub exception_type: OrNewer<ExceptionType>,
+    #[serde(rename = "type")] #[cfg_attr(feature = "ts", ts(type = "\"no-class\" | \"holiday\" | \"replacement\" | \"break\""))] pub exception_type: OrNewer<ExceptionType>,
     #[serde(default)] #[cfg_attr(feature = "ts", ts(optional))] pub replacement_day: Option<u8>, pub label: String,
 });

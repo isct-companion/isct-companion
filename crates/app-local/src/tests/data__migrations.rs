@@ -35,6 +35,21 @@ fn each_table_belongs_to_one_group() {
     ];
     let every: BTreeSet<String> = groups.iter().flatten().cloned().collect();
     assert_eq!(tables_of(&connection), every);
+    for name in every.iter().filter(|t| !FTS_TABLES.contains(&t.as_str())) {
+        let strict: bool = connection
+            .query_row(
+                "SELECT strict FROM pragma_table_list(?1) WHERE schema='main'",
+                [name],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(strict, "{name}");
+        let loose: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE pk>0 AND type='TEXT' AND NOT [notnull])",
+            [name], |r| r.get(0)
+        ).unwrap();
+        assert!(!loose, "nullable key in {name}");
+    }
     assert_eq!(every.len(), groups.iter().map(BTreeSet::len).sum::<usize>());
     for table in app_rules::workspace::backup::USER_BACKUP_TABLES {
         assert!(USER_TABLES.contains(table), "{table}");

@@ -98,12 +98,22 @@ pub fn parse_import(document: &str) -> Result<Value, RuleError> {
         }
     }
     for (name, rows) in tables {
+        // Older files included local-only data. In the document era an
+        // unrecognized table or preference may contain edits from a newer app.
+        if schema >= 11 && name != "settings" && !USER_BACKUP_TABLES.contains(&name.as_str()) {
+            return Err(RuleError::compatibility(format!("unsupported backup table {name}")));
+        }
         let rows = rows
             .as_array()
             .ok_or_else(|| format!("import table {name} must be an array"))?;
         for row in rows {
             if name == "settings" {
-                string_field(row, "key")?;
+                let key = string_field(row, "key")?;
+                if schema >= 11 && !is_backup_setting(key) {
+                    return Err(RuleError::compatibility(format!(
+                        "unsupported backup setting {key}"
+                    )));
+                }
                 setting_version(row)?;
             } else {
                 string_field(row, "id")?;

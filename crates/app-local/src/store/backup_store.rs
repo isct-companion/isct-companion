@@ -14,6 +14,7 @@ impl DataStore {
         let mut database = self.open()?;
         let transaction = database.transaction()?;
         let mut doc = user_document::load(&transaction)?;
+        document::check_export(&doc)?;
         let mut tables = Map::new();
         for table in USER_BACKUP_TABLES {
             tables.insert((*table).into(), synced_rows(&transaction, &mut doc, table)?.into());
@@ -21,6 +22,13 @@ impl DataStore {
         let records = document::records_at(&mut doc, SETTINGS, app_infra::clock::now())?;
         let mut settings = read_settings_export(&transaction)?;
         settings.retain(|row| row["key"].as_str().is_some_and(is_backup_setting));
+        for (key, record) in &records {
+            let held = settings.iter().find(|row| row["key"] == *key);
+            let value = record.row(key).remove("value").unwrap_or(Value::Null);
+            if !held.is_some_and(|row| row["value"] == value) {
+                return Err(DataError::Compatibility(format!("cannot export setting {key}")));
+            }
+        }
         for row in &mut settings {
             if let Some(record) = row["key"].as_str().and_then(|key| records.get(key)) {
                 row[HISTORY] = record.history(row["rev"].as_u64().unwrap_or(0));
@@ -118,6 +126,7 @@ fn restore_state(
     state: &mut AutoCommit,
     head: Option<&mut AutoCommit>,
 ) -> Result<(), DataError> {
+    document::check_export(state)?;
     user_document::refresh(transaction)?;
     let mut doc = user_document::load(transaction)?;
     if let Some(head) = head {
@@ -129,15 +138,32 @@ fn restore_state(
     let mut edits = Vec::new();
     for table in USER_BACKUP_TABLES {
         // The copy's courses are resolved first: they can move this store's.
-        let restored = user_document::rows_of(transaction, state, table)?;
+        let restored = user_document::rows_for_snapshot(transaction, state, table)?;
         let held = user_document::rows_of(transaction, &mut doc, table)?;
         for (id, copy) in &restored {
             let current = held.get(id);
-            if !copy.readable || !not_deleted(&copy.row) {
+            if !copy.readable || current.is_some_and(|row| !row.readable) {
+                return Err(DataError::Compatibility(format!(
+                    "cannot restore a record in {table}"
+                )));
+            }
+            if !not_deleted(&copy.row) {
                 continue;
             }
             let previous = current.map(|held| &held.row);
-            let next = user_document::units(transaction, table, &copy.row)?;
+            let mut next = user_document::units(transaction, table, &copy.row)?;
+            // An older snapshot cannot clear fields it never knew about.
+            // A recorded null, in contrast, is an explicit clear.
+            if let Some(previous) = previous {
+                let before = user_document::synced(transaction, table, previous)?;
+                local_edit::keep_unread(table, &before, &mut next);
+                next.retain(|unit, _| {
+                    copy.record
+                        .0
+                        .get(unit)
+                        .is_none_or(|edit| !edit.value.is_null())
+                });
+            }
             // What the copy says was cleared and this device never saw is
             // cleared here too: an older copy could still bring it.
             let known = |unit: &str| current.is_some_and(|held| held.record.0.contains_key(unit));
@@ -195,7 +221,7 @@ fn restored_settings(
     }
     for (key, record) in &kept {
         if !is_backup_setting(key) {
-            continue;
+            return Err(DataError::Compatibility(format!("cannot restore setting {key}")));
         }
         let value = record.row(key).remove("value").unwrap_or(Value::Null);
         validate_setting(key, &value)?;
@@ -213,7 +239,7 @@ fn synced_rows(
 ) -> Result<Vec<Value>, DataError> {
     // A history entry without its value is a clear on restore. Take both
     // from the same document record, including fields absent from SQLite.
-    let mut held = user_document::rows_of(transaction, doc, table)?;
+    let mut held = user_document::rows_for_snapshot(transaction, doc, table)?;
     let mut rows = Vec::new();
     let mut statement = transaction.prepare(&format!("SELECT id, rev FROM {table} ORDER BY id"))?;
     let mut visible = statement.query([])?;
@@ -228,6 +254,9 @@ fn synced_rows(
         row[HISTORY] = before.record.history(rev);
         course_keys::to_synced(transaction, table, &mut row)?;
         rows.push(row);
+    }
+    if !held.is_empty() {
+        return Err(DataError::Compatibility(format!("incomplete backup of {table}")));
     }
     Ok(rows)
 }

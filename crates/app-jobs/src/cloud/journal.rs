@@ -6,7 +6,7 @@ use super::{
     ProviderState, SyncState, Task,
 };
 use app_local::store::record_file;
-use app_rules::{merge::document::ahead, workspace::backup::BACKUP_SCHEMA_VERSION};
+use app_rules::merge::document::{ahead, FORMAT};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex};
 
@@ -230,7 +230,7 @@ impl Journal {
         for provider in &mut self.state.providers {
             if provider
                 .blocked
-                .is_some_and(|mismatch| mismatch.found <= BACKUP_SCHEMA_VERSION)
+                .is_some_and(|mismatch| mismatch.found <= FORMAT)
             {
                 provider.blocked = None;
                 provider.failure = None;

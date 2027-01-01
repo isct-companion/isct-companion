@@ -292,7 +292,7 @@ fn new_course() -> Course {
         instructor: String::new(),
         credits: 0.0,
         credit_split: CreditSplit::default(),
-        instruction_language: InstructionLanguage::Other,
+        instruction_language: InstructionLanguage::Other.into(),
         color: "#526e91".into(),
         meetings: Vec::new(),
         source: SourceRef::of(SourceProvider::Manual),
@@ -357,7 +357,7 @@ impl CourseDraft {
         put(&mut course.title, self.title);
         put(&mut course.instructor, self.instructor);
         put(&mut course.credits, self.credits);
-        put(&mut course.instruction_language, self.instruction_language);
+        put(&mut course.instruction_language, self.instruction_language.map(Into::into));
         put(&mut course.color, self.color);
         put(&mut course.meetings, self.meetings);
         put(&mut course.url, self.url);

@@ -59,7 +59,11 @@ pub(crate) fn records<R: ReadRecord>(
 
 /// The records of `R` the school still lists.
 pub(crate) fn listed<R: ReadRecord>(connection: &Connection) -> Result<Vec<R>, DataError> {
-    records(connection, "WHERE t.missing_since IS NULL ORDER BY t.id", [])
+    let listed = match R::TABLE {
+        "recommended_courses" => "WHERE t.missing_since IS NULL ORDER BY t.admission_year, t.department_id, t.position, t.id",
+        _ => "WHERE t.missing_since IS NULL ORDER BY t.id",
+    };
+    records(connection, listed, [])
 }
 
 /// The fields that say who wrote a row and when it was read, not what it

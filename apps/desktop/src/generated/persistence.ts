@@ -131,7 +131,7 @@ export type PlanItem = { kind: "plan-item", termId: `${number}-${Quarter}`, offe
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type CalendarException = { date: string, type: "no-class" | "replacement" | "break", replacementDay?: number, label: string, 
+export type CalendarException = { date: string, type: "no-class" | "holiday" | "replacement" | "break", replacementDay?: number, label: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -169,15 +169,7 @@ passRate?: number, fetchedAt: string, source?: SourceRef, sourceKey?: string, la
  */
 editVersion?: string, id: string, rev: number, updatedAt: string, updatedBy: string, deletedAt?: string, };
 
-export type Department = { admissionYear: number, name: Localized, syllabusScope: string, unitCode: string, guidePdf: string, 
-/**
- * The admission year again, as rows of either list name it.
- */
-cohortYear?: number, 
-/**
- * The department's part of the guide as published.
- */
-recommended?: Array<GuideCourse>, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+export type Department = { admissionYear: number, name: Localized, syllabusScope: string, unitCode: string, guidePdf: string, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */
@@ -195,9 +187,9 @@ codeAlias?: Array<string>, group: string, mark?: "required" | "recommended", tit
 
 export type RecommendedCourse = { admissionYear: number, departmentId: string, 
 /**
- * The admission year again, as rows of either list name it.
+ * Order within this department's published guide.
  */
-cohortYear?: number, departmentRowId?: string, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
+position: number, provenance?: Provenance, source?: SourceRef, sourceKey?: string, lastSeenAt?: string, missingSince?: string, 
 /**
  * Core's opaque form baseline, present on editable views only.
  */

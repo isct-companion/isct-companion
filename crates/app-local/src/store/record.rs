@@ -142,6 +142,7 @@ pub(super) fn flattened<S, F: Columns>(_: fn(&S) -> &F, out: &mut Vec<Column>) {
 /// = the same of an `Option`, `json` = JSON text, `json_or_null` = JSON text
 /// of an `Option`, `flatten` = the inner struct's columns, `skip` = not
 /// stored.
+/// `as "column"` names a plain field in SQL only.
 /// A field left out, or listed twice, does not compile.
 macro_rules! record {
     ($name:ident in $table:literal { $($list:tt)* }) => {
@@ -160,10 +161,10 @@ macro_rules! record {
             }
         }
     };
-    ($name:ident { $($field:ident $(: $how:ident)?),* $(,)? }) => {
+    ($name:ident { $($field:ident $(as $column:literal)? $(: $how:ident)?),* $(,)? }) => {
         impl $crate::store::record::Columns for $name {
             fn columns(out: &mut Vec<$crate::store::record::Column>) {
-                $($crate::store::record::record!(@column out $field $($how)?);)*
+                $($crate::store::record::record!(@column out $field $(as $column)? $($how)?);)*
             }
             fn write<'a>(
                 &'a self,
@@ -183,6 +184,9 @@ macro_rules! record {
         }
     };
 
+    (@column $out:ident $field:ident as $column:literal) => {
+        $out.push($crate::store::record::plain_column($column, |record: &Self| &record.$field))
+    };
     (@column $out:ident $field:ident) => {
         $out.push($crate::store::record::plain_column(
             stringify!($field),
@@ -285,6 +289,22 @@ impl Statements {
     }
 }
 
+fn read_record<R: Record>(row: &Row<'_>) -> rusqlite::Result<R> {
+    R::read(&mut Reader { row, next: 0 })
+}
+
+/// A single cursor for a rebuild that needs every row, one at a time.
+pub(super) fn scan<R: Record>(
+    connection: &Connection,
+    mut visit: impl FnMut(R) -> rusqlite::Result<()>,
+) -> rusqlite::Result<()> {
+    let mut statement = connection.prepare(&R::sql().select)?;
+    for row in statement.query_map([], read_record::<R>)? {
+        visit(row?)?;
+    }
+    Ok(())
+}
+
 /// The rows of the table, as `t`, that `rest` of the statement picks and
 /// orders: `WHERE t.id=?1`.
 pub(super) fn select<R: Record>(
@@ -293,7 +313,7 @@ pub(super) fn select<R: Record>(
     params: impl Params,
 ) -> rusqlite::Result<Vec<R>> {
     let mut statement = connection.prepare_cached(&format!("{} {rest}", R::sql().select))?;
-    let rows = statement.query_map(params, |row| R::read(&mut Reader { row, next: 0 }))?;
+    let rows = statement.query_map(params, read_record::<R>)?;
     rows.collect()
 }
 

@@ -27,24 +27,29 @@ pub fn has_stored_rows(
             [year],
         );
     }
-    let sources: &[(&str, &str)] = match kind {
-        "calendar" => &[("academic_calendar", "calendar")],
-        "departments" => &[("departments", "cohort"), ("recommended_courses", "cohort")],
-        "important-dates" => &[("important_dates", "important-date")],
-        "exams" => &[("exams", "exam"), ("exams", "exam-week-class")],
-        "class-schedules" => &[("class_schedules", "class-schedule")],
+    let sources: &[&str] = match kind {
+        "calendar" => &["academic_calendar"],
+        "departments" => &["departments", "recommended_courses"],
+        "important-dates" => &["important_dates"],
+        "exams" => &["exams"],
+        "class-schedules" => &["class_schedules"],
         _ => return Err(DataError::InvalidInput("unsupported subscription type".into())),
     };
-    for (table, prefix) in sources {
-        let rows = format!(
-            "SELECT 1 FROM {table}
-             WHERE id LIKE ?1 AND missing_since IS NULL AND deleted_at IS NULL"
-        );
-        if exists(connection, &rows, [format!("{prefix}:{year}:%")])? {
+    for table in sources {
+        let field = year_column(table);
+        let sql = format!("SELECT 1 FROM {table} WHERE {field}=?1 AND missing_since IS NULL AND deleted_at IS NULL");
+        if exists(connection, &sql, [year])? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+pub(super) fn year_column(table: &str) -> &'static str {
+    match table {
+        "departments" | "recommended_courses" => "admission_year",
+        _ => "academic_year",
+    }
 }
 
 fn exists(

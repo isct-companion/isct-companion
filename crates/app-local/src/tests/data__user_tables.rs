@@ -564,3 +564,301 @@ fn the_conversion_of_old_class_changes_reads_the_id_a_row_was_made_with() {
         .unwrap();
     assert_eq!(rows[0].0["legacyId"], "made-on-an-old-version");
 }
+
+#[test]
+fn duplicate_meetings_keep_their_own_unknown_fields_on_a_title_edit() {
+    let store = data("audit-duplicate-meetings");
+    let table = "manual_courses";
+    let course = manual_course("own", "2026-3Q", json!({}));
+    store.put_user_record(table, course).unwrap();
+
+    // To this version the two meetings have the same time and room.
+    let first = json!({"days":[2],"periods":[3,4],"startTime":"10:45","endTime":"12:25",
+        "room":"W5","later":"week-A"});
+    let mut second = first.clone();
+    second["later"] = json!("week-B");
+    let meetings = json!([first, second]);
+    write_field(&store, table, "own", "meetings", meetings.clone());
+
+    let mut edit = store.user_rows(table).unwrap().remove(0);
+    let rev = edit["rev"].as_u64().unwrap();
+    edit["title"] = json!("Only the title changed");
+    save_at(&store, table, edit, rev).unwrap();
+    assert_eq!(held_field(&store, table, "own", "meetings"), meetings);
+}
+
+#[test]
+fn a_backup_taken_with_an_unknown_language_cannot_delete_a_course() {
+    let store = data("audit-backup-future-language");
+    let table = "manual_courses";
+    let course = manual_course("own", "2026-3Q", json!({}));
+    store.put_user_record(table, course).unwrap();
+    write_field(&store, table, "own", "instructionLanguage", json!("zh"));
+    assert_eq!(held_field(&store, table, "own", "instructionLanguage"), "zh");
+
+    let backup = store.export_document().unwrap();
+    // The course is readable again when the person restores the backup.
+    write_field(&store, table, "own", "instructionLanguage", json!("ja"));
+    assert!(store.user_rows(table).unwrap()[0]["deletedAt"].is_null());
+    crate::backup::BackupService::new(store.clone())
+        .restore(&backup, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    let rows = store.user_rows(table).unwrap();
+    assert!(
+        rows.iter()
+            .any(|row| row["id"] == "own" && row["deletedAt"].is_null()),
+        "backup entries = {}, restored courses = {rows:?}",
+        backup["tables"][table]
+    );
+}
+
+#[test]
+fn an_id_outside_sqlite_integer_range_does_not_lock_out_an_old_store() {
+    let store = data("audit-upgrade-large-id");
+    let directory = store.directory().to_owned();
+    let course = manual_course("own", "2026-3Q", json!({}));
+    let mut row = store.put_user_record("manual_courses", course).unwrap();
+    store.put_user_record(EVENTS, event("Keep me")).unwrap();
+    without_document(&store);
+    row["lmsCourseId"] = json!(9223372036854775808u64);
+    store
+        .test_connection()
+        .execute("UPDATE manual_courses SET value=?1 WHERE id='own'", [row.to_string()])
+        .unwrap();
+    drop(store);
+    let reopened = DataStore::initialize_dir(directory).unwrap().0;
+    assert_eq!(reopened.user_rows(EVENTS).unwrap()[0]["title"], "Keep me");
+    assert_eq!(
+        held_field(&reopened, "manual_courses", "own", "lmsCourseId"),
+        json!(9223372036854775808u64)
+    );
+    assert!(reopened.user_rows("manual_courses").unwrap().is_empty());
+    assert!(reopened.export_document().is_err());
+}
+
+/// Sending an unreadable row through an older writer must not turn the
+/// matching backup entry into a deletion when the row becomes readable.
+#[test]
+fn incomplete_exports_cannot_replace_the_last_good_backup() {
+    let writer = data("backup-writer");
+    let peer = data("backup-peer");
+    let saved = writer.put_user_record(EVENTS, event("Study")).unwrap();
+    let id = saved["id"].as_str().unwrap();
+    let backup = crate::backup::BackupService::new(writer.clone());
+    let path = backup.write_scheduled(writer.directory()).unwrap();
+    let previous = std::fs::read(&path).unwrap();
+    sync(&writer, &peer);
+    write_field(&peer, EVENTS, id, "title", json!({"later":"Seminar"}));
+    sync(&peer, &writer);
+    assert!(writer.user_rows(EVENTS).unwrap().is_empty());
+    assert!(backup.write_scheduled(writer.directory()).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), previous);
+    assert_eq!(held_field(&writer, EVENTS, id, "title"), json!({"later":"Seminar"}));
+    write_field(&peer, EVENTS, id, "title", json!("Seminar"));
+    sync(&peer, &writer);
+    let copy = backup.snapshot().unwrap();
+    assert_eq!(copy["tables"][EVENTS][0]["title"], "Seminar");
+    assert!(
+        writer.user_rows(EVENTS).unwrap()[0]["rev"]
+            .as_u64()
+            .unwrap()
+            > saved["rev"].as_u64().unwrap()
+    );
+}
+
+#[test]
+fn incompatible_or_unexportable_documents_never_replace_local_edits() {
+    use automerge::{transaction::Transactable, ROOT};
+    let store = data("unknown-format");
+    store.put_user_record(EVENTS, event("Mine")).unwrap();
+    let backup = store.export_document().unwrap();
+    let before = store.document_info().unwrap();
+    let mut future = store.user_document().unwrap();
+    future.put(ROOT, "format", "999").unwrap();
+    future.commit();
+    assert!(store
+        .merge_document(&mut future, WorkspaceChangeSource::CloudSync)
+        .is_err());
+    assert!(store
+        .restore(future, None, WorkspaceChangeSource::CloudRestore)
+        .is_err());
+    assert_eq!(store.document_info().unwrap(), before);
+    assert_eq!(store.export_document().unwrap()["tables"], backup["tables"]);
+    write_field(&store, "future_table", "new", "notes", json!("other version"));
+    assert!(store.export_document().is_err());
+    assert_eq!(held_field(&store, "future_table", "new", "notes"), "other version");
+}
+
+/// A failure after the user upgrade must roll back *both* formats. The
+/// checkpoint and its incremental edits are the original source of truth.
+#[test]
+fn interrupted_upgrade_keeps_the_old_store_and_retries_without_duplicate_edits() {
+    let store = data("upgrade-retry");
+    let directory = store.directory().to_owned();
+    let path = store.paths().store_db();
+    let event = store.put_user_record(EVENTS, event("Kept")).unwrap();
+    let id = event["id"].as_str().unwrap();
+    write_field(&store, EVENTS, id, "future", json!({"nested":[3,4]}));
+    store
+        .put_workspace_setting("devicePreferences", json!({"density":"comfortable"}))
+        .unwrap();
+    store
+        .put_workspace_setting("preference.theme", json!("moss"))
+        .unwrap();
+    let before = store.document_info().unwrap();
+    let original = contents(&store);
+    let old = migrations::store_version(10, migrations::SCHOOL_SCHEMA_VERSION - 2);
+    let db = store.test_connection();
+    let device = read_setting(&db, "deviceId").unwrap().unwrap();
+    let changes = |db: &Connection| {
+        db.query_row("SELECT count(*) FROM user_changes WHERE seq>0", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let pending = changes(&db);
+    assert!(pending > 0);
+    db.execute_batch(
+        "CREATE TABLE settings AS SELECT * FROM synced_settings UNION ALL SELECT * FROM local_settings;
+         DROP TABLE synced_settings;
+         DROP TABLE local_settings;
+         DROP TABLE school_identity;
+         INSERT INTO settings VALUES ('kyomuAcademicIdentity','{}','h','t','kyomu',3,'kyomu',NULL);
+         INSERT INTO settings VALUES ('unknownDeviceKey','[1,2]','h','t','local',7,NULL,NULL);
+         INSERT INTO merge_state VALUES (1);
+         CREATE TRIGGER interrupt_upgrade BEFORE DELETE ON merge_state
+         BEGIN SELECT RAISE(ABORT,'interrupt'); END;"
+    ).unwrap();
+    db.pragma_update(None, "user_version", old).unwrap();
+    drop((db, store));
+    assert!(DataStore::initialize_dir(directory.clone()).is_err());
+    let db = Connection::open(path).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        old
+    );
+    assert_eq!(
+        db.query_row("SELECT rev FROM settings WHERE key='unknownDeviceKey'", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        7
+    );
+    assert_eq!(changes(&db), pending);
+    db.execute_batch("DROP TRIGGER interrupt_upgrade").unwrap();
+    drop(db);
+
+    for _ in 0..2 {
+        let store = DataStore::initialize_dir(directory.clone()).unwrap().0;
+        assert_eq!(store.document_info().unwrap(), before);
+        assert_eq!(contents(&store), original);
+        assert_eq!(held_field(&store, EVENTS, id, "future"), json!({"nested":[3,4]}));
+        let db = store.test_connection();
+        assert_eq!(changes(&db), pending);
+        assert_eq!(read_setting(&db, "deviceId").unwrap(), Some(device.clone()));
+        assert_eq!(read_setting(&db, "unknownDeviceKey").unwrap(), Some(json!([1, 2])));
+        assert_eq!(read_setting(&db, "kyomuAcademicIdentity").unwrap(), Some(json!({})));
+        assert_eq!(
+            read_setting(&db, "devicePreferences").unwrap().unwrap()["density"],
+            "comfortable"
+        );
+        assert_eq!(read_setting(&db, "preference.theme").unwrap(), Some(json!("moss")));
+        let backup = store.export_document().unwrap();
+        for key in [
+            "deviceId",
+            "kyomuAcademicIdentity",
+            "unknownDeviceKey",
+            "devicePreferences",
+        ] {
+            assert!(!backup["tables"]["settings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["key"] == key));
+        }
+    }
+}
+
+#[test]
+fn a_peer_cannot_overwrite_an_unreadable_preference_from_its_fallback() {
+    let writer = data("theme-writer");
+    let peer = data("theme-reader");
+    let key = "preference.theme";
+    writer.put_workspace_setting(key, json!("moss")).unwrap();
+    sync(&writer, &peer);
+    write_field(&writer, "settings", key, "value", json!("later-theme"));
+    sync(&writer, &peer);
+    assert_eq!(peer.load_workspace().unwrap()["settings"]["theme"], "moss");
+    assert!(peer.put_workspace_setting(key, json!("paper")).is_err());
+    peer.put_user_record(EVENTS, event("Unrelated")).unwrap();
+    assert!(peer.export_document().is_err());
+    sync(&peer, &writer);
+    assert_eq!(held_field(&writer, "settings", key, "value"), "later-theme");
+    assert_eq!(writer.user_rows(EVENTS).unwrap()[0]["title"], "Unrelated");
+    write_field(&writer, "settings", key, "value", json!("warm"));
+    sync(&writer, &peer);
+    peer.put_workspace_setting(key, json!("paper")).unwrap();
+    assert!(peer.export_document().is_ok());
+}
+
+#[test]
+fn restoring_a_copy_older_than_a_field_preserves_it_but_respects_an_explicit_clear() {
+    let store = data("restore-new-field");
+    let saved = store.put_user_record(EVENTS, event("Original")).unwrap();
+    let id = saved["id"].as_str().unwrap();
+    let older = store.user_document().unwrap();
+    write_field(&store, EVENTS, id, "later", json!("new field"));
+    write_field(&store, EVENTS, id, "title", json!("Changed"));
+    store
+        .restore(older, None, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert_eq!(held_field(&store, EVENTS, id, "later"), "new field");
+    assert_eq!(held_field(&store, EVENTS, id, "title"), "Original");
+    write_field(&store, EVENTS, id, "later", Value::Null);
+    let cleared = store.user_document().unwrap();
+    write_field(&store, EVENTS, id, "later", json!("newer field"));
+    store
+        .restore(cleared, None, WorkspaceChangeSource::CloudRestore)
+        .unwrap();
+    assert!(held_field(&store, EVENTS, id, "later").is_null());
+}
+
+#[test]
+fn a_truncated_change_blocks_the_upgrade_before_the_version_stamp_commits() {
+    let store = data("upgrade-checkpoint");
+    let directory = store.directory().to_owned();
+    let path = store.paths().store_db();
+    store.put_user_record(EVENTS, event("Recover me")).unwrap();
+    let db = store.test_connection();
+    let old = migrations::store_version(10, migrations::SCHOOL_SCHEMA_VERSION);
+    let delta: Vec<u8> = db
+        .query_row("SELECT data FROM user_changes WHERE seq>0 ORDER BY seq DESC LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    db.execute(
+        "UPDATE user_changes SET data=x'' WHERE seq=(SELECT max(seq) FROM user_changes)",
+        [],
+    )
+    .unwrap();
+    db.pragma_update(None, "user_version", old).unwrap();
+    drop((db, store));
+    assert!(DataStore::initialize_dir(directory.clone()).is_err());
+    let db = Connection::open(path).unwrap();
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        old
+    );
+    assert_eq!(
+        db.query_row("SELECT title FROM personal_events", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "Recover me"
+    );
+    db.execute(
+        "UPDATE user_changes SET data=?1 WHERE seq=(SELECT max(seq) FROM user_changes)",
+        [delta],
+    )
+    .unwrap();
+    drop(db);
+    let store = DataStore::initialize_dir(directory).unwrap().0;
+    assert_eq!(store.user_rows(EVENTS).unwrap()[0]["title"], "Recover me");
+}

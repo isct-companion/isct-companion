@@ -43,6 +43,15 @@ fn tables_map_to_change_names_and_cloud_capture() {
     // A run record alone changes nothing a shell shows, and no user data.
     assert!(changes_for(&tables(&["sync_runs"])).is_empty());
     assert!(!touches_user_data(&tables(&["sync_runs", "dataset_state", "grades"])));
+    assert!(!touches_user_data(&tables(&[
+        "settings",
+        "settings/deviceId",
+        "local_settings",
+        "school_identity",
+        "scheduled_tasks",
+        "course_keys"
+    ])));
+    assert!(touches_user_data(&tables(&["settings", "synced_settings"])));
     let local = tables(&["user_hidden_revisions"]);
     assert!(changes_for(&local).is_empty());
     assert!(!touches_user_data(&local));

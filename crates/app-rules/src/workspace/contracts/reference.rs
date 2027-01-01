@@ -45,10 +45,6 @@ contract!(Department {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     pub admission_year: i32, pub name: Localized, pub syllabus_scope: String,
     pub unit_code: String, pub guide_pdf: String,
-    /// The admission year again, as rows of either list name it.
-    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub cohort_year: Option<i32>,
-    /// The department's part of the guide as published.
-    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub recommended: Option<Vec<GuideCourse>>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub provenance: Option<Provenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source: Option<SourceRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,
@@ -78,9 +74,8 @@ contract!(RecommendedCourse {
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub meta: SyncMeta,
     pub admission_year: i32, pub department_id: String,
     #[serde(flatten)] #[cfg_attr(feature = "ts", ts(flatten))] pub course: GuideCourse,
-    /// The admission year again, as rows of either list name it.
-    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub cohort_year: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub department_row_id: Option<String>,
+    /// Order within this department's published guide.
+    #[serde(default)] pub position: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub provenance: Option<Provenance>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source: Option<SourceRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")] #[cfg_attr(feature = "ts", ts(optional))] pub source_key: Option<String>,

@@ -6,9 +6,9 @@ use super::{course_keys, user_document, DataError};
 use app_rules::error::RuleError;
 use app_rules::schedule::session_diff;
 use app_rules::workspace::contracts::{
-    AssignmentMark, CalendarException, Course, CourseOverride, IntensiveSchedule, Membership,
-    PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, ScheduledTask, SessionChange,
-    SessionRecord, Subscription, SyncMeta,
+    AssignmentMark, CalendarException, Course, CourseOverride, CreditSplit, IntensiveSchedule,
+    Membership, PersonalEvent, PlanItem, ScheduleChange, ScheduleOverride, ScheduledTask,
+    SessionChange, SessionRecord, Subscription, SyncMeta,
 };
 use app_rules::workspace::course_ids;
 use app_rules::workspace::rows::Stored;
@@ -27,6 +27,12 @@ record!(SyncMeta {
     deleted_at,
 });
 
+record!(CreditSplit {
+    lecture as "lecture_credits",
+    exercise as "exercise_credits",
+    lab as "lab_credits",
+});
+
 record!(Course in "manual_courses" {
     meta: flatten,
     kind,
@@ -39,7 +45,7 @@ record!(Course in "manual_courses" {
     title,
     instructor,
     credits,
-    credit_split: json,
+    credit_split: flatten,
     instruction_language: text,
     color,
     meetings: json,
@@ -210,6 +216,11 @@ pub trait UserRecord:
 }
 
 impl UserRecord for Course {
+    fn is_usable(&self) -> bool {
+        self.lms_course_id
+            .is_none_or(|id| i64::try_from(id).is_ok())
+    }
+
     fn check(&self) -> Result<(), RuleError> {
         Self::check(self)
     }

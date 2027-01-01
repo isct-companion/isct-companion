@@ -56,7 +56,8 @@ fn is_manual_course(connection: &Connection, id: &str) -> Result<bool, DataError
 /// The internal id `key` names on this device.
 pub fn lookup(connection: &Connection, key: &str) -> Result<Option<String>, DataError> {
     connection
-        .query_row("SELECT course_id FROM course_keys WHERE key=?1", [key], |row| row.get(0))
+        .prepare_cached("SELECT course_id FROM course_keys WHERE key=?1")?
+        .query_row([key], |row| row.get(0))
         .optional()
         .map_err(DataError::from)
 }

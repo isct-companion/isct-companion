@@ -34,7 +34,7 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
     };
     fn marker(table: &str) -> &'static str {
         match table {
-            "settings" => "key='snapshot'",
+            "local_settings" => "key='snapshot'",
             "registrations" => "id='snapshot'",
             _ => "dataset='snapshot'",
         }
@@ -45,7 +45,7 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
     store
         .write::<_, DataError>(None, |write| {
             write.execute_batch(
-                "INSERT INTO settings VALUES ('snapshot', '1', '', '', '', 1, NULL, NULL);
+                "INSERT INTO local_settings VALUES ('snapshot', '1', '', '', '', 1, NULL, NULL);
                  INSERT INTO dataset_state (dataset, key) VALUES ('snapshot', 'all');",
             )?;
             seed_row(write, "registrations", &json!({"id":"snapshot"}))
@@ -56,11 +56,11 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
         "the commit waited {:?}",
         started.elapsed()
     );
-    for table in ["settings", "dataset_state", "registrations"] {
+    for table in ["local_settings", "dataset_state", "registrations"] {
         assert_eq!(count(&transaction, table), 0, "{table}");
     }
     transaction.finish().unwrap();
-    for table in ["settings", "dataset_state", "registrations"] {
+    for table in ["local_settings", "dataset_state", "registrations"] {
         assert_eq!(count(&reader, table), 1, "{table}");
     }
 }
@@ -68,12 +68,17 @@ fn a_read_neither_holds_up_a_commit_nor_sees_part_of_it() {
 #[test]
 fn corrupt_stored_rows_are_storage_failures() {
     let connection = migrations::open_in_memory().unwrap();
+    let broken = "INSERT INTO personal_events
+        (id, rev, updated_at, updated_by, kind, term_id, title, room, days, start_time, end_time)
+        VALUES ('broken', 1, '', '', 'event', '', '', '', 'not JSON', '', '');";
+    assert!(connection.execute_batch(broken).is_err());
+    // Simulate bytes corrupted after a write, outside SQLite's checks.
     connection
-        .execute_batch(
-            "INSERT INTO personal_events
-               (id, rev, updated_at, updated_by, kind, term_id, title, room, days, start_time, end_time)
-             VALUES ('broken', 1, '', '', 'event', '', '', '', 'not JSON', '', '');",
-        )
+        .execute_batch("PRAGMA ignore_check_constraints=ON")
+        .unwrap();
+    connection.execute_batch(broken).unwrap();
+    connection
+        .execute_batch("PRAGMA ignore_check_constraints=OFF")
         .unwrap();
     assert!(matches!(read_rows(&connection, "personal_events"), Err(DataError::Storage(_))));
 }

@@ -80,10 +80,10 @@ pub fn apply_reference(
         let object = object_mut(&mut value, "department")?;
         object.insert("id".into(), id.into());
         object.insert("admissionYear".into(), departments.admission_year.into());
-        object.insert("cohortYear".into(), departments.admission_year.into());
+        object.remove("recommended");
         object.insert("provenance".into(), json!({"source":departments.source}));
         changed += usize::from(put_read_row::<Department>(tx, value, from_guide)?);
-        for course in &department.recommended {
+        for (position, course) in department.recommended.iter().enumerate() {
             let id = format!(
                 "cohort:{}:recommended:{}:{}:{}",
                 departments.admission_year, department.id, course.code, course.group
@@ -93,13 +93,8 @@ pub fn apply_reference(
             let object = object_mut(&mut value, "recommended course")?;
             object.insert("id".into(), id.into());
             object.insert("admissionYear".into(), departments.admission_year.into());
-            object.insert("cohortYear".into(), departments.admission_year.into());
+            object.insert("position".into(), position.into());
             object.insert("departmentId".into(), department.id.clone().into());
-            object.insert(
-                "departmentRowId".into(),
-                format!("cohort:{}:department:{}", departments.admission_year, department.id)
-                    .into(),
-            );
             object.insert(
                 "provenance".into(),
                 json!({"source":departments.source,"guidePdf":department.guide_pdf}),
@@ -107,29 +102,14 @@ pub fn apply_reference(
             changed += usize::from(put_read_row::<RecommendedCourse>(tx, value, from_guide)?);
         }
     }
-    for (table, prefix, live) in [
-        (
-            "academic_calendar",
-            format!("calendar:{}:%", calendar.academic_year),
-            calendar_ids,
-        ),
-        (
-            "departments",
-            format!("cohort:{}:department:%", departments.admission_year),
-            department_ids,
-        ),
-        (
-            "recommended_courses",
-            format!("cohort:{}:recommended:%", departments.admission_year),
-            recommended_ids,
-        ),
-    ] {
-        if (table == "academic_calendar" && selected_calendar.is_none())
-            || (table != "academic_calendar" && selected_departments.is_none())
-        {
-            continue;
-        }
-        changed += mark_missing(tx, table, &prefix, &live)?;
+    if selected_calendar.is_some() {
+        changed +=
+            mark_missing(tx, "academic_calendar", calendar.academic_year, "%", &calendar_ids)?;
+    }
+    if selected_departments.is_some() {
+        let year = departments.admission_year;
+        changed += mark_missing(tx, "departments", year, "%", &department_ids)?;
+        changed += mark_missing(tx, "recommended_courses", year, "%", &recommended_ids)?;
     }
     Ok(changed)
 }
@@ -137,14 +117,17 @@ pub fn apply_reference(
 fn mark_missing(
     tx: &Transaction<'_>,
     table: &str,
+    year: i32,
     prefix: &str,
     live: &HashSet<String>,
 ) -> Result<usize, SubscriptionError> {
+    // Only one exam file's kind, level and quarter are authoritative here.
+    let year_column = super::stored::year_column(table);
     let mut statement = tx
-        .prepare(&format!("SELECT id FROM {table} WHERE id LIKE ?1 AND missing_since IS NULL"))
+        .prepare(&format!("SELECT id FROM {table} WHERE {year_column}=?1 AND id LIKE ?2 AND missing_since IS NULL"))
         .map_err(SubscriptionError::from)?;
     let old = statement
-        .query_map([prefix], |row| row.get::<_, String>(0))
+        .query_map(rusqlite::params![year, prefix], |row| row.get::<_, String>(0))
         .map_err(SubscriptionError::from)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(SubscriptionError::from)?;
@@ -193,7 +176,7 @@ fn apply_feed<R: ReadRecord, T: Serialize>(
         changed += usize::from(put_read_row::<R>(tx, value, Origin::Reference(&source_hash))?);
         live.insert(id);
     }
-    changed += mark_missing(tx, R::TABLE, &format!("{}:%", rows.row), &live)?;
+    changed += mark_missing(tx, R::TABLE, rows.academic_year, &format!("{}:%", rows.row), &live)?;
     Ok(changed)
 }
 

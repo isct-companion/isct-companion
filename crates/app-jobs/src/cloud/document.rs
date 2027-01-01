@@ -298,6 +298,7 @@ impl<T: ObjectStore> DocumentCloud<T> {
         mut local: AutoCommit,
         device: &str,
     ) -> Result<AutoCommit, DocumentError> {
+        ensure_supported(&local)?;
         for _ in 0..3 {
             let mut kept = self.kept(provider).await?;
             let known = kept.document.as_mut().map(document::version);
@@ -385,9 +386,15 @@ fn join(held: &mut Option<AutoCommit>, mut other: AutoCommit) -> Result<(), Docu
 
 fn read_document(bytes: &[u8]) -> Result<AutoCommit, DocumentError> {
     let doc = AutoCommit::load(bytes).map_err(unreadable)?;
-    match document::format(&doc).map_err(unreadable)? {
+    ensure_supported(&doc)?;
+    Ok(doc)
+}
+
+fn ensure_supported(doc: &AutoCommit) -> Result<(), DocumentError> {
+    match document::format(doc).map_err(unreadable)? {
         found if found > document::FORMAT => Err(DocumentError::NewerFormat { found }),
-        _ => Ok(doc),
+        document::FORMAT => Ok(()),
+        _ => Err(DocumentError::InvalidFormat),
     }
 }
 

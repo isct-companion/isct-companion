@@ -545,7 +545,7 @@ fn years_form(service: &WorkspaceService, years: Value) -> WorkspaceIntent {
 
 fn stored_profile(service: &WorkspaceService) -> Value {
     let store = service.store.test_connection();
-    let sql = "SELECT value FROM settings WHERE key='academicProfile'";
+    let sql = "SELECT value FROM synced_settings WHERE key='academicProfile'";
     let stored: String = store.query_row(sql, [], |row| row.get(0)).unwrap();
     serde_json::from_str(&stored).unwrap()
 }
@@ -1573,8 +1573,8 @@ fn overview_recovers_an_unreadable_saved_quarter_without_a_calendar() {
         .store
         .test_connection()
         .execute_batch(
-            "UPDATE settings SET value = json_quote('0999-1Q') WHERE key = 'selectedTerm';
-             UPDATE settings SET value = json_array('0999-1Q', '2026-3Q') WHERE key = 'terms';",
+            "UPDATE local_settings SET value = json_quote('0999-1Q') WHERE key = 'selectedTerm';
+             UPDATE synced_settings SET value = json_array('0999-1Q', '2026-3Q') WHERE key = 'terms';",
         )
         .unwrap();
     let current = service.read_back().unwrap();
@@ -2974,4 +2974,27 @@ fn a_change_in_two_records_attached_later_keeps_its_room() {
             assert!(reviews(view).is_empty());
         }
     }
+}
+
+#[test]
+fn repairing_one_year_preserves_another_years_unknown_fields() {
+    let service = service("audit-year-repair");
+    let mut first = configured_year(2026);
+    first["later"] = json!({"note":"keep"});
+    let mut partial = configured_year(2027);
+    partial["quarterStarts"]
+        .as_object_mut()
+        .unwrap()
+        .remove("4Q");
+    let profile = json!({"name":"My program","gradePath":[],"years":[first, partial]});
+    service
+        .store
+        .put_workspace_setting("academicProfile", profile)
+        .unwrap();
+
+    let form = years_form(&service, json!([configured_year(2026), configured_year(2027)]));
+    service.commit(form).unwrap();
+    let after = stored_profile(&service);
+    assert_eq!(after["years"][1], configured_year(2027));
+    assert_eq!(after["years"][0]["later"], first["later"]);
 }

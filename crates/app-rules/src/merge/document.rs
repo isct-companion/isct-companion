@@ -10,7 +10,6 @@
 //! distinguishable from one concurrent with a field edit.
 use crate::error::RuleError;
 use crate::merge::units::{unite, Units};
-use crate::workspace::backup::BACKUP_SCHEMA_VERSION;
 use crate::workspace::fields::{Stamp, Written, HISTORY};
 use crate::workspace::retention::expired;
 use crate::workspace::versions::canonical_json;
@@ -23,9 +22,9 @@ use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The document format this version reads and writes, counted with the
-/// backups it replaced. A later one that this version must not merge raises it.
-pub const FORMAT: u64 = BACKUP_SCHEMA_VERSION;
+/// Only incompatible changes to the replicated fields raise this. The
+/// JSON export and each device's SQLite layout evolve independently.
+pub const FORMAT: u64 = 11;
 const FORMAT_KEY: &str = "format";
 
 /// A record's field that says when it was deleted, or null once it is back.
@@ -85,7 +84,7 @@ pub fn parse_key(key: &str) -> Option<(&str, String, &str)> {
 
 /// A document with nothing in it but its format, the same on every device.
 pub fn new() -> Result<AutoCommit, RuleError> {
-    let actor = ActorId::from(&b"isct-companion:11"[..]);
+    let actor = ActorId::from(format!("isct-companion:{FORMAT}").as_bytes());
     let mut doc = with_actor(actor)?;
     doc.put(ROOT, FORMAT_KEY, FORMAT.to_string())?;
     doc.commit_with(CommitOptions::default().with_time(0));
@@ -99,12 +98,36 @@ pub(super) fn with_actor(actor: ActorId) -> Result<AutoCommit, RuleError> {
 
 pub fn load(bytes: &[u8]) -> Result<AutoCommit, RuleError> {
     let doc = AutoCommit::load(bytes)?;
-    match format(&doc)? {
-        FORMAT => Ok(doc),
+    check_format(&doc)?;
+    Ok(doc)
+}
+
+pub fn check_format(doc: &AutoCommit) -> Result<(), RuleError> {
+    match format(doc)? {
+        FORMAT => Ok(()),
         found => Err(RuleError::compatibility(format!(
             "the user document has format {found}; this app reads {FORMAT}"
         ))),
     }
+}
+
+/// JSON snapshots only carry the known tables. The Automerge file itself
+/// keeps future records intact and can still be synced by this client.
+pub fn check_export(doc: &AutoCommit) -> Result<(), RuleError> {
+    use crate::workspace::backup::USER_BACKUP_TABLES;
+    check_format(doc)?;
+    for key in doc.keys(ROOT) {
+        if key == FORMAT_KEY {
+            continue;
+        }
+        let Some((table, _, _)) = parse_key(&key) else {
+            return Err(RuleError::compatibility("unknown document field"));
+        };
+        if table != DEVICES && table != SETTINGS && !USER_BACKUP_TABLES.contains(&table) {
+            return Err(RuleError::compatibility(format!("cannot export table {table}")));
+        }
+    }
+    Ok(())
 }
 
 /// The format `doc` was written at; the newest, when devices disagree.

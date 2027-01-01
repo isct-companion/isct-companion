@@ -28,6 +28,17 @@ impl DataStore {
         source: WorkspaceChangeSource,
         restored: bool,
     ) -> Result<(), DataError> {
+        // Most stores have no legacy inputs. A deleted row can still carry
+        // a withdrawal, so only skip an entirely empty pair of tables.
+        let pending: bool = self.open()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM schedule_overrides)
+                 OR EXISTS(SELECT 1 FROM course_overrides)",
+            [],
+            |row| row.get(0),
+        )?;
+        if !pending {
+            return Ok(());
+        }
         // Everything the agenda reads to place a course's lessons: its
         // placements in plans and registrations, and the terms' dates in
         // the settings, besides the calendar, courses and exams.
