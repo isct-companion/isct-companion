@@ -249,12 +249,6 @@ impl Session {
     }
 }
 
-/// Decodes the payload of an `app-update` stream event.
-#[uniffi::export]
-pub(crate) fn decode_app_update(payload: crate::json::JsonValue) -> Result<AppUpdate, SdkError> {
-    crate::json::project_input(payload.0)
-}
-
 /// The campus map over the file Core downloaded. Each call runs off the
 /// caller's thread like every other read: the first one unpacks the file.
 /// Until the file is stored `has` answers false, so shells show no map, and

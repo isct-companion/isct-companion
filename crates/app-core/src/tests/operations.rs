@@ -92,7 +92,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
     (Shell("sets up other programs on this computer to reach the app"), &["agent_clients", "install_agent_client", "remove_agent_client"], &[]),
     (Shell("cuts an answer's text for the platform's text view"), &[], &["lms_blocks"]),
-    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "campus_wifi_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session"]),
+    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "campus_wifi_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place"]),
 ];
 
 fn source(path: &str) -> String {

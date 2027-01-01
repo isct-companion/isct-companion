@@ -62,16 +62,13 @@ mod reset;
 mod saved_secrets;
 pub use saved_secrets::{copied_secret_seconds, NativeOwnerCheck, OwnerCheckAnswer};
 mod session;
-pub use events::{Event, StreamUpdate, Subscription};
+pub use events::{CoreEvent, StreamUpdate, Subscription};
 pub use matrix::{
     MatrixCameraFrame, MatrixCameraPhase, MatrixCameraSession, MatrixCameraState, MatrixCell,
     MatrixConfidence, MatrixPoint,
 };
 pub use operation::{Operation, OperationResult, OperationStatus, ScheduleSnapshot};
-pub use session::{
-    decode_school_session, decode_school_web_page, decode_sync_snapshot, Capabilities, Session,
-    SessionConfig,
-};
+pub use session::{Capabilities, Session, SessionConfig};
 mod services;
 pub use services::lms_blocks;
 

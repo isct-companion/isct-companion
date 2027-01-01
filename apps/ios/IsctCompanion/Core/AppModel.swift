@@ -367,45 +367,33 @@ final class AppModel {
         while true {
             do {
                 switch try await stream.next() {
-                case let .event(event):
-                    switch event.name {
-                    case "sync-snapshot":
-                        if let snapshot = try? decodeSyncSnapshot(payload: event.payload) {
-                            apply(snapshot)
-                        }
-                    case "school-session":
-                        if let snapshot = try? decodeSchoolSession(payload: event.payload) {
-                            apply(snapshot)
-                            await refreshCredentials()
-                        } else {
-                            await refreshAccounts()
-                        }
-                    case "ocr-progress":
-                        if let row = try? JSONSerialization.jsonObject(with: Data(event.payload.utf8)) as? [String: Any],
-                            let operation = (row["operationId"] as? NSNumber)?.uint64Value,
-                            operation == ocrOperation,
-                            let completed = (row["completed"] as? NSNumber)?.intValue
-                        {
-                            ocrProgress = completed
-                        }
-                    case "cloud-sync-state":
+                case let .event(_, event):
+                    switch event {
+                    case let .syncSnapshot(snapshot):
+                        apply(snapshot)
+                    case let .schoolSession(snapshot):
+                        apply(snapshot)
+                        await refreshCredentials()
+                    case let .ocrProgress(operation, completed, _):
+                        if operation == ocrOperation { ocrProgress = Int(completed) }
+                    case .cloudSyncState:
                         await backup.refresh()
-                    case "wake-directive":
-                        if let next = try? decodeWakeDirective(payload: event.payload) { apply(next) }
-                    case "exam-account":
-                        if let account = try? decodeExamAccount(payload: event.payload) { examAccount = account }
-                    case "app-update":
-                        if let update = try? decodeAppUpdate(payload: event.payload) { apply(update) }
-                    case "school-web-page", "school-web-notice":
-                        web.receive(event.name, payload: event.payload)
+                    case let .wakeDirective(directive):
+                        apply(directive)
+                    case let .examAccount(account):
+                        examAccount = account
+                    case let .appUpdate(update):
+                        apply(update)
+                    case let .schoolWebPage(page):
+                        web.adopt(page)
+                    case let .schoolWebNotice(site, notice):
+                        web.show(notice, on: site)
                     // No screen here lists finder results; the catalog
                     // changes once per department while it downloads.
-                    case "school-download", "catalog-changed":
+                    case .schoolIngest, .schoolDownload, .catalogChanged:
                         break
-                    case "workspace-changed":
+                    case .workspaceChanged:
                         scheduleRefresh()
-                    default:
-                        break
                     }
                 case .snapshotRequired:
                     try? session?.refreshWidgets()

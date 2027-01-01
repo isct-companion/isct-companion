@@ -35,7 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
 
 /** The shell's one owner of the Core session. It renders Core read models,
  * forwards intents and reports lifecycle facts; every decision about what is
@@ -387,37 +386,24 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                 return
             }
             when (update) {
-                is StreamUpdate.Event -> when (update.event.name) {
-                    "sync-snapshot" -> runCatching { decodeSyncSnapshot(update.event.payload) }
-                        .onSuccess(::apply)
-                    "school-session" -> {
-                        val snapshot = runCatching { decodeSchoolSession(update.event.payload) }.getOrNull()
-                        if (snapshot == null) {
-                            refreshAccounts()
-                        } else {
-                            applySchool(snapshot)
-                            refreshCredentials()
-                        }
+                is StreamUpdate.Event -> when (val event = update.event) {
+                    is CoreEvent.SyncSnapshot -> apply(event.snapshot)
+                    is CoreEvent.SchoolSession -> {
+                        applySchool(event.snapshot)
+                        refreshCredentials()
                     }
-                    "cloud-sync-state" -> backup.refresh()
-                    "wake-directive" -> runCatching { decodeWakeDirective(update.event.payload) }
-                        .onSuccess(::applyDirective)
-                    "exam-account" -> runCatching { decodeExamAccount(update.event.payload) }
-                        .onSuccess { examAccount = it }
-                    "app-update" -> runCatching { decodeAppUpdate(update.event.payload) }
-                        .onSuccess(updater::apply)
-                    "ocr-progress" -> runCatching {
-                        val progress = JSONObject(update.event.payload)
-                        if (progress.getLong("operationId").toULong() == ocrOperation) {
-                            ocrProgress = progress.getInt("completed")
-                        }
-                    }
-                    "school-web-page", "school-web-notice" -> web.handle(update.event.name, update.event.payload)
+                    is CoreEvent.CloudSyncState -> backup.refresh()
+                    is CoreEvent.WakeDirective -> applyDirective(event.directive)
+                    is CoreEvent.ExamAccount -> examAccount = event.account
+                    is CoreEvent.AppUpdate -> updater.apply(event.update)
+                    is CoreEvent.OcrProgress ->
+                        if (event.operationId == ocrOperation) ocrProgress = event.completed.toInt()
+                    is CoreEvent.SchoolWebPage -> web.adopt(event.page)
+                    is CoreEvent.SchoolWebNotice -> web.show(event.notice, event.site)
                     // No screen here lists finder results; the catalog
                     // changes once per department while it downloads.
-                    "school-download", "catalog-changed" -> Unit
-                    "workspace-changed" -> scheduleRefresh()
-                    else -> Unit
+                    is CoreEvent.SchoolIngest, is CoreEvent.SchoolDownload, is CoreEvent.CatalogChanged -> Unit
+                    is CoreEvent.WorkspaceChanged -> scheduleRefresh()
                 }
                 is StreamUpdate.SnapshotRequired -> {
                     runCatching { session?.refreshWidgets() }

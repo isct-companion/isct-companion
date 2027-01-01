@@ -120,8 +120,9 @@ final class WebRouter {
         adopt(page)
     }
 
-    /// Keeps `page` unless a newer one of its site is already here.
-    private func adopt(_ page: SchoolWebPage) {
+    /// Keeps `page`, which Core sent or answered, unless a newer one of its
+    /// site is already here.
+    func adopt(_ page: SchoolWebPage) {
         if let held = pages[page.site], held.revision >= page.revision { return }
         pages[page.site] = page
         if let closed = dismissed[page.site], closed != page.notice { dismissed[page.site] = nil }
@@ -168,28 +169,13 @@ final class WebRouter {
     /// The person closed the opening or download error.
     func dismissError() { error = nil }
 
-    /// Core's `school-web-page` and `school-web-notice`.
-    func receive(_ name: String, payload: String) {
-        switch name {
-        case "school-web-page":
-            if let page = try? decodeSchoolWebPage(payload: payload) { adopt(page) }
-        case "school-web-notice":
-            guard let row = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any],
-                let site = Self.site(row["site"] as? String)
-            else { return }
-            let notice: SchoolWebNotice
-            switch row["kind"] as? String {
-            case "reopened": notice = .reopened(url: row["url"] as? String ?? "")
-            default: return
-            }
-            let note = Note(notice: notice)
-            notes[site] = note
-            Task {
-                try? await Task.sleep(for: .seconds(6))
-                if notes[site] == note { notes[site] = nil }
-            }
-        default:
-            break
+    /// Shows Core's note about the page of `site` for a while.
+    func show(_ notice: SchoolWebNotice, on site: SchoolSite) {
+        let note = Note(notice: notice)
+        notes[site] = note
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            if notes[site] == note { notes[site] = nil }
         }
     }
 
@@ -223,11 +209,6 @@ final class WebRouter {
         case .syllabus: return t("common.syllabus")
         case .studyGuide: return t("webRouter.studyGuide")
         }
-    }
-
-    private static func site(_ wire: String?) -> SchoolSite? {
-        [SchoolSite.sciencePortal, .scienceLms, .tokyoPortal, .tokyoMail, .kyomu, .library, .tsubame, .syllabus, .studyGuide]
-            .first { wireName($0) == wire }
     }
 
     /// Core's wire name for a site (`SchoolSite` serde names).

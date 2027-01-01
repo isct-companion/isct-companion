@@ -76,19 +76,36 @@ async fn open(config: SessionConfig, ports: Ports) -> Result<Arc<Session>, SdkEr
     .await
 }
 
-async fn next_event(stream: &Subscription, name: &str, seconds: u64) -> Event {
-    tokio::time::timeout(std::time::Duration::from_secs(seconds), async {
+/// The first event `wanted` takes, past the ones Core sends of its own accord.
+async fn next_event<T>(stream: &Subscription, wanted: impl Fn(CoreEvent) -> Option<T>) -> T {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let StreamUpdate::Event { event } = stream.next().await.unwrap() else {
-                panic!("missing {name} event")
+            let StreamUpdate::Event { event, .. } = stream.next().await.unwrap() else {
+                panic!("the stream lost events")
             };
-            if event.name == name {
-                return event;
+            if let Some(found) = wanted(event) {
+                return found;
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {name}"))
+    .expect("the event did not arrive")
+}
+
+/// What a commit changed, and how its event names it.
+struct Commit {
+    source: WorkspaceChangeSource,
+    changes: Vec<WorkspaceChange>,
+    seq: u64,
+}
+
+fn commit_event(event: CoreEvent) -> Option<Commit> {
+    match event {
+        CoreEvent::WorkspaceChanged { source, changes, seq } => {
+            Some(Commit { source, changes, seq })
+        }
+        _ => None,
+    }
 }
 
 async fn set_drive(session: &Session, on: bool) -> SyncState {
@@ -260,33 +277,23 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
     assert_eq!(f.records(&[]).await["academicProfile"]["admissionYear"], 2026);
     // Sync snapshots stream on the same channel; the mutation's own event is
     // the workspace change.
-    let event = next_event(&events, "workspace-changed", 5).await;
-    assert_eq!(event.payload.0["source"], "user-intent");
-    assert_eq!(event.payload.0["seq"], json!(committed.seq));
-    assert!(
-        event.payload.0["changes"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("settings")),
-        "{}",
-        event.payload.0
-    );
+    let told = next_event(&events, commit_event).await;
+    assert!(matches!(told.source, WorkspaceChangeSource::UserIntent));
+    assert_eq!(told.seq, committed.seq);
+    assert!(json!(told.changes)
+        .as_array()
+        .unwrap()
+        .contains(&json!("settings")));
     // The commit answers the changes its event names.
-    assert_eq!(serde_json::to_value(&committed.changes).unwrap(), event.payload.0["changes"]);
+    assert_eq!(json!(committed.changes), json!(told.changes));
     // The same intent again changes no row. Independent sync progress may
     // arrive after the mutation's event; a write that changed nothing must
     // emit no additional workspace change.
     assert!(f.commit(mutation).await.unwrap().changes.is_empty());
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(20), async {
-        loop {
-            let StreamUpdate::Event { event } = events.next().await.unwrap() else {
-                panic!("event stream ended")
-            };
-            assert_ne!(event.name, "workspace-changed");
-        }
-    })
-    .await
-    .is_err());
+    let another = next_event(&events, commit_event);
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(20), another)
+        .await
+        .is_err());
     let result = f
         .query(vec![
             WorkspaceQuery::Today {
@@ -387,12 +394,9 @@ async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
 async fn stream_lag_and_disposal_are_recoverable() {
     let f = Fixture::new().await;
     let stream = f.session.subscribe().unwrap();
-    for n in 0..260 {
-        f.session
-            .inner
-            .events
-            .publish("fixture", json!({"n":n}))
-            .unwrap();
+    for version in 0..260 {
+        let event = CoreEvent::CatalogChanged { year: 2026, version };
+        f.session.inner.events.publish(event).unwrap();
     }
     assert!(matches!(stream.next().await.unwrap(), StreamUpdate::SnapshotRequired { .. }));
     assert!(f.records(&[]).await.is_object());
@@ -521,16 +525,12 @@ fn a_school_session_event_crosses_the_ffi_types_unchanged() {
             tokyo_tech: unavailable,
         },
     };
-    let event = app_core::events::CoreEvent::SchoolSession(snapshot);
-    let from_event = crate::decode_school_session(JsonValue(event.payload())).unwrap();
-    assert_eq!(serde_json::to_value(from_event).unwrap(), event.payload());
-
-    let mut malformed = event.payload();
-    malformed.as_object_mut().unwrap().remove("revision");
-    assert!(refused(
-        &crate::decode_school_session(JsonValue(malformed)),
-        ErrorCode::InvalidInput
-    ));
+    let sent = json!(snapshot);
+    let told = app_core::events::CoreEvent::SchoolSession(snapshot);
+    let CoreEvent::SchoolSession { snapshot } = told.try_into().unwrap() else {
+        panic!("another event")
+    };
+    assert_eq!(json!(snapshot), sent);
 }
 
 /// The sync types are renamed for the shells (`SyncView`, `SyncNetwork`, …)
@@ -589,9 +589,12 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             },
         }],
     };
-    let payload = serde_json::to_value(&snapshot).unwrap();
-    let decoded = crate::decode_sync_snapshot(crate::JsonValue(payload.clone())).unwrap();
-    assert_eq!(serde_json::to_value(&decoded).unwrap(), payload);
+    let sent = json!(snapshot);
+    let told = app_core::events::CoreEvent::SyncSnapshot(snapshot);
+    let CoreEvent::SyncSnapshot { snapshot } = told.try_into().unwrap() else {
+        panic!("another event")
+    };
+    assert_eq!(json!(snapshot), sent);
 
     let hint = Hint::Open {
         view: SyncView::Course { lms_course_id: 123 },
@@ -639,16 +642,12 @@ async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
     f.import_event("restored-event", "other-device").await;
     // The journal publishes its own state around the restore; the import
     // itself is the workspace change.
-    let event = next_event(&events, "workspace-changed", 2).await;
-    assert_eq!(event.payload.0["source"], "cloud-restore");
-    assert!(
-        event.payload.0["changes"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("events")),
-        "{}",
-        event.payload.0
-    );
+    let told = next_event(&events, commit_event).await;
+    assert!(matches!(told.source, WorkspaceChangeSource::CloudRestore));
+    assert!(json!(told.changes)
+        .as_array()
+        .unwrap()
+        .contains(&json!("events")));
     assert!(f.has_event("restored-event").await);
     f.finish().await;
 }
@@ -781,8 +780,11 @@ async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usab
     let operation = f.session.scan_matrix(vec![1, 2, 3]).unwrap();
     assert!(refused(&operation.await_result().await, ErrorCode::MatrixUnreadable));
     // Core's own events, such as a sync snapshot, may arrive first.
-    let event = next_event(&events, "ocr-progress", 5).await;
-    assert_eq!(event.payload.0["operationId"], operation.id());
+    let scanned = next_event(&events, |event| match event {
+        CoreEvent::OcrProgress { operation_id, .. } => Some(operation_id),
+        _ => None,
+    });
+    assert_eq!(scanned.await, operation.id());
     f.finish().await;
 }
 

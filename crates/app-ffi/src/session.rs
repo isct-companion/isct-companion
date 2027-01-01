@@ -634,33 +634,6 @@ impl Session {
             .await
     }
 }
-/// Decodes a `school-web-page` stream event exactly like its snapshot.
-#[uniffi::export]
-pub fn decode_school_web_page(payload: JsonValue) -> Result<SchoolWebPage, SdkError> {
-    project_input(payload.0)
-}
-
-/// Decodes the payload of a `sync-snapshot` stream event, so a shell can
-/// render it without another `sync_snapshot` round trip.
-#[uniffi::export]
-pub fn decode_sync_snapshot(payload: JsonValue) -> Result<SyncSnapshot, SdkError> {
-    project_input(payload.0)
-}
-/// Decodes the same school snapshot as `Session::school_session` from a stream event.
-#[uniffi::export]
-pub fn decode_school_session(payload: JsonValue) -> Result<SchoolSessionSnapshot, SdkError> {
-    project_input(payload.0)
-}
-/// Decodes the payload of an `exam-account` stream event.
-#[uniffi::export]
-pub(crate) fn decode_exam_account(payload: JsonValue) -> Result<ExamAccount, SdkError> {
-    project_input(payload.0)
-}
-/// Decodes the payload of a `wake-directive` stream event.
-#[uniffi::export]
-pub(crate) fn decode_wake_directive(payload: JsonValue) -> Result<WakeDirective, SdkError> {
-    project_input(payload.0)
-}
 pub(crate) fn unavailable(name: &str) -> SdkError {
     SdkError::new(ErrorCode::Unavailable, format!("{name} is not installed"))
 }

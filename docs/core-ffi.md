@@ -108,7 +108,7 @@ The result lives for the current process.
 
 Core decides due work and when it is next due. The shell supplies
 network/foreground/browser facts and keeps one timer from Core's
-`WakeDirective` (the `wake-directive` event, or `wakeDirective` after a missed
+`WakeDirective` (the `wakeDirective` event, or `wakeDirective` after a missed
 one): when it fires it calls `deadlineReached` with the directive's revision.
 There is no periodic wake. Out of front the shell asks its OS for background
 opportunities at the directive's `background` times, network and local work
@@ -129,9 +129,8 @@ custom serde defaults are not automatically foreign constructor defaults.
 `openSchool(site, surface, entry)` dispatches in UI call order and returns
 `SchoolWebResult` immediately. Navigation and sign-in complete through the existing events.
 
-`schoolWebPage` returns `SchoolWebPage { page }`, the page Core's
-`school-web-page` event carries; read it after subscribing and keep the
-higher `revision`. Dynamic document fields do not erase result discriminants.
+`schoolWebPage` answers the page Core's `schoolWebPage` event carries; read it after subscribing and keep the
+higher `revision`.
 
 Every failure is one shape, `CoreFailure`: a stable `code`, the `params` its copy
 interpolates, and `detail`, diagnostic text for the log. `SdkError` (Kotlin's
@@ -155,20 +154,20 @@ impossible Core-to-SDK projection is `internal`.
 ## Subscriptions and native callbacks
 
 Call `subscribe()` before the first queries, then consume queued
-`next()` updates. Events retain Core's existing event names and full payloads,
-with a per-session sequence. Every commit that changes a row emits
-`workspace-changed` with its source (`user-intent` for mutations) and the
+`next()` updates. Each carries one `CoreEvent`, a case for every event of
+`app_core::events::CoreEvent` with its value in the types the methods answer,
+and a per-session sequence. Every commit that changes a row emits
+`workspaceChanged` with its source (`user-intent` for mutations) and the
 `changes` it made, published by Core's commit path after the commit in every
 shell; background changes are coalesced to at most one event per source per
 250 ms. Query answers name the `reads` they depend on; re-run the queries whose
-`reads` meet the event's `changes`. The mobile shells skip an event whose
-`changes` are only `freshness`. Delivery failure does not turn that committed mutation into an operation
+`reads` meet the event's `changes`. The mobile shells check what they show after
+every such event, one whose `changes` are only `freshness` included. Delivery failure does not turn that committed mutation into an operation
 failure. `importBackup` imports through the cloud journal like the desktop
 (written as this device's newest edits, then uploaded), so it and a cloud
-version restore both emit `cloud-restore`. Pull and OCR progress use the same typed `CoreEvent` envelope.
-Query results are authoritative. The `school-session` event carries a complete revisioned snapshot.
-`decodeSchoolSession` converts its payload to the same SDK type as
-`schoolSession`. On a lost or undecodable event, read the snapshot again.
+version restore both emit `cloudRestore`.
+Query results are authoritative. The `schoolSession` event carries the same
+complete, revisioned snapshot as the method `schoolSession`.
 
 The bounded queue holds 128 events. A slow consumer receives `SnapshotRequired`
 and must re-run its queries, including `schoolSession` and `syncSnapshot`. `unsubscribe()` wakes pending next calls and
@@ -213,7 +212,7 @@ The SDK uses `tool-matrix` for scans and initializes the scanner lazily.
 `prepareScanner()` loads the model and warms up inference, which allows
 device-side verification without private images. Model failure affects only
 this capability. Scan progress arrives as
-`ocr-progress` with the operation ID; the shell converts HEIC to a supported image format before calling.
+`ocrProgress` with the operation ID; the shell converts HEIC to a supported image format before calling.
 
 The letter model runs on LiteRT on Android arm64: `tool-matrix` opens the
 `libLiteRt.so` the app packages from `com.google.ai.edge.litert:litert`
