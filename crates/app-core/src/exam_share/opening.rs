@@ -17,6 +17,9 @@ struct RemoteExam {
 
 #[derive(Deserialize)]
 struct OneExam {
+    /// Null once the service has removed it. An answer without the field is no
+    /// answer about the exam, so it must not erase the copy kept here.
+    #[serde(deserialize_with = "Option::deserialize")]
     exam: Option<RemoteExam>,
 }
 

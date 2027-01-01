@@ -476,6 +476,11 @@ async fn an_opened_file_is_kept_until_the_service_has_a_newer_one() {
         assert_eq!(files().len(), 1);
     }
 
+    // An answer that says nothing of the exam does not say it is gone.
+    scene.script.on(EXAM, 200, json!({"message": "busy"}));
+    assert!(matches!(open(false).await, Err(ExamError::Response)));
+    assert_eq!(files(), [PathBuf::from(&newer.path)]);
+
     // One the service no longer has goes here too.
     scene.script.on(EXAM, 200, json!({"exam": null}));
     assert!(matches!(open(false).await, Err(ExamError::NotFound)));
