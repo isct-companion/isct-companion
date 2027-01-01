@@ -1,5 +1,8 @@
 package app.isctcompanion.core
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class MemoryVault : NativeVault {
@@ -24,37 +27,39 @@ fun main(args:Array<String>) = runBlocking {
     vault.failNextStore()
     // A vault callback that throws leaves the sign-out unfinished and the
     // account closed; signing out again redoes every step.
-    try {session.deleteCredentials(SchoolAuthProfile.TOKYO_TECH).value();error("Missing sign-out-incomplete")}
+    try {session.deleteCredentials(SchoolAuthProfile.TOKYO_TECH);error("Missing sign-out-incomplete")}
     catch(e:SdkException) { check(e.sdkCode==ErrorCode.SIGN_OUT_INCOMPLETE) { "Unexpected failure $e" } }
-    check(session.deleteCredentials(SchoolAuthProfile.TOKYO_TECH).value() is OperationResult.Flag) { "Signing out again must finish" }
+    session.deleteCredentials(SchoolAuthProfile.TOKYO_TECH)
     // The session is offline: connecting sends nothing and saves nothing.
-    val offline=(session.connectSchool(SchoolAuthProfile.TOKYO_TECH,credentials).value() as OperationResult.SchoolConnect).outcome
+    val offline=session.connectSchool(SchoolAuthProfile.TOKYO_TECH,credentials)
     check(offline is SchoolConnectOutcome.Unreachable) { "An offline connect must not sign in" }
-    check(!(session.credentialStatus().value() as OperationResult.Credentials).status.tokyoTech.saved)
+    check(!session.credentialStatus().tokyoTech.saved)
     val stream=session.subscribe()
-    val op=session.commit(WorkspaceIntent.SetStudyProfile(2026,emptyList()))
-    check(!op.cancel())
-    val committed=(op.value() as OperationResult.Committed).commit
+    val committed=session.commit(WorkspaceIntent.SetStudyProfile(2026,emptyList()))
     check(committed.changes.isNotEmpty())
-    try {session.commit(WorkspaceIntent.SetStudyProfile(1999,emptyList())).value();error("Missing rejection")}
+    try {session.commit(WorkspaceIntent.SetStudyProfile(1999,emptyList()));error("Missing rejection")}
     catch(e:SdkException) { check(e.sdkCode==ErrorCode.INVALID_INPUT) { "Unexpected failure $e" } }
     check(stream.next() is StreamUpdate.Event)
     val queries=listOf(WorkspaceQuery.Today("2026-10-15T09:00:00+09:00"),WorkspaceQuery.TaskView("2026-10-15T09:00:00+09:00"))
-    val result=(session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
+    val result=session.scheduleQuery(queries)
     check(result.seq>=committed.seq && result.values.size==2)
-    val clockResult=(session.scheduleQuery(listOf(WorkspaceQuery.TeachingPeriods)).value() as OperationResult.Schedule).snapshot
+    val clockResult=session.scheduleQuery(listOf(WorkspaceQuery.TeachingPeriods))
     val periods=(clockResult.values.single() as WorkspaceQueryResult.TeachingPeriods).v1
     check(periods.size==6 && periods[5].periods.contentEquals(byteArrayOf(11,12)) && periods[5].startTime=="19:05" && periods[5].endTime=="20:45")
-    session.exportBackup().value()
+    session.exportBackup()
     if(session.capabilities().ocr) {
-        session.prepareScanner().value()
+        session.prepareScanner()
         try {session.scanMatrix(byteArrayOf(1,2,3)).value();error("Expected invalid image")}
         catch(e:SdkException) { check(e.sdkCode==ErrorCode.MATRIX_UNREADABLE) { "Unexpected failure $e" } }
     } else {
         try {session.scanMatrix(byteArrayOf()).value();error("Expected unavailable")}
         catch(e:SdkException) { check(e.sdkCode==ErrorCode.UNAVAILABLE) { "Unexpected failure $e" } }
     }
-    session.suspend().value();session.resume().value()
+    session.suspend();session.resume()
+    // A cancelled coroutine stops waiting at once; Core finishes what it admitted.
+    val abandoned=launch(start=CoroutineStart.UNDISPATCHED) { session.commit(WorkspaceIntent.SetStudyProfile(2027,emptyList())) }
+    abandoned.cancelAndJoin()
+    while((stream.next() as? StreamUpdate.Event)?.event.let { it !is CoreEvent.WorkspaceChanged || it.seq<=committed.seq }) {}
     stream.unsubscribe()
     try {stream.next();error("Expected closed stream")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
     session.shutdown();session.shutdown()

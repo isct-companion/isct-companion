@@ -11,7 +11,7 @@ import app.isctcompanion.core.AppModel.Companion.describe
 internal suspend fun AppModel.campusMapHas(room: String): Boolean {
     val session = session ?: return false
     return try {
-        (session.campusMapHas(room).value() as? OperationResult.Flag)?.value == true
+        session.campusMapHas(room)
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
@@ -24,8 +24,7 @@ internal suspend fun AppModel.campusMapHas(room: String): Boolean {
 internal suspend fun AppModel.campusMapOpen(room: String?): CampusMapOpening {
     val session = session ?: return CampusMapOpening.Failed(t("error.internal"))
     return try {
-        val scene = (session.campusMapOpen(room).value() as? OperationResult.CampusMapScene)?.scene
-        if (scene != null) CampusMapOpening.Ready(scene) else CampusMapOpening.Failed(t("error.internal"))
+        CampusMapOpening.Ready(session.campusMapOpen(room))
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
@@ -41,7 +40,7 @@ internal suspend fun AppModel.campusMapOpen(room: String?): CampusMapOpening {
 internal suspend fun AppModel.campusMapUploadPhoto(buildingId: String, jpeg: ByteArray): String? {
     val session = session ?: return t("error.internal")
     return try {
-        session.campusMapUploadPhoto(buildingId, jpeg).value()
+        session.campusMapUploadPhoto(buildingId, jpeg)
         null
     } catch (error: CancellationException) {
         throw error
@@ -54,7 +53,7 @@ internal suspend fun AppModel.campusMapUploadPhoto(buildingId: String, jpeg: Byt
 internal suspend fun AppModel.campusMapSend(page: ULong, hash: String, intent: CampusMapIntent): CampusMapScene? {
     val session = session ?: return null
     return try {
-        (session.campusMapSend(page, hash, intent).value() as? OperationResult.CampusMapScene)?.scene
+        session.campusMapSend(page, hash, intent)
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
@@ -68,8 +67,7 @@ internal suspend fun AppModel.campusMapSend(page: ULong, hash: String, intent: C
 internal suspend fun AppModel.campusMapSearch(page: ULong, query: String): Result<CampusMapSearch> {
     val session = session ?: return Result.failure(IllegalStateException(t("error.internal")))
     return try {
-        val search = (session.campusMapSearch(page, query).value() as? OperationResult.CampusMapSearch)?.search
-        if (search != null) Result.success(search) else Result.failure(IllegalStateException(t("error.internal")))
+        Result.success(session.campusMapSearch(page, query))
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {

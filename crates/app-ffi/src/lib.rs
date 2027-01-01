@@ -33,6 +33,7 @@ mod diagnostics;
 mod error;
 mod exam_share;
 mod hand_in;
+pub use hand_in::{PreparedHandIn, SharedFile, UploadMessages, UploadReceipt};
 mod json;
 pub mod types {
     include!(concat!(env!("OUT_DIR"), "/contracts.rs"));
@@ -67,8 +68,8 @@ pub use matrix::{
     MatrixCameraFrame, MatrixCameraPhase, MatrixCameraSession, MatrixCameraState, MatrixCell,
     MatrixConfidence, MatrixPoint,
 };
-pub use operation::{Operation, OperationResult, OperationStatus, ScheduleSnapshot};
-pub use session::{Capabilities, Session, SessionConfig};
+pub use operation::{Operation, OperationResult, OperationStatus};
+pub use session::{Capabilities, ScheduleSnapshot, Session, SessionConfig};
 mod services;
 pub use services::lms_blocks;
 

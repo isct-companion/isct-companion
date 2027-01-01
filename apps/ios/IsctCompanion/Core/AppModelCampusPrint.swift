@@ -6,9 +6,7 @@ extension AppModel {
     /// tries the printer. `nil` when there is no session or the check itself
     /// failed.
     func campusPrinterState() async -> CampusPrinterState? {
-        guard let session,
-              case let .campusPrinterState(state)? = try? await session.campusPrinterState().value()
-        else { return nil }
-        return state
+        guard let session else { return nil }
+        return try? await session.answer { try await $0.campusPrinterState() }
     }
 }

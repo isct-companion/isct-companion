@@ -228,19 +228,14 @@ pub fn campus_printer_capabilities() -> Result<CampusPrinterCapabilities, SdkErr
 
 #[uniffi::export]
 impl Session {
-    pub fn campus_printer_state(&self) -> Result<Arc<Operation>, SdkError> {
+    pub async fn campus_printer_state(&self) -> Result<CampusPrinterState, SdkError> {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         {
-            self.start(false, move |inner, _| async move {
-                Ok(crate::OperationResult::CampusPrinterState {
-                    state: phone::state(&inner.core).await,
-                })
-            })
+            self.run(|inner| async move { Ok(phone::state(&inner.core).await) })
+                .await
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            self.blocking(|_| Err(crate::session::unavailable("Campus printer")))
-        }
+        Err(crate::session::unavailable("Campus printer"))
     }
 
     /// Reserves the slot before native preparation so a second tap cannot submit twice.
@@ -256,7 +251,7 @@ impl Session {
                 return Err(SdkError::new(ErrorCode::Busy, "Campus print"));
             }
             let title = job.title.clone();
-            let op = self.start(false, move |inner, _| async move {
+            let op = self.start(false, move |inner, _, _| async move {
                 let document = tokio::task::spawn_blocking(move || source.read())
                     .await
                     .map_err(app_core::process::RuntimeTaskError::from)?;

@@ -11,8 +11,7 @@ extension AppModel {
     func campusMapHas(_ room: String) async -> Bool {
         guard let session else { return false }
         do {
-            guard case let .flag(known) = try await session.campusMapHas(room: room).value() else { return false }
-            return known
+            return try await session.answer { try await $0.campusMapHas(room: room) }
         } catch let error as SdkError where error.code == .unavailable {
             return false
         } catch is CancellationError {
@@ -27,10 +26,7 @@ extension AppModel {
     func campusMapOpen(_ room: String?) async -> CampusMapOpening {
         guard let session else { return .failed(t("error.internal")) }
         do {
-            guard case let .campusMapScene(scene?) = try await session.campusMapOpen(room: room).value() else {
-                return .failed(t("error.internal"))
-            }
-            return .ready(scene)
+            return .ready(try await session.answer { try await $0.campusMapOpen(room: room) })
         } catch let error as SdkError where error.code == .unavailable {
             return .missing
         } catch {
@@ -43,9 +39,9 @@ extension AppModel {
     func campusMapSend(_ page: UInt64, _ hash: String, _ intent: CampusMapIntent) async -> CampusMapScene? {
         guard let session else { return nil }
         do {
-            guard case let .campusMapScene(scene) = try await session.campusMapSend(page: page, dataHash: hash, intent: intent).value()
-            else { return nil }
-            return scene
+            return try await session.answer {
+                try await $0.campusMapSend(page: page, dataHash: hash, intent: intent)
+            }
         } catch {
             Self.mapLog.error("campus map send: \(Self.describe(error), privacy: .public)")
             return nil
@@ -57,10 +53,7 @@ extension AppModel {
     func campusMapSearch(_ page: UInt64, _ query: String) async -> Result<CampusMapSearch, CampusMapFailure> {
         guard let session else { return .failure(CampusMapFailure(message: t("error.internal"))) }
         do {
-            guard case let .campusMapSearch(search) = try await session.campusMapSearch(page: page, query: query).value() else {
-                return .failure(CampusMapFailure(message: t("error.internal")))
-            }
-            return .success(search)
+            return .success(try await session.answer { try await $0.campusMapSearch(page: page, query: query) })
         } catch {
             return .failure(CampusMapFailure(message: Self.describe(error)))
         }
@@ -70,7 +63,7 @@ extension AppModel {
     func campusMapUploadPhoto(buildingId: String, jpeg: Data) async -> CampusMapFailure? {
         guard let session else { return CampusMapFailure(message: t("error.internal")) }
         do {
-            _ = try await session.campusMapUploadPhoto(buildingId: buildingId, jpeg: jpeg).value()
+            _ = try await session.answer { try await $0.campusMapUploadPhoto(buildingId: buildingId, jpeg: jpeg) }
             return nil
         } catch {
             Self.mapLog.error("campus map photo: \(Self.describe(error), privacy: .public)")

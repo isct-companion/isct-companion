@@ -84,8 +84,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
      * streaming, so whichever of the two is newer wins. */
     private suspend fun readPage(site: SchoolSite) {
         val session = session ?: return
-        val page = runCatching { session.schoolWebPage(site).value() as? OperationResult.SchoolWebPage }.getOrNull()
-        page?.let { adopt(it.page) }
+        runCatching { session.schoolWebPage(site) }.onSuccess(::adopt)
     }
 
     /** Keeps `page`, which Core sent or answered, unless a newer one of its
@@ -153,7 +152,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
     fun otpIntent(otp: SchoolOtpEnrollment, intent: SchoolOtpIntent) {
         val session = session ?: return
         scope.launch {
-            runCatching { session.schoolOtpIntent(otp.id, intent).value() }
+            runCatching { session.schoolOtpIntent(otp.id, intent) }
                 .onFailure { error = AppModel.describe(it) }
         }
     }
@@ -164,7 +163,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
     fun setStyles(site: SchoolSite, on: Boolean) {
         val session = session ?: return
         scope.launch {
-            runCatching { session.setSchoolPageStyles(site, on).value() }
+            runCatching { session.setSchoolPageStyles(site, on) }
                 .onFailure { error = t("web.siteStylesCouldNotBeChanged") }
         }
     }

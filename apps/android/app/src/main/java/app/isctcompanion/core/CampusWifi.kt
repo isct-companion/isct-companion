@@ -169,7 +169,7 @@ internal suspend fun Session.signInOnCampusWifi(
         Toast.makeText(context, t("tools.campusWifi.pickScienceTokyo"), Toast.LENGTH_LONG).show()
     }
     return CampusWifi(manager, ask, hintPick).use { wifi ->
-        val outcome = (campusWifiSignIn(wifi, stages).value() as OperationResult.CampusWifi).outcome
+        val outcome = campusWifiSignIn(wifi, stages)
         // Android validates again and moves traffic off cellular without waiting.
         wifi.network?.let { manager.reportNetworkConnectivity(it, true) }
         outcome

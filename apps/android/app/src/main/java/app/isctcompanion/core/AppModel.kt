@@ -226,7 +226,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun widgetRoute(url: String): WidgetRoute? {
         val session = session ?: return null
         return try {
-            (session.widgetRoute(url).value() as? OperationResult.WidgetRoute)?.route
+            session.widgetRoute(url)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -260,7 +260,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         start()
         val session = session ?: return null
         return runCatching {
-            (withContext(Dispatchers.IO) { session.campusPrinterState() }.value() as? OperationResult.CampusPrinterState)?.state
+            withContext(Dispatchers.IO) { session.campusPrinterState() }
         }.getOrNull()
     }
 
@@ -442,9 +442,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             WorkspaceQuery.Preferences, WorkspaceQuery.Today(now),
             WorkspaceQuery.AssignmentBoard(now, null), WorkspaceQuery.TeachingPeriods, WorkspaceQuery.Announcements,
         )
-        val result = (session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
+        val result = session.scheduleQuery(queries)
         val overview = try {
-            (session.scheduleQuery(listOf(WorkspaceQuery.WorkspaceOverview(""))).value() as OperationResult.Schedule).snapshot
+            session.scheduleQuery(listOf(WorkspaceQuery.WorkspaceOverview("")))
         } catch (e: SdkException) {
             // A new install may have no term for an overview yet.
             null
@@ -488,14 +488,14 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     internal suspend fun refreshAccounts() {
         val session = session ?: return
-        runCatching { (session.schoolSession().value() as? OperationResult.SchoolSession)?.snapshot }
+        runCatching { session.schoolSession() }
             .getOrNull()?.let(::applySchool)
         refreshCredentials()
     }
 
     private suspend fun refreshCredentials() {
         val session = session ?: return
-        runCatching { (session.credentialStatus().value() as? OperationResult.Credentials)?.status }
+        runCatching { session.credentialStatus() }
             .getOrNull()?.let { credentials = it }
     }
 
@@ -525,7 +525,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * later one. A read that returns after a newer event does not replace it. */
     private suspend fun readSync() {
         val session = session ?: return
-        val snapshot = runCatching { (session.syncSnapshot().value() as? OperationResult.Sync)?.snapshot }
+        val snapshot = runCatching { session.syncSnapshot() }
             .getOrNull() ?: return
         apply(snapshot)
     }
@@ -587,7 +587,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun examShare(action: ExamAction): ExamAnswer {
         val session = session ?: throw sessionClosed()
         val answer = try {
-            (session.examShare(action).value() as OperationResult.ExamShare).answer
+            session.examShare(action)
         } finally {
             // A connect's browser sign-in is over, whichever way it ended.
             if (action is ExamAction.Connect) SignInService.stop(context)
@@ -606,7 +606,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun quarterIcs(term: String, scope: CalendarExportScope): String {
         val session = session ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
         val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(screenNow()))
-        val value = (session.scheduleQuery(listOf(query)).value() as? OperationResult.Schedule)?.snapshot?.values?.firstOrNull()
+        val value = session.scheduleQuery(listOf(query)).values.firstOrNull()
         return (value as? WorkspaceQueryResult.QuarterIcs)?.v1 ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
     }
 
@@ -615,16 +615,14 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * downloaded (or reused) through the signed-in LMS session. */
     suspend fun openMaterial(courseId: String, source: String): Material? {
         val session = session ?: return null
-        val result = runCatching { session.openMaterial(courseId, source, true, false, null).value() }.getOrNull()
-        return (result as? OperationResult.Material)?.material
+        return runCatching { session.openMaterial(courseId, source, true, false, null) }.getOrNull()
     }
 
     /** A picture in the course's text, from the course folder or downloaded
      * within Core's automatic download limit. */
     suspend fun loadPicture(courseId: String, source: String): Material? {
         val session = session ?: return null
-        val result = runCatching { session.loadPicture(courseId, source).value() }.getOrNull()
-        return (result as? OperationResult.Material)?.material
+        return runCatching { session.loadPicture(courseId, source) }.getOrNull()
     }
 
     suspend fun checkForUpdate() {
@@ -683,14 +681,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     private suspend fun scheduleSnapshot(session: Session, query: WorkspaceQuery): ScheduleSnapshot? {
-        val result = try {
-            session.scheduleQuery(listOf(query)).value()
+        return try {
+            session.scheduleQuery(listOf(query))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             null
         }
-        return (result as? OperationResult.Schedule)?.snapshot
     }
 
     /** Closes a closable alert on this device; Core keeps it closed. */
@@ -854,9 +851,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     private suspend fun commit(intent: WorkspaceIntent) {
         val session = session ?: throw sessionClosed()
         try {
-            if (session.commit(intent).value() !is OperationResult.Committed) {
-                throw sdkFailure(ErrorCode.UNAVAILABLE, "workspace commit")
-            }
+            session.commit(intent)
         } catch (error: Exception) {
             refresh()
             throw error

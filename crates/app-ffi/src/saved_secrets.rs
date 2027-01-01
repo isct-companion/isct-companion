@@ -2,9 +2,7 @@
 //! its owner is there (Face ID, fingerprint, or the passcode).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crate::{
-    json::project_input, types::SavedSecret, Operation, OperationResult, SdkError, Session,
-};
+use crate::{json::project_input, types::SavedSecret, SdkError, Session};
 use app_core::{
     ports::{BoxFuture, OwnerCheck, OwnerCheckError},
     saved_secrets::COPIED_SECRET_SECONDS,
@@ -58,13 +56,13 @@ impl Session {
         Ok(())
     }
 
-    /// The saved secret in plain text (`Text`), once `NativeOwnerCheck`
+    /// The saved secret in plain text, once `NativeOwnerCheck`
     /// confirmed the person. A closed prompt fails with the code `cancelled`.
-    pub fn read_saved_secret(&self, secret: SavedSecret) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            Ok(OperationResult::Text {
-                value: i.core.read_saved_secret(project_input(secret)?).await?,
-            })
+    pub async fn read_saved_secret(&self, secret: SavedSecret) -> Result<String, SdkError> {
+        self.run(move |inner| async move {
+            let secret = project_input(secret)?;
+            Ok(inner.core.read_saved_secret(secret).await?)
         })
+        .await
     }
 }

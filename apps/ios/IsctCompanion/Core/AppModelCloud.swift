@@ -27,7 +27,7 @@ final class CloudBackup {
 
     func refresh() async {
         guard let session = session() else { return }
-        if case let .cloud(snapshot)? = try? await session.cloudState().value() {
+        if let snapshot = try? await session.answer({ try await $0.cloudState() }) {
             state = snapshot
         }
     }
@@ -35,29 +35,28 @@ final class CloudBackup {
     /// Turning Drive on first shows Google's sign-in; Core keeps it off with
     /// the reason if the sign-in fails.
     func setEnabled(_ provider: CloudProvider, _ enabled: Bool) async throws {
-        try await cloudOperation { try $0.setCloudEnabled(provider: provider, enabled: enabled) }
+        try await cloudOperation { try await $0.setCloudEnabled(provider: provider, enabled: enabled) }
     }
 
     func setAutomatic(_ automatic: Bool) async throws {
-        try await cloudOperation { try $0.setCloudAutomatic(enabled: automatic) }
+        try await cloudOperation { try await $0.setCloudAutomatic(enabled: automatic) }
     }
 
     func sync(_ direction: Direction) async throws {
-        try await cloudOperation { try $0.syncCloud(direction: direction) }
+        try await cloudOperation { try await $0.syncCloud(direction: direction) }
         await refreshWorkspace()
     }
 
     /// What restoring the cloud version would change here.
     func previewRestore(_ id: String) async throws -> RestorePreview? {
         guard let session = session() else { throw SdkError.closed }
-        guard case let .restorePreview(preview) = try await session.previewCloudRestore(id: id).value() else { return nil }
-        return preview
+        return try await session.answer { try await $0.previewCloudRestore(id: id) }
     }
 
     /// Restores a cloud version or a local recovery file, on every connected device.
     func restore(_ id: String) async throws {
         guard let session = session() else { throw SdkError.closed }
-        _ = try await session.restoreCloud(id: id).value()
+        _ = try await session.answer { try await $0.restoreCloud(id: id) }
         await refresh()
         await refreshWorkspace()
     }
@@ -65,17 +64,14 @@ final class CloudBackup {
     /// The current workspace as a backup file (the desktop's Export).
     func export() async throws -> String? {
         guard let session = session() else { throw SdkError.closed }
-        guard case let .text(value) = try await session.exportBackup().value() else { return nil }
-        return value
+        return try await session.answer { try await $0.exportBackup() }
     }
 
     /// The school-login backup in Drive, as Core reads it; nil without a
     /// session or when Drive cannot be reached.
     func credentialBackupState() async -> CredentialBackupState? {
-        guard let session = session(), let operation = try? session.credentialBackupState(),
-              case let .credentialBackup(state)? = try? await operation.value()
-        else { return nil }
-        return state
+        guard let session = session() else { return nil }
+        return try? await session.answer { try await $0.credentialBackupState() }
     }
 
     /// Core restores the Drive copy with `password`; without one it encrypts
@@ -83,25 +79,25 @@ final class CloudBackup {
     /// a short new one).
     func enableCredentialBackup(_ password: String) async throws {
         guard let session = session() else { throw SdkError.closed }
-        _ = try await session.enableCredentialBackup(password: password).value()
+        _ = try await session.answer { try await $0.enableCredentialBackup(password: password) }
     }
 
     /// Encrypts the Drive copy again under `new`, once `current` opened it.
     func changeCredentialBackupPassword(_ current: String, _ new: String) async throws {
         guard let session = session() else { throw SdkError.closed }
-        _ = try await session.changeCredentialBackupPassword(current: current, new: new).value()
+        _ = try await session.answer { try await $0.changeCredentialBackupPassword(current: current, new: new) }
     }
 
     /// Deletes the Drive copy, which turns the sync off on every device.
     func deleteCredentialBackup() async throws {
         guard let session = session() else { throw SdkError.closed }
-        _ = try await session.deleteCredentialBackup().value()
+        _ = try await session.answer { try await $0.deleteCredentialBackup() }
     }
 
     /// Forgets this device's password; the Drive file stays for other devices.
     func disableCredentialBackup() async throws {
         guard let session = session() else { throw SdkError.closed }
-        _ = try await session.disableCredentialBackup().value()
+        _ = try await session.answer { try await $0.disableCredentialBackup() }
     }
 
     /// Imports a backup file from this or another device; Core saves a recovery
@@ -109,17 +105,17 @@ final class CloudBackup {
     func importBackup(_ data: Data) async throws {
         guard let session = session() else { return }
         // Core validates the document and rejects anything that is not a backup.
-        _ = try await session.importBackup(document: String(decoding: data, as: UTF8.self)).value()
+        _ = try await session.answer { try await $0.importBackup(document: String(decoding: data, as: UTF8.self)) }
         await refresh()
         await refreshWorkspace()
     }
 
-    private func cloudOperation(_ start: (Session) throws -> IsctCore.Operation) async throws {
+    private func cloudOperation(
+        _ change: @escaping @MainActor @Sendable (Session) async throws -> SyncState
+    ) async throws {
         guard let session = session() else { throw SdkError.closed }
         do {
-            if case let .cloud(snapshot) = try await start(session).value() {
-                state = snapshot
-            }
+            state = try await session.answer(change)
         } catch {
             // A refused switch goes back to what Core kept.
             await refresh()
@@ -130,8 +126,8 @@ final class CloudBackup {
     /// After a full reset, as the desktop's: iCloud on again, then its copy pulled.
     func restoreAfterReset() async throws {
         guard let session = session() else { return }
-        _ = try await session.setCloudEnabled(provider: .icloud, enabled: true).value()
-        _ = try await session.syncCloud(direction: .pull).value()
+        _ = try await session.answer { try await $0.setCloudEnabled(provider: .icloud, enabled: true) }
+        _ = try await session.answer { try await $0.syncCloud(direction: .pull) }
         await refresh()
         await refreshWorkspace()
     }

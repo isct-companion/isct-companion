@@ -1,7 +1,7 @@
 use crate::{
     json::{project, project_input},
-    types::ExamAction,
-    Operation, OperationResult, SdkError, Session,
+    types::{ExamAction, ExamAnswer},
+    SdkError, Session,
 };
 #[cfg(not(feature = "demo"))]
 use app_core::exam_share::ExamSignIn;
@@ -35,13 +35,14 @@ pub(crate) fn sign_in(
 
 #[uniffi::export]
 impl Session {
-    pub fn exam_share(&self, action: ExamAction) -> Result<Arc<Operation>, SdkError> {
-        self.start(true, move |inner, cancel| async move {
-            let answer = inner
-                .core
-                .exam_share(project_input(action)?, cancel)
-                .await?;
-            Ok(OperationResult::ExamShare { answer: project(answer)? })
+    /// One thing the person does on ScienceTokyoExam. Closing the session
+    /// stops it.
+    pub async fn exam_share(&self, action: ExamAction) -> Result<ExamAnswer, SdkError> {
+        self.run(move |inner| async move {
+            let cancel = inner.closed.child_token();
+            let answer = inner.core.exam_share(project_input(action)?, cancel);
+            project(answer.await?)
         })
+        .await
     }
 }

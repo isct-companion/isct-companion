@@ -18,9 +18,10 @@ struct CampusWifiRow: View {
                 do {
                     let interface = await wifiInterface(within: .zero)
                     let progress = WifiProgress { key in Task { @MainActor in stage = key } }
-                    if case let .campusWifi(outcome) = try await session.campusWifiOnInterface(interface: interface, join: HotspotJoin(), progress: progress).value() {
-                        model.notices.show(t(campusWifiCopyKey(outcome: outcome)))
+                    let outcome = try await session.answer {
+                        try await $0.campusWifiOnInterface(interface: interface, join: HotspotJoin(), progress: progress)
                     }
+                    model.notices.show(t(campusWifiCopyKey(outcome: outcome)))
                 } catch let error as SdkError where error.code == .cancelled {
                     // Declining the system's prompt is no failure to report.
                 } catch {

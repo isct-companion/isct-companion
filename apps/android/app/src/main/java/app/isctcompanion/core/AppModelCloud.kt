@@ -21,8 +21,7 @@ internal class CloudBackup(
 
     suspend fun refresh() {
         val session = session() ?: return
-        (runCatching { session.cloudState().value() }.getOrNull() as? OperationResult.Cloud)
-            ?.let { apply(it.state) }
+        runCatching { session.cloudState() }.onSuccess(::apply)
     }
 
     /** Turning Drive on first shows Google's consent; Core keeps it off with
@@ -40,13 +39,13 @@ internal class CloudBackup(
     /** What restoring the cloud version would change here. */
     suspend fun previewRestore(id: String): RestorePreview? {
         val session = session() ?: throw sessionClosed()
-        return (session.previewCloudRestore(id).value() as? OperationResult.RestorePreview)?.preview
+        return session.previewCloudRestore(id)
     }
 
     /** Restores a cloud version or a local recovery file, on every connected device. */
     suspend fun restore(id: String) {
         val session = session() ?: throw sessionClosed()
-        session.restoreCloud(id).value()
+        session.restoreCloud(id)
         refresh()
         refreshWorkspace()
     }
@@ -54,14 +53,14 @@ internal class CloudBackup(
     /** The current workspace as a backup file (the desktop's Export). */
     suspend fun export(): String? {
         val session = session() ?: throw sessionClosed()
-        return (session.exportBackup().value() as? OperationResult.Text)?.value
+        return session.exportBackup()
     }
 
     /** Imports a backup file; Core saves a recovery file first and publishes
      * the import like any restore. Core rejects anything that is not a backup. */
     suspend fun importBackup(text: String) {
         val session = session() ?: return
-        session.importBackup(text).value()
+        session.importBackup(text)
         refresh()
         refreshWorkspace()
     }
@@ -71,7 +70,7 @@ internal class CloudBackup(
     suspend fun credentialBackupState(): CredentialBackupState? {
         val session = session() ?: return null
         return try {
-            (session.credentialBackupState().value() as? OperationResult.CredentialBackup)?.state
+            session.credentialBackupState()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -83,28 +82,28 @@ internal class CloudBackup(
      * this device's logins under it. Throws Core's reason (a wrong password, a
      * short new one). */
     suspend fun enableCredentialBackup(password: String) {
-        (session() ?: throw sessionClosed()).enableCredentialBackup(password).value()
+        (session() ?: throw sessionClosed()).enableCredentialBackup(password)
     }
 
     /** Encrypts the Drive copy again under [new], once [current] opened it. */
     suspend fun changeCredentialBackupPassword(current: String, new: String) {
-        (session() ?: throw sessionClosed()).changeCredentialBackupPassword(current, new).value()
+        (session() ?: throw sessionClosed()).changeCredentialBackupPassword(current, new)
     }
 
     /** Deletes the Drive copy, which turns the sync off on every device. */
     suspend fun deleteCredentialBackup() {
-        (session() ?: throw sessionClosed()).deleteCredentialBackup().value()
+        (session() ?: throw sessionClosed()).deleteCredentialBackup()
     }
 
     /** Forgets this device's password; the Drive file stays for other devices. */
     suspend fun disableCredentialBackup() {
-        (session() ?: throw sessionClosed()).disableCredentialBackup().value()
+        (session() ?: throw sessionClosed()).disableCredentialBackup()
     }
 
-    private suspend fun cloudOperation(start: (Session) -> Operation) {
+    private suspend fun cloudOperation(change: suspend (Session) -> SyncState) {
         val session = session() ?: throw sessionClosed()
         try {
-            (start(session).value() as? OperationResult.Cloud)?.let { apply(it.state) }
+            apply(change(session))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -118,8 +117,8 @@ internal class CloudBackup(
      * turned on again, then their copy is pulled. Throws when either fails. */
     suspend fun restoreAfterReset(providers: List<CloudProvider>) {
         val session = session() ?: return
-        for (provider in providers) session.setCloudEnabled(provider, true).value()
-        session.syncCloud(Direction.PULL).value()
+        for (provider in providers) session.setCloudEnabled(provider, true)
+        session.syncCloud(Direction.PULL)
         refresh()
         refreshWorkspace()
     }

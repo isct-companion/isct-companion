@@ -7,9 +7,14 @@ final class MemoryVault: NativeVault, @unchecked Sendable {
     private var failStore = false
     private var blockStore = false
     private var storeBlocked = false
+    private var stores = 0
     func failNextStore() { lock.withLock { failStore = true } }
     func blockNextStore() { lock.withLock { blockStore = true } }
-    func waitUntilStoreBlocked() -> Bool {
+    func finishedStores() -> Int { lock.withLock { stores } }
+    func waitUntilStoreBlocked() async -> Bool {
+        await Task.detached { [self] in waitUntilStoreBlockedBlocking() }.value
+    }
+    private func waitUntilStoreBlockedBlocking() -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let deadline = Date(timeIntervalSinceNow: 5)
@@ -39,6 +44,7 @@ final class MemoryVault: NativeVault, @unchecked Sendable {
             throw NSError(domain: "native-vault-fixture", code: 1)
         } else {
             values[account] = secret
+            stores += 1
         }
     }
     func delete(account: String) throws { _ = lock.withLock { values.removeValue(forKey: account) } }
@@ -103,32 +109,25 @@ func require(_ condition: Bool, _ detail: String) throws {
         } catch is CancellationError { }
         try require(waitingOperation.wasDetached(), "Swift cancellation did not detach the active waiter")
 
+        // Cancelling the task ends its wait at once, and Core finishes the
+        // sign-out it admitted.
         vault.blockNextStore()
-        let cancelledOperation = try session.deleteCredentials(profile: .tokyoTech)
-        try require(vault.waitUntilStoreBlocked(), "Credential save did not reach the vault")
-        try cancelledOperation.detach()
-        do {
-            _ = try await cancelledOperation.awaitResult()
-            throw NSError(domain: "expected-detached-operation", code: 1)
-        } catch let error as SdkError where error.code == .cancelled { }
-        guard case .pending = try cancelledOperation.status() else {
-            throw NSError(domain: "swift-cancellation-aborted-operation", code: 1)
+        let cancelledCall = Task {
+            try await session.answer { try await $0.deleteCredentials(profile: .tokyoTech) }
         }
+        try require(await vault.waitUntilStoreBlocked(), "The sign-out did not reach the vault")
+        cancelledCall.cancel()
+        do {
+            try await cancelledCall.value
+            throw NSError(domain: "expected-cancelled-call", code: 1)
+        } catch is CancellationError { }
+        try require(vault.finishedStores() == 0, "The cancelled wait outlived its sign-out")
         vault.releaseBlockedStore()
         let completionClock = ContinuousClock()
         let completionDeadline = completionClock.now.advanced(by: .seconds(5))
-        operationCompletion: while true {
-            switch try cancelledOperation.status() {
-            case .pending:
-                try require(completionClock.now < completionDeadline, "Detached credential save did not settle")
-                await Task.yield()
-            case .completed(.flag):
-                break operationCompletion
-            case .completed:
-                throw NSError(domain: "connect-result", code: 1)
-            case let .failed(error):
-                throw error
-            }
+        while vault.finishedStores() == 0 {
+            try require(completionClock.now < completionDeadline, "The cancelled wait aborted the sign-out")
+            try await Task.sleep(for: .milliseconds(5))
         }
         if CommandLine.arguments.contains("--require-ocr") {
             try require(try session.capabilities().ocr, "Packaged iOS SDK must expose OCR")
@@ -138,55 +137,46 @@ func require(_ condition: Bool, _ detail: String) throws {
         // account closed; signing out again redoes every step.
         vault.failNextStore()
         do {
-            _ = try await session.deleteCredentials(profile: .tokyoTech).value()
+            try await session.deleteCredentials(profile: .tokyoTech)
             throw NSError(domain: "missing-sign-out-incomplete", code: 1)
         } catch let error as SdkError where error.code == .signOutIncomplete { }
-        guard case .flag = try await session.deleteCredentials(profile: .tokyoTech).value() else {
-            throw NSError(domain: "sign-out-retry", code: 1)
-        }
+        try await session.deleteCredentials(profile: .tokyoTech)
         // The session is offline: connecting sends nothing and saves nothing.
-        guard case let .schoolConnect(offline) = try await session.connectSchool(profile: .tokyoTech, credentials: credentials).value() else {
-            throw NSError(domain: "connect-result", code: 1)
-        }
-        guard case .unreachable = offline else {
+        guard case .unreachable = try await session.connectSchool(profile: .tokyoTech, credentials: credentials) else {
             throw NSError(domain: "offline-connect-signed-in", code: 1)
         }
-        guard case let .credentials(status) = try await session.credentialStatus().value() else {
-            throw NSError(domain: "credential-status", code: 1)
-        }
+        let status = try await session.credentialStatus()
         try require(!status.tokyoTech.saved, "An offline connect must save nothing")
         let stream = try session.subscribe()
-        let write = try session.commit(intent: .setStudyProfile(admissionYear: 2026, studyEnrollments: []))
-        try require(try !write.cancel(), "Transactions must not be aborted")
-        guard case let .committed(committed) = try await write.value() else { throw NSError(domain:"mutation",code:1) }
+        let committed = try await session.commit(intent: .setStudyProfile(admissionYear: 2026, studyEnrollments: []))
         try require(!committed.changes.isEmpty, "Mutation did not commit")
         do {
-            _ = try await session.commit(intent: .setStudyProfile(admissionYear: 1999, studyEnrollments: [])).value()
+            _ = try await session.commit(intent: .setStudyProfile(admissionYear: 1999, studyEnrollments: []))
             throw NSError(domain:"missing-rejection",code:1)
         } catch let error as SdkError where error.code == .invalidInput { }
         guard case .event = try await stream.next() else { throw NSError(domain:"missing-event",code:1) }
         let queries: [WorkspaceQuery] = [.today(now:"2026-10-15T09:00:00+09:00"), .taskView(now:"2026-10-15T09:00:00+09:00")]
-        guard case let .schedule(result) = try await session.scheduleQuery(queries:queries).value() else { throw NSError(domain:"query",code:1) }
+        let result = try await session.scheduleQuery(queries:queries)
         try require(result.seq >= committed.seq && result.values.count == 2, "Query contract differs")
-        guard case let .schedule(clockResult) = try await session.scheduleQuery(queries:[.teachingPeriods]).value(),
-              case let .some(.teachingPeriods(periods)) = clockResult.values.first else { throw NSError(domain:"teaching-periods",code:1) }
+        let clockResult = try await session.scheduleQuery(queries:[.teachingPeriods])
+        guard case let .some(.teachingPeriods(periods)) = clockResult.values.first else { throw NSError(domain:"teaching-periods",code:1) }
         try require(periods.count == 6 && periods[5].periods == Data([11,12]) && periods[5].startTime == "19:05" && periods[5].endTime == "20:45", "Native teaching clock differs")
-        _ = try await session.exportBackup().value()
+        _ = try await session.exportBackup()
         if try session.capabilities().ocr {
-            _ = try await session.prepareScanner().value()
+            try await session.prepareScanner()
             do { _ = try await session.scanMatrix(image:Data([1,2,3])).value(); throw NSError(domain:"expected-image-error",code:1) }
             catch let error as SdkError where error.code == .matrixUnreadable { }
         } else {
             do { _ = try await session.scanMatrix(image:Data()).value(); throw NSError(domain:"expected-unavailable",code:1) }
             catch let error as SdkError where error.code == .unavailable { }
         }
-        _ = try await session.suspend().value()
-        _ = try await session.resume().value()
+        try session.suspend()
+        try session.resume()
         try stream.unsubscribe()
         do { _ = try await stream.next(); throw NSError(domain:"expected-closed-stream",code:1) } catch let error as SdkError where error.code == .stopped { }
         try await session.shutdown()
         try await session.shutdown()
-        do { _ = try session.commit(intent: .markTimetableReviewed); throw NSError(domain:"expected-closed",code:1) } catch let error as SdkError where error.code == .stopped { }
+        do { _ = try await session.commit(intent: .markTimetableReviewed); throw NSError(domain:"expected-closed",code:1) } catch let error as SdkError where error.code == .stopped { }
         try FileManager.default.removeItem(at:directory)
         print("SWIFT_CORE_SDK_SMOKE_PASSED")
     }

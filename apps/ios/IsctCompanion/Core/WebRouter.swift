@@ -92,7 +92,7 @@ final class WebRouter {
     func otpIntent(_ otp: SchoolOtpEnrollment, _ intent: SchoolOtpIntent) {
         guard let session else { return }
         Task {
-            do { _ = try await session.schoolOtpIntent(id: otp.id, intent: intent).value() }
+            do { _ = try await session.answer { try await $0.schoolOtpIntent(id: otp.id, intent: intent) } }
             catch { self.error = AppModel.describe(error) }
         }
     }
@@ -115,7 +115,7 @@ final class WebRouter {
     /// Core's `schoolWebPage` snapshot of `site`. Events are already
     /// streaming, so whichever of the two is newer wins.
     private func readPage(_ site: SchoolSite) async {
-        guard let session, case let .schoolWebPage(page)? = try? await session.schoolWebPage(site: site).value()
+        guard let session, let page = try? await session.answer({ try await $0.schoolWebPage(site: site) })
         else { return }
         adopt(page)
     }
@@ -180,7 +180,7 @@ final class WebRouter {
     }
 
     /// "Cancel, I'll sign in myself" while Core signs `site`'s view in.
-    func cancelSignIn(_ site: SchoolSite) { _ = try? session?.cancelSchoolSignIn(site: site) }
+    func cancelSignIn(_ site: SchoolSite) { try? session?.cancelSchoolSignIn(site: site) }
 
     /// The page's styles switch (`SchoolWebPage.styles`): Core turns this
     /// device's styles for the page's site on or off, the same setting as in
@@ -188,14 +188,14 @@ final class WebRouter {
     func setStyles(_ site: SchoolSite, on: Bool) {
         guard let session else { return }
         Task {
-            do { _ = try await session.setSchoolPageStyles(site: site, on: on).value() }
+            do { _ = try await session.answer { try await $0.setSchoolPageStyles(site: site, on: on) } }
             catch { self.error = t("web.siteStylesCouldNotBeChanged") }
         }
     }
 
-    func back(_ site: SchoolSite) { _ = try? session?.backSchool(site: site) }
-    func forward(_ site: SchoolSite) { _ = try? session?.forwardSchool(site: site) }
-    func reload(_ site: SchoolSite) { _ = try? session?.reloadSchool(site: site) }
+    func back(_ site: SchoolSite) { try? session?.backSchool(site: site) }
+    func forward(_ site: SchoolSite) { try? session?.forwardSchool(site: site) }
+    func reload(_ site: SchoolSite) { try? session?.reloadSchool(site: site) }
 
     static func name(_ site: SchoolSite) -> String {
         switch site {

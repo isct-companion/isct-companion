@@ -3,7 +3,7 @@
 use crate::{
     events::{Events, Subscription},
     json::{project, project_input},
-    operation::{Operation, OperationResult, ScheduleSnapshot},
+    operation::{Operation, OperationResult},
     ports::*,
     types::*,
     JsonValue, SdkError,
@@ -16,15 +16,10 @@ use app_core::{
     store::{BackupService, DataStore},
     Core,
 };
-use futures_util::FutureExt;
 use std::{
     collections::HashMap,
-    future::Future,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc, Mutex, MutexGuard, Weak,
-    },
+    sync::{atomic::AtomicU64, Arc, Mutex, MutexGuard, Weak},
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
@@ -66,10 +61,10 @@ pub(crate) struct Inner {
     pub tasks: RuntimeTasks,
     pub handle: Handle,
     gate: Mutex<bool>,
-    next_operation: AtomicU64,
+    pub(crate) next_operation: AtomicU64,
     operations: Mutex<HashMap<u64, Weak<Operation>>>,
     shutdown: tokio::sync::Mutex<bool>,
-    closed: CancellationToken,
+    pub(crate) closed: CancellationToken,
     pub backup: BackupService,
     /// Always present so imports and restores go through the journal; the
     /// providers only run when the shell installed a `NativeCloud`.
@@ -99,6 +94,14 @@ impl Inner {
         }
         Ok(closed)
     }
+    /// Keeps `operation` known, so that closing the session can cancel it.
+    pub(crate) fn keep_operation(&self, operation: &Arc<Operation>) -> Result<(), SdkError> {
+        let mut operations = self.operations.lock().map_err(|_| SdkError::closed())?;
+        operations.retain(|_, held| held.strong_count() > 0);
+        operations.insert(operation.id, Arc::downgrade(operation));
+        Ok(())
+    }
+
     /// The journal and its providers, when the shell installed a cloud store.
     pub(crate) fn cloud(&self) -> Result<(&CloudSync, &CloudServices), SdkError> {
         if self.capabilities.cloud {
@@ -116,6 +119,24 @@ impl Inner {
         Ok(GoogleDrive::new(drive)?)
     }
 }
+/// Answers to one list of queries, over one state of the records.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ScheduleSnapshot {
+    pub values: Vec<WorkspaceQueryResult>,
+    /// The changes the values read; re-query when an event names one.
+    pub reads: Vec<WorkspaceChange>,
+    /// The commit sequence read before the values; drop the answer when a
+    /// `WorkspaceChanged` event with a larger `seq` has been heard.
+    pub seq: u64,
+    /// A digest of each value's content, in order: a value whose digest
+    /// equals the shown one's changed nothing, so it is not set again.
+    pub hashes: Vec<String>,
+    /// When the values change with time alone, with no commit to announce
+    /// it (an open assignment's deadline, an exam's end): a held answer is
+    /// read again from then.
+    pub valid_until: Option<String>,
+}
+
 #[derive(uniffi::Object)]
 pub struct Session {
     pub(crate) inner: Arc<Inner>,
@@ -201,67 +222,6 @@ impl Session {
             .await
             .map_err(app_core::process::RuntimeTaskError::from)?
     }
-
-    pub(crate) fn start<F, Fut>(
-        &self,
-        cancellable: bool,
-        work: F,
-    ) -> Result<Arc<Operation>, SdkError>
-    where
-        F: FnOnce(Arc<Inner>, CancellationToken) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<OperationResult, SdkError>> + Send + 'static,
-    {
-        self.start_identified(cancellable, move |inner, _, cancel| work(inner, cancel))
-    }
-    pub(crate) fn start_identified<F, Fut>(
-        &self,
-        cancellable: bool,
-        work: F,
-    ) -> Result<Arc<Operation>, SdkError>
-    where
-        F: FnOnce(Arc<Inner>, u64, CancellationToken) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<OperationResult, SdkError>> + Send + 'static,
-    {
-        let _open = self.inner.hold_open()?;
-        let id = self.inner.next_operation.fetch_add(1, Ordering::Relaxed);
-        let (operation, sender) = Operation::new(id, cancellable);
-        let operation = Arc::new(operation);
-        let mut operations = self
-            .inner
-            .operations
-            .lock()
-            .map_err(|_| SdkError::closed())?;
-        operations.retain(|_, value| value.strong_count() > 0);
-        operations.insert(id, Arc::downgrade(&operation));
-        drop(operations);
-        let inner = self.inner.clone();
-        let cancel = operation.cancellation.clone();
-        if !self.inner.tasks.spawn_on(&self.inner.handle, async move {
-            let result = std::panic::AssertUnwindSafe(async move { work(inner, id, cancel).await })
-                .catch_unwind()
-                .await
-                .unwrap_or_else(|_| {
-                    Err(SdkError::new(
-                        ErrorCode::Internal,
-                        "Owned operation unwound; query again before retrying",
-                    ))
-                });
-            sender.send_replace(Some(result));
-        }) {
-            return Err(SdkError::closed());
-        }
-        Ok(operation)
-    }
-    pub(crate) fn blocking<F>(&self, work: F) -> Result<Arc<Operation>, SdkError>
-    where
-        F: FnOnce(Arc<Inner>) -> Result<OperationResult, SdkError> + Send + 'static,
-    {
-        self.start(false, move |inner, _| async move {
-            tokio::task::spawn_blocking(move || work(inner))
-                .await
-                .map_err(app_core::process::RuntimeTaskError::from)?
-        })
-    }
 }
 #[uniffi::export]
 impl Session {
@@ -339,11 +299,11 @@ impl Session {
     }
     /// Applies one intent and answers what it changed and the commit
     /// sequence; a shell queries again what reads the changes.
-    pub fn commit(&self, intent: WorkspaceIntent) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            let commit = i.core.workspace.commit(project_input(intent)?)?;
-            Ok(OperationResult::Committed { commit: project(commit)? })
+    pub async fn commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, SdkError> {
+        self.run_blocking(move |inner| {
+            project(inner.core.workspace.commit(project_input(intent)?)?)
         })
+        .await
     }
     /// Current version of an answer's declared dependencies, including commits
     /// whose notifications are still queued. Reads only in-memory counters.
@@ -353,26 +313,26 @@ impl Session {
         Ok(self.inner.core.store.read_version(&reads))
     }
 
-    pub fn schedule_query(&self, queries: Vec<WorkspaceQuery>) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            let snapshot = i.core.schedule_query(project_input(queries)?)?;
-            Ok(OperationResult::Schedule {
-                snapshot: ScheduleSnapshot {
-                    values: project(snapshot.values)?,
-                    reads: project(snapshot.reads)?,
-                    seq: snapshot.seq,
-                    hashes: snapshot.hashes,
-                    valid_until: snapshot.valid_until,
-                },
+    pub async fn schedule_query(
+        &self,
+        queries: Vec<WorkspaceQuery>,
+    ) -> Result<ScheduleSnapshot, SdkError> {
+        self.run_blocking(move |inner| {
+            let snapshot = inner.core.schedule_query(project_input(queries)?)?;
+            Ok(ScheduleSnapshot {
+                values: project(snapshot.values)?,
+                reads: project(snapshot.reads)?,
+                seq: snapshot.seq,
+                hashes: snapshot.hashes,
+                valid_until: snapshot.valid_until,
             })
         })
+        .await
     }
-    pub fn finder_query(&self, request: FinderRequest) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            Ok(OperationResult::Finder {
-                page: project(i.core.finder_query(project_input(request)?)?)?,
-            })
-        })
+
+    pub async fn finder_query(&self, request: FinderRequest) -> Result<FinderPage, SdkError> {
+        self.run_blocking(move |inner| project(inner.core.finder_query(project_input(request)?)?))
+            .await
     }
     /// A lifecycle fact, network change, opened view or refresh button. Core
     /// decides what is due; this never waits for a read.
@@ -384,44 +344,34 @@ impl Session {
     /// The planner's current runs and sources; the same value every
     /// `sync-snapshot` event carries. Read it on start and after
     /// `StreamUpdate::SnapshotRequired`.
-    pub fn sync_snapshot(&self) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, |i, _| async move {
-            Ok(OperationResult::Sync {
-                snapshot: project(i.core.sync_snapshot().await)?,
-            })
-        })
+    pub async fn sync_snapshot(&self) -> Result<SyncSnapshot, SdkError> {
+        self.run(|inner| async move { project(inner.core.sync_snapshot().await) })
+            .await
     }
 
-    pub fn credential_status(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            Ok(OperationResult::Credentials {
-                status: project(i.core.auth.status()?)?,
-            })
-        })
+    pub async fn credential_status(&self) -> Result<SchoolCredentialStatus, SdkError> {
+        self.run_blocking(|inner| project(inner.core.auth.status()?))
+            .await
     }
     /// Settings' "Save and connect": Core signs in with the entered
     /// credentials and saves them only once the school accepts them. The
     /// outcome says what the Connect form shows.
-    pub fn connect_school(
+    pub async fn connect_school(
         &self,
         profile: SchoolAuthProfile,
         credentials: SchoolCredentials,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            let outcome = i
-                .core
-                .connect_school(project_input(profile)?, project_input(credentials)?)
-                .await?;
-            Ok(OperationResult::SchoolConnect { outcome: project(outcome)? })
+    ) -> Result<SchoolConnectOutcome, SdkError> {
+        self.run(move |inner| async move {
+            let (profile, credentials) = (project_input(profile)?, project_input(credentials)?);
+            project(inner.core.connect_school(profile, credentials).await?)
         })
+        .await
     }
-    /// Read the saved account's current App OTP for the settings dialog.
-    pub fn school_otp_code(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            Ok(OperationResult::CurrentSchoolOtp {
-                snapshot: project(i.core.school_otp_code()?)?,
-            })
-        })
+    /// The saved account's current App OTP for the settings dialog; `None`
+    /// without one, or while the account is being signed out.
+    pub async fn school_otp_code(&self) -> Result<Option<SchoolOtpCode>, SdkError> {
+        self.run_blocking(|inner| project(inner.core.school_otp_code()?))
+            .await
     }
     /// Forgets the account's credentials and signs it out of this device.
     /// Waits for Core's account barrier: in-flight reads stop, then the
@@ -429,30 +379,31 @@ impl Session {
     /// school views close, and `NativeWebCookies::clear` removes every
     /// school website (the other account's web sign-in too; its next page
     /// gets its identity written again).
-    pub fn delete_credentials(
-        &self,
-        profile: SchoolAuthProfile,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            let profile = project_input(profile)?;
-            let value = i.core.delete_credentials(profile).await?;
-            Ok(OperationResult::Flag { value })
+    pub async fn delete_credentials(&self, profile: SchoolAuthProfile) -> Result<(), SdkError> {
+        self.run(move |inner| async move {
+            inner
+                .core
+                .delete_credentials(project_input(profile)?)
+                .await?;
+            Ok(())
         })
+        .await
     }
-    pub fn school_session(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            Ok(OperationResult::SchoolSession {
-                snapshot: project(i.core.school_session())?,
-            })
-        })
+
+    pub async fn school_session(&self) -> Result<SchoolSessionSnapshot, SdkError> {
+        self.run_blocking(|inner| project(inner.core.school_session()))
+            .await
     }
     /// The person's Retry for a refused account: Core reads the saved
     /// credentials again and signs in once with them.
-    pub fn retry_school(&self, profile: SchoolAuthProfile) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            let snapshot = i.core.retry_school(project_input(profile)?).await;
-            Ok(OperationResult::SchoolSession { snapshot: project(snapshot)? })
+    pub async fn retry_school(
+        &self,
+        profile: SchoolAuthProfile,
+    ) -> Result<SchoolSessionSnapshot, SdkError> {
+        self.run(move |inner| async move {
+            project(inner.core.retry_school(project_input(profile)?).await)
         })
+        .await
     }
     /// Dispatch the UI intent in arrival order. Network and WebView work
     /// continue on their existing transports after this returns.
@@ -476,65 +427,70 @@ impl Session {
         Ok(())
     }
 
-    pub fn school_otp_intent(
+    /// What the person chose in the OTP setup `id`; its next step arrives with
+    /// the page.
+    pub async fn school_otp_intent(
         &self,
         id: u64,
         intent: SchoolOtpIntent,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            Ok(OperationResult::Flag {
-                value: i
-                    .core
-                    .school_browser()?
-                    .school_otp_intent(id, project_input(intent)?)?,
-            })
+    ) -> Result<(), SdkError> {
+        self.run_blocking(move |inner| {
+            let browser = inner.core.school_browser()?;
+            browser.school_otp_intent(id, project_input(intent)?)?;
+            Ok(())
         })
+        .await
     }
     /// The page the person sees of `site`. Read it after subscribing to
-    /// events and keep the higher `revision` of it and `school-web-page`.
-    pub fn school_web_page(&self, site: SchoolSite) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            Ok(OperationResult::SchoolWebPage {
-                page: project(i.core.school_browser()?.page(project_input(site)?))?,
-            })
+    /// events and keep the higher `revision` of it and `SchoolWebPage`.
+    pub async fn school_web_page(&self, site: SchoolSite) -> Result<SchoolWebPage, SdkError> {
+        self.run_blocking(move |inner| {
+            project(inner.core.school_browser()?.page(project_input(site)?))
         })
+        .await
     }
     /// The styles switch a school page shows (`SchoolWebPage::styles`):
     /// turns this device's styles for the site of the page in front on or off
     /// and reloads the open pages of that site. Answers the commit like
-    /// `commit`; the page's new switch arrives as `school-web-page`.
-    pub fn set_school_page_styles(
+    /// `commit`; the page's new switch arrives as `SchoolWebPage`.
+    pub async fn set_school_page_styles(
         &self,
         site: SchoolSite,
         on: bool,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
-            let commit = i.core.set_school_page_styles(project_input(site)?, on)?;
-            Ok(OperationResult::Committed { commit: project(commit)? })
+    ) -> Result<WorkspaceCommit, SdkError> {
+        self.run_blocking(move |inner| {
+            project(
+                inner
+                    .core
+                    .set_school_page_styles(project_input(site)?, on)?,
+            )
         })
+        .await
     }
     /// The OS is about to suspend the process: Core stops leasing new keys
     /// and ends a sign-in under way.
-    pub fn suspend(&self) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, |i, _| async move {
-            i.core.suspend().await;
-            Ok(OperationResult::Done)
+    pub fn suspend(&self) -> Result<(), SdkError> {
+        self.hand_over(|inner| async move {
+            inner.core.suspend().await;
+            Ok(())
         })
     }
-    pub fn resume(&self) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, |i, _| async move {
-            i.core.runtime.resume().await;
-            if let Ok((sync, services)) = i.cloud() {
+
+    /// The app is in front again.
+    pub fn resume(&self) -> Result<(), SdkError> {
+        self.hand_over(|inner| async move {
+            inner.core.runtime.resume().await;
+            if let Ok((sync, services)) = inner.cloud() {
                 sync.resume(services.clone()).await?;
             }
-            Ok(OperationResult::Done)
+            Ok(())
         })
     }
     /// When Core next has work: keep one timer for `at` and call
     /// `deadline_reached` with this revision when it fires; ask the OS for a
     /// background opportunity from `background`. Read it on start and after
     /// `StreamUpdate::SnapshotRequired`, and keep the higher revision of it
-    /// and the `wake-directive` events.
+    /// and the `WakeDirective` events.
     pub fn wake_directive(&self) -> Result<WakeDirective, SdkError> {
         self.inner.check_open()?;
         project(self.inner.core.wake_directive())
@@ -548,8 +504,8 @@ impl Session {
     /// One OS background opportunity (iOS BGTask, Android WorkManager),
     /// named `id`, of at most `budget_seconds`: Core reads what is due if
     /// `network` allows (signing in over HTTP when a session needs it),
-    /// runs its local duties, and answers `true` once all of it went quiet,
-    /// `false` when the budget ran out first. Cancelling it, or
+    /// runs its local duties, and ends `finished` once all of it went quiet,
+    /// or not when the budget ran out first. Cancelling it, or
     /// `end_background_opportunity`, ends it early: no new read starts and
     /// the reads it started stop, while local commits finish.
     pub fn begin_background_opportunity(
@@ -558,17 +514,18 @@ impl Session {
         budget_seconds: u32,
         network: bool,
     ) -> Result<Arc<Operation>, SdkError> {
-        self.start(true, move |i, cancel| async move {
+        self.start(true, move |inner, _, cancel| async move {
             let budget = std::time::Duration::from_secs(u64::from(budget_seconds));
-            let quiet = tokio::select! {
+            let core = &inner.core;
+            let finished = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {
-                    i.core.end_background_opportunity(&id, app_core::sync::OpportunityEnd::Expired);
+                    core.end_background_opportunity(&id, app_core::sync::OpportunityEnd::Expired);
                     false
                 }
-                quiet = i.core.background_opportunity(id.clone(), budget, network) => quiet,
+                quiet = core.background_opportunity(id.clone(), budget, network) => quiet,
             };
-            Ok(OperationResult::Flag { value: quiet })
+            Ok(OperationResult::BackgroundOpportunity { finished })
         })
     }
     /// The OS took opportunity `id`'s time back (its expiration handler).
@@ -578,56 +535,55 @@ impl Session {
             .end_background_opportunity(&id, app_core::sync::OpportunityEnd::Expired);
         Ok(())
     }
-    pub fn export_backup(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| Ok(OperationResult::Text { value: i.backup.export()? }))
+    /// The person's own records as the text of a backup file.
+    pub async fn export_backup(&self) -> Result<String, SdkError> {
+        self.run_blocking(|inner| Ok(inner.backup.export()?)).await
     }
     /// Import a backup file: Core writes it as this device's newest edits and
     /// uploads it to every enabled cloud, where other devices merge it.
-    pub fn import_backup(&self, document: JsonValue) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            i.sync
-                .restore_document(i.sync_services.clone(), document.0)
-                .await?;
-            Ok(OperationResult::Done)
+    pub async fn import_backup(&self, document: JsonValue) -> Result<(), SdkError> {
+        self.run(move |inner| async move {
+            let services = inner.sync_services.clone();
+            inner.sync.restore_document(services, document.0).await?;
+            Ok(())
         })
+        .await
     }
-    pub fn cloud_state(&self) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(|i| {
-            let (sync, _) = i.cloud()?;
-            Ok(OperationResult::Cloud { state: project(sync.state()?)? })
+
+    pub async fn cloud_state(&self) -> Result<SyncState, SdkError> {
+        self.run_blocking(|inner| {
+            let (sync, _) = inner.cloud()?;
+            project(sync.state()?)
         })
+        .await
     }
-    pub fn sync_cloud(&self, direction: Direction) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            let (sync, services) = i.cloud()?;
-            Ok(OperationResult::Cloud {
-                state: project(
-                    sync.sync(services.clone(), project_input(direction)?)
-                        .await?,
-                )?,
-            })
+
+    pub async fn sync_cloud(&self, direction: Direction) -> Result<SyncState, SdkError> {
+        self.run(move |inner| async move {
+            let (sync, services) = inner.cloud()?;
+            let direction = project_input(direction)?;
+            project(sync.sync(services.clone(), direction).await?)
         })
+        .await
     }
     /// Core signs in to Drive before turning it on (a web session on iOS,
     /// the account prompt on Android).
-    pub fn set_cloud_enabled(
+    pub async fn set_cloud_enabled(
         &self,
         provider: CloudProvider,
         enabled: bool,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |i, _| async move {
-            let (sync, services) = i.cloud()?;
-            if enabled && matches!(provider, CloudProvider::GoogleDrive) && i.drive.is_none() {
+    ) -> Result<SyncState, SdkError> {
+        self.run(move |inner| async move {
+            let (sync, services) = inner.cloud()?;
+            if enabled && matches!(provider, CloudProvider::GoogleDrive) && inner.drive.is_none() {
                 return Err(unavailable("Google Drive"));
             }
-            let sign_in = DriveSignIn(i.drive.as_ref(), &i.closed);
-            Ok(OperationResult::Cloud {
-                state: project(
-                    sync.set_enabled(services.clone(), project_input(provider)?, enabled, &sign_in)
-                        .await?,
-                )?,
-            })
+            let provider = project_input(provider)?;
+            let sign_in = DriveSignIn(inner.drive.as_ref(), &inner.closed);
+            let state = sync.set_enabled(services.clone(), provider, enabled, &sign_in);
+            project(state.await?)
         })
+        .await
     }
     pub async fn shutdown(&self) -> Result<(), SdkError> {
         self.shutdown_with_timeout(std::time::Duration::from_secs(15))

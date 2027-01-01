@@ -32,9 +32,9 @@ final class InboxModel {
         working = true
         defer { working = false }
         let files = selection.files.map { SharedFile(path: $0.url(in: selection.folder).path, name: $0.name) }
-        let (id, url, receipt) = try await model.handIn(assignment, files: files)
+        let prepared = try await model.handIn(assignment, files: files)
         guard transfer?.id == selection.id else {
-            model.web.cancelHandIn(id)
+            model.web.cancelHandIn(prepared.id)
             return nil
         }
         // Core reads the earlier files until it is told to stop.
@@ -42,9 +42,9 @@ final class InboxModel {
             model.web.cancelHandIn(earlier.id)
             earlier.selection.discard()
         }
-        upload = (id, selection, receipt)
+        upload = (prepared.id, selection, prepared.receipt)
         transfer = nil
-        return WebRouter.PushedPage(site: .scienceLms, target: url, title: title, uploadId: id)
+        return WebRouter.PushedPage(site: .scienceLms, target: prepared.url, title: title, uploadId: prepared.id)
     }
 
     func waitForUpload(_ id: String, web: WebRouter) async {
