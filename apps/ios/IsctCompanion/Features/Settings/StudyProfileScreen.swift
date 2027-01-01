@@ -7,7 +7,7 @@ import SwiftUI
 /// choice saves at once; a programme picked before the year waits for it.
 struct StudyProfileScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var departments: [FinderDepartment] = []
+    @State private var departments: [DepartmentView] = []
     @State private var stored: AppModel.StudyProfile?
     @State private var year: Int32?
     @State private var stage: StudyStage = .unknown

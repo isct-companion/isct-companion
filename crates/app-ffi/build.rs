@@ -228,6 +228,7 @@ fn derives(attributes: &[Attribute], name: &str) -> bool {
 fn is_left_out(file: &str, ident: &syn::Ident) -> bool {
     let taken: &[&str] = match file {
         "../../app-rules/src/finder/contracts.rs" => &["FinderRowView", "Suggestion"],
+        "../../app-rules/src/school/departments.rs" => &["DepartmentView"],
         "../../app-rules/src/school/lms.rs" => &["ResolvedFile"],
         _ => return false,
     };
@@ -314,7 +315,7 @@ fn rename_sync(ident: &mut syn::Ident) {
 }
 
 /// The files of Core's contract, beside `app-core/src`.
-const FILES: [&str; 68] = [
+const FILES: [&str; 69] = [
     "events.rs",
     "workspace/mod.rs",
     "workspace/drafts.rs",
@@ -382,6 +383,7 @@ const FILES: [&str; 68] = [
     "course_files/materials.rs",
     "../../app-rules/src/files/viewer.rs",
     "../../app-local/src/files/storage.rs",
+    "../../app-rules/src/school/departments.rs",
     "../../app-rules/src/school/lms.rs",
 ];
 
@@ -389,7 +391,7 @@ const FILES: [&str; 68] = [
 /// take the place of its `mod` line.
 const CHILDREN: [(&str, &[&str]); 4] = [
     ("../../app-rules/src/schedule/occurrence/mod.rs", &["contracts", "planning"]),
-    ("../../app-rules/src/finder/mod.rs", &["catalog", "clash", "conditions"]),
+    ("../../app-rules/src/finder/mod.rs", &["clash", "conditions"]),
     (
         "../../app-school/src/session/auth/mod.rs",
         &["credentials", "matrix", "status", "totp"],

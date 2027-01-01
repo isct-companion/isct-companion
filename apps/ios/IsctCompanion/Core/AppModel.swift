@@ -1074,7 +1074,7 @@ extension AppModel {
         try await commit(.setStudyProfile(admissionYear: profile.admissionYear, studyEnrollments: profile.enrollments))
     }
 
-    func departments() async -> [FinderDepartment] {
+    func departments() async -> [DepartmentView] {
         guard case let .departments(departments)? = await answer(.departments, key: "departments")
         else { return [] }
         return departments

@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.AppModel
-import app.isctcompanion.core.FinderDepartment
+import app.isctcompanion.core.DepartmentView
 import app.isctcompanion.core.StudyEnrollment
 import app.isctcompanion.core.StudyEntryKind
 import app.isctcompanion.core.StudyStage
@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 internal fun StudyProfilePage() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    var departments by remember { mutableStateOf<List<FinderDepartment>>(emptyList()) }
+    var departments by remember { mutableStateOf<List<DepartmentView>>(emptyList()) }
     var stored by remember { mutableStateOf<AppModel.StudyProfile?>(null) }
     var year by remember { mutableStateOf<Int?>(null) }
     var stage by remember { mutableStateOf(StudyStage.UNKNOWN) }

@@ -3,7 +3,6 @@
 
 use crate::announcements::{view, AnnouncementsView, RunningApp};
 use crate::error::RuleError;
-use crate::finder::FinderDepartment;
 use crate::freshness::reference::{subscription_views, SubscriptionViews};
 use crate::schedule::alternation::{class_group_choices, ClassGroupChoice};
 use crate::schedule::calendar::{academic_year_calendar, AcademicYearCalendar, TimetableYear};
@@ -19,6 +18,7 @@ use crate::schedule::tasks::{
     deadline_view, task_view, AssignmentState, TaskDeadlineView, TaskView,
 };
 use crate::schedule::{calendar, class_room};
+use crate::school::departments::DepartmentView;
 use crate::school::site::SchoolSite;
 use crate::views::assignment_board::{assignment_board, AssignmentBoard};
 use crate::views::course_content::{class_days, course_content, ClassDaysView, CourseContent};
@@ -422,7 +422,7 @@ pub enum WorkspaceQueryResult {
     Preferences(Preferences),
     SiteStyleSource(SiteStyleSource),
     StudyProfile(StudyProfileView),
-    Departments(Vec<FinderDepartment>),
+    Departments(Vec<DepartmentView>),
 }
 
 impl WorkspaceQueryResult {
@@ -583,7 +583,7 @@ pub fn query(
         }
         Query::StudyProfile => Answer::StudyProfile(preferences::study_profile(workspace)),
         Query::Departments => {
-            Answer::Departments(FinderDepartment::all(workspace.settings.language()))
+            Answer::Departments(DepartmentView::all(workspace.settings.language()))
         }
     })
 }

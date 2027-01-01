@@ -637,7 +637,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         session?.let { runCatching { it.setAppUpdateAside(version) } }
     }
 
-    suspend fun departments(): List<FinderDepartment> =
+    suspend fun departments(): List<DepartmentView> =
         (answer(WorkspaceQuery.Departments, "departments") as? WorkspaceQueryResult.Departments)?.v1.orEmpty()
 
     /** One schedule query's first value, or null when Core cannot answer.

@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 fn finder_query_grammar() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("finder-grammar.json")).unwrap();
     let ctx = FinderContext {
-        departments: FinderDepartment::all(ContentLanguage::En),
+        departments: DepartmentView::all(ContentLanguage::En),
         ..Default::default()
     };
     for case in &cases {
