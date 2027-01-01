@@ -165,7 +165,7 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
             &typed(data),
             &SchoolReads::fixture(data),
             key,
-            mark.parse().unwrap(),
+            session_mark(mark),
         )
         .unwrap();
         let rows = data["scheduleOverrides"].as_array_mut().unwrap();
@@ -178,7 +178,11 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
         return;
     }
     convert(data);
-    change_session(data, key, occurrence::SessionChange::Mark(mark.parse().unwrap()));
+    change_session(data, key, occurrence::SessionChange::Mark(session_mark(mark)));
+}
+
+fn session_mark(name: &str) -> SessionMark {
+    serde_json::from_value(json!(name)).unwrap()
 }
 
 fn change_session(data: &mut Value, key: &str, change: occurrence::SessionChange) {
@@ -3157,7 +3161,6 @@ fn a_user_mark_decides_what_a_session_is() {
         .iter()
         .any(|row| row["targetKey"] == "reference:final"));
     assert_eq!(agenda(&data, "2026-04-23"), [(Exam, None)]);
-    assert!("maybe".parse::<SessionMark>().is_err());
 
     // Whatever the calendar makes of the weekly class, the person's change
     // has the last word. An exam takes place on a holiday, on its own day

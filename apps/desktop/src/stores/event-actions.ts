@@ -1,18 +1,14 @@
+import type { EventFields } from '@app/generated/persistence'
 import type { PersonalEvent } from '@app/lib/model'
 import { editedRow, type CoreWorkspaceCommit } from '@app/lib/workspace-intents'
 import { workspaceActions } from './workspace'
 
 type Commit = Promise<CoreWorkspaceCommit>
 
-export type EventDraft = Pick<
-  PersonalEvent,
-  'title' | 'room' | 'days' | 'startTime' | 'endTime' | 'color'
->
-
 /** What a person does to their weekly events. Each resolves once Core stored
  * it; the caller shows a failure (`attempt`). */
 export const eventActions = {
-  save: (draft: EventDraft, termId: string, edited?: PersonalEvent): Commit =>
+  save: (draft: EventFields, termId: string, edited?: PersonalEvent): Commit =>
     workspaceActions.mutate({
       kind: 'saveEvent',
       draft,

@@ -35,7 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** The shell's one owner of the Core session. It renders Core read models,
@@ -788,10 +787,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         editWorkspace(WorkspaceIntent.MarkAllRecentSeen)
     }
 
-    /** Marks one session (`Occurrence.key`) as `exam`, `quiz`, `cancelled` or
-     * `class` (a plain class; Core clears the mark when that is the default).
+    /** Marks one session (`Occurrence.key`); `CLASS` is a plain class, and
+     * Core clears the mark when that is the default.
      * The commit names `calendar`, which re-queries the week. */
-    fun markSession(key: String, mark: String): Job = scope.launch {
+    fun markSession(key: String, mark: SessionMark): Job = scope.launch {
         // Marks commit one at a time, in the order they were tapped. Undo
         // puts back the record exactly as Core found it.
         sessionMarks.withLock {
@@ -811,11 +810,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun setClassRoom(key: String, room: String, scope: RoomScope): Boolean =
         editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope, null))
 
-    private fun sessionMarkedText(mark: String) = when (mark) {
-        "exam" -> "app.markedExam"
-        "quiz" -> "app.markedQuiz"
-        "cancelled" -> "app.markedCancelled"
-        else -> "app.markedClass"
+    private fun sessionMarkedText(mark: SessionMark) = when (mark) {
+        SessionMark.EXAM -> "app.markedExam"
+        SessionMark.QUIZ -> "app.markedQuiz"
+        SessionMark.CANCELLED -> "app.markedCancelled"
+        SessionMark.CLASS -> "app.markedClass"
     }
 
     /** Commits a change to which lesson a course's classes are
@@ -865,14 +864,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String,
         color: String?, editing: EditedRow?,
     ): Boolean {
-        val draft = JSONObject()
-            .put("title", title)
-            .put("room", room)
-            .put("days", JSONArray(days))
-            .put("startTime", startTime)
-            .put("endTime", endTime)
-        color?.let { draft.put("color", it) }
-        return editWorkspace(WorkspaceIntent.SaveEvent(draft.toString(), termId, editing))
+        val draft = EventFields(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, room, color)
+        return editWorkspace(WorkspaceIntent.SaveEvent(draft, termId, editing))
     }
 
     /** Deletes the stored weekly event its form opened on. */

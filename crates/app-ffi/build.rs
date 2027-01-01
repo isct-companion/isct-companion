@@ -314,8 +314,9 @@ fn rename_sync(ident: &mut syn::Ident) {
 }
 
 /// The files of Core's contract, beside `app-core/src`.
-const FILES: [&str; 65] = [
+const FILES: [&str; 66] = [
     "workspace/mod.rs",
+    "workspace/drafts.rs",
     "exam_share/model.rs",
     "../../app-rules/src/workspace/changes.rs",
     "../../app-rules/src/announcements/mod.rs",

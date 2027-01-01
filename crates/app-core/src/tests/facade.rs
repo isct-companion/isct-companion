@@ -17,7 +17,7 @@ use app_local::{
 };
 use app_rules::{
     error,
-    schedule::reminders::NotificationItem,
+    schedule::{occurrence::SessionMark, reminders::NotificationItem},
     views::query,
     workspace::changes::{self, WorkspaceChange},
 };
@@ -1051,7 +1051,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     let mark = "quiz";
     mutate(WorkspaceIntent::MarkSession {
         key: first.clone(),
-        mark: mark.into(),
+        mark: SessionMark::Quiz,
     });
     // It cannot end before it starts, as no published exam can.
     let reversed = edit(&first, None, Some(("18:00", "17:00")), None);
@@ -1105,7 +1105,7 @@ fn marked_exam_edits_keep_identity_across_terms_and_read_models() {
     for (key, start, end) in [(&first, "08:50", "10:30"), (&second, "10:45", "12:25")] {
         mutate(WorkspaceIntent::MarkSession {
             key: key.clone(),
-            mark: "exam".into(),
+            mark: SessionMark::Exam,
         });
         mutate(edit(key, Some("2026-10-05"), Some((start, end)), Some("New room")));
     }

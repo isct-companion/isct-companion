@@ -462,8 +462,10 @@ async fn disabled_ocr_answers_unavailable() {
     f.finish().await;
 }
 #[test]
-fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
-    let value = json!({"kind":"saveEvent","draft":{"title":"future field","unknown":{"keep":true}},"termId":"2026-3Q","editing":null});
+fn generated_contract_preserves_intents_and_fixed_arrays() {
+    let value = json!({"kind":"saveEvent","draft":{
+        "title":"Seminar","days":[2],"startTime":"18:00","endTime":"19:00","room":"W1","color":null
+    },"termId":"2026-3Q","editing":null});
     let ffi: WorkspaceIntent = serde_json::from_value(value.clone()).unwrap();
     let core: app_core::workspace::WorkspaceIntent = crate::json::project_input(ffi).unwrap();
     assert_eq!(serde_json::to_value(core).unwrap(), value);

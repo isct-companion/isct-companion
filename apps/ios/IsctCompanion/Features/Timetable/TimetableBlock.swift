@@ -42,19 +42,19 @@ private struct SessionMarks: ViewModifier {
     @Environment(AppModel.self) private var model
     @State private var changesRoom = false
 
-    private var marks: [(SessionMark, String, String)] {
-        [(.exam, "exam", t("common.markAsExam")), (.quiz, "quiz", t("common.markAsQuiz")),
-         (.cancelled, "cancelled", t("common.markAsCancelled"))]
+    private var marks: [(SessionMark, String)] {
+        [(.exam, t("common.markAsExam")), (.quiz, t("common.markAsQuiz")),
+         (.cancelled, t("common.markAsCancelled"))]
     }
 
     func body(content: Content) -> some View {
         content.contextMenu {
             Section(t("timetable.thisLesson")) {
-                ForEach(marks, id: \.1) { mark, value, label in
+                ForEach(marks, id: \.0) { mark, label in
                     Toggle(label, isOn: Binding(
                         get: { block.mark == mark },
                         set: { _ in
-                            let next = block.mark == mark ? "class" : value
+                            let next: SessionMark = block.mark == mark ? .class : mark
                             Task { await model.markSession(block.key, next) }
                         }
                     ))

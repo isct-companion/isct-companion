@@ -1,18 +1,13 @@
 import { scheduleQuery } from '@app/api/core-query'
-import type { EditedRow } from '@app/generated/persistence'
-import type { AcademicProfile, CalendarException } from '@app/lib/model'
+import type { CalendarExceptionDraft, EditedRow } from '@app/generated/persistence'
+import type { AcademicProfile } from '@app/lib/model'
 import { workspaceActions } from './workspace'
-
-export type CalendarDayDraft = Pick<
-  CalendarException,
-  'date' | 'type' | 'replacementDay' | 'label'
->
 
 /** What a person changes in the academic calendar. Each resolves once Core
  * stored it; the caller shows a failure. */
 export const calendarActions = {
   /** `editing` is the day as its editor opened on it, absent for a new one. */
-  saveDay: (draft: CalendarDayDraft, editing?: EditedRow) =>
+  saveDay: (draft: CalendarExceptionDraft, editing?: EditedRow) =>
     workspaceActions.mutate({ kind: 'saveCalendarException', draft, editing }),
   removeDay: (exception: EditedRow) =>
     workspaceActions.mutate({ kind: 'deleteCalendarException', exception }),

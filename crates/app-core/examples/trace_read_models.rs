@@ -2,10 +2,18 @@
 use app_core::workspace::{WorkspaceIntent, WorkspaceService};
 use app_infra::vault::test_support::NoVault;
 use app_local::store::DataStore;
+use app_rules::schedule::occurrence::SessionMark;
 use app_rules::views::query::WorkspaceQuery;
 use app_rules::workspace::contracts::SyncMeta;
 use app_rules::workspace::rows::Stored;
 use std::time::Instant;
+
+const MARKS: [SessionMark; 4] = [
+    SessionMark::Cancelled,
+    SessionMark::Class,
+    SessionMark::Exam,
+    SessionMark::Class,
+];
 
 /// The desktop calendar's read: the week shown with four weeks on either
 /// side, here around 2Q's middle week.
@@ -378,13 +386,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // The right-click mark, then the calendar's refresh after it.
     let key = session_key.ok_or("No class session in the probe's range")?;
-    for mark in ["cancelled", "class", "exam", "class"] {
+    for mark in MARKS {
         let start = Instant::now();
         // What the desktop command answers: the changes and seq.
-        let commit = service.commit(WorkspaceIntent::MarkSession {
-            key: key.clone(),
-            mark: mark.into(),
-        })?;
+        let commit = service.commit(WorkspaceIntent::MarkSession { key: key.clone(), mark })?;
         let mutation_ms = start.elapsed().as_millis();
         let start = Instant::now();
         let payload = serde_json::to_vec(&commit)?;
@@ -393,7 +398,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let view = core.schedule_query(vec![schedule_view()])?;
         let _ = serde_json::to_vec(&view.values)?;
         println!(
-            "mark {mark}: mutation_ms={mutation_ms} refresh_ms={} payload_bytes={} payload_encode_ms={payload_ms} changes={:?}",
+            "mark {mark:?}: mutation_ms={mutation_ms} refresh_ms={} payload_bytes={} payload_encode_ms={payload_ms} changes={:?}",
             start.elapsed().as_millis(),
             payload.len(),
             commit.changes,
@@ -410,19 +415,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             [touches.get()],
         )
     };
-    for mark in ["cancelled", "class", "exam", "class"] {
+    for mark in MARKS {
         touch()?;
         let start = Instant::now();
-        service.commit(WorkspaceIntent::MarkSession {
-            key: key.clone(),
-            mark: mark.into(),
-        })?;
+        service.commit(WorkspaceIntent::MarkSession { key: key.clone(), mark })?;
         let mutation_ms = start.elapsed().as_millis();
         touch()?;
         let start = Instant::now();
         let _ = core.schedule_query(vec![schedule_view()])?;
         println!(
-            "after a sync touch: mark {mark} mutation_ms={mutation_ms}, the calendar's read query_ms={}",
+            "after a sync touch: mark {mark:?} mutation_ms={mutation_ms}, the calendar's read query_ms={}",
             start.elapsed().as_millis()
         );
     }

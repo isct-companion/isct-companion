@@ -223,17 +223,17 @@ internal fun Block(
             HorizontalDivider()
             // Choosing the checked mark again sends `class`; Core decides
             // whether that clears the mark.
-            for ((mark, value, label) in listOf(
-                Triple(SessionMark.EXAM, "exam", t("common.markAsExam")),
-                Triple(SessionMark.QUIZ, "quiz", t("common.markAsQuiz")),
-                Triple(SessionMark.CANCELLED, "cancelled", t("common.markAsCancelled")),
+            for ((mark, label) in listOf(
+                SessionMark.EXAM to t("common.markAsExam"),
+                SessionMark.QUIZ to t("common.markAsQuiz"),
+                SessionMark.CANCELLED to t("common.markAsCancelled"),
             )) {
                 DropdownMenuItem(
                     text = { Text(label) },
                     trailingIcon = { if (mark == state) Icon(Icons.Rounded.Check, null, tint = Theme.colors.accent) },
                     onClick = {
                         menu = false
-                        val committed = model.markSession(block.key, if (mark == state) "class" else value)
+                        val committed = model.markSession(block.key, if (mark == state) SessionMark.CLASS else mark)
                         scope.launch {
                             committed.join()
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)

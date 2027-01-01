@@ -28,16 +28,15 @@ impl WorkspaceEdit<'_> {
     }
 
     /// Marks a class or an exam, and returns what puts it back.
-    pub(super) fn mark_session(&self, key: &str, mark: &str) -> Result<MarkUndo, DataError> {
+    pub(super) fn mark_session(&self, key: &str, mark: SessionMark) -> Result<MarkUndo, DataError> {
         let (before, school) = (self.before, self.school);
         if exams::is_exam_key(school, key) {
             let stored = exams::effective_change(before, school, key);
-            let change = exams::marked_session_override(before, school, key, mark.parse()?)?;
+            let change = exams::marked_session_override(before, school, key, mark)?;
             self.save_exam_override(key, change)?;
             return Ok(MarkUndo::Exam(stored.map(|stored| Box::new(stored.change.clone()))));
         }
-        let mark = SessionChange::Mark(mark.parse()?);
-        let done = occurrence::session_write(before, school, key, mark)?;
+        let done = occurrence::session_write(before, school, key, SessionChange::Mark(mark))?;
         self.save_session(&done)?;
         Ok(MarkUndo::Session(Box::new(done)))
     }

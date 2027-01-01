@@ -964,10 +964,10 @@ extension AppModel {
         try? await commit(intent)
     }
 
-    /// Marks one session (`Occurrence.key`) as `exam`, `quiz`, `cancelled` or
-    /// `class` (a plain class; Core clears the mark when that is the default).
+    /// Marks one session (`Occurrence.key`); `.class` is a plain class, and
+    /// Core clears the mark when that is the default.
     /// The commit names `calendar`, which re-queries the week.
-    func markSession(_ key: String, _ mark: String) async {
+    func markSession(_ key: String, _ mark: SessionMark) async {
         // Marks commit one at a time, in the order they were tapped.
         let previous = pendingSessionMark
         let markTask = Task {
@@ -981,12 +981,12 @@ extension AppModel {
         await markTask.value
     }
 
-    private static func sessionMarkedText(_ mark: String) -> String {
+    private static func sessionMarkedText(_ mark: SessionMark) -> String {
         switch mark {
-        case "exam": "app.markedExam"
-        case "quiz": "app.markedQuiz"
-        case "cancelled": "app.markedCancelled"
-        default: "app.markedClass"
+        case .exam: "app.markedExam"
+        case .quiz: "app.markedQuiz"
+        case .cancelled: "app.markedCancelled"
+        case .class: "app.markedClass"
         }
     }
 }
@@ -1061,14 +1061,9 @@ extension AppModel {
         termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String,
         color: String?, editing: EditedRow?
     ) async -> Bool {
-        var draft: [String: Any] = [
-            "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
-        ]
-        if let color { draft["color"] = color }
-        guard let data = try? JSONSerialization.data(withJSONObject: draft),
-            let json = String(data: data, encoding: .utf8)
-        else { return false }
-        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: editing))
+        let draft = EventFields(
+            title: title, days: Data(days), startTime: startTime, endTime: endTime, room: room, color: color)
+        return await editWorkspace(.saveEvent(draft: draft, termId: termId, editing: editing))
     }
 
     /// Deletes the stored weekly event its form opened on.

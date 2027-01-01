@@ -63,6 +63,11 @@ fn rows<'a>(
     Ok(rows.iter())
 }
 
+/// What a form sends, as JSON holds it.
+fn draft<T: serde::de::DeserializeOwned>(fields: Value) -> T {
+    serde_json::from_value(fields).unwrap()
+}
+
 fn is_live(row: &Value) -> bool {
     row["deletedAt"].is_null()
 }
@@ -198,7 +203,9 @@ fn a_form_saves_only_onto_the_row_it_was_opened_on() {
     let service = service("row-revision");
     let save = |editing: Option<EditedRow>, title: &str| {
         service.apply(WorkspaceIntent::SaveEvent {
-            draft: json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            draft: draft(
+                json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            ),
             term_id: "2026-3Q".into(),
             editing,
         })
@@ -658,10 +665,10 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
     // Fields of the old one-date and conflict-toggle editor are dropped.
     let saved = service
         .apply(WorkspaceIntent::SaveEvent {
-            draft: json!({
+            draft: draft(json!({
                 "title":" Lab meeting ", "days":[3,1,3], "startTime":"13:30",
                 "endTime":"15:10", "date":"2026-10-14", "blocking":true
-            }),
+            })),
             term_id: "2026-3Q".into(),
             editing: None,
         })
@@ -677,8 +684,7 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
     assert!(colors::COURSE_PALETTE.contains(&color));
     assert_eq!(color, colors::event_color(None, "Lab meeting"));
 
-    for draft in [
-        json!({"title":"Missing required event fields"}),
+    for refused in [
         json!({"title":"No days", "days":[], "startTime":"13:30", "endTime":"15:10"}),
         json!({"title":"Day eight", "days":[8], "startTime":"13:30", "endTime":"15:10"}),
         json!({"title":"Backwards", "days":[1], "startTime":"15:10", "endTime":"13:30"}),
@@ -688,7 +694,7 @@ fn weekly_events_are_normalized_validated_atomically_and_copied() {
         let before = service.read_back().unwrap();
         let error = service
             .apply(WorkspaceIntent::SaveEvent {
-                draft,
+                draft: draft(refused),
                 term_id: "2026-3Q".into(),
                 editing: None,
             })
@@ -771,12 +777,12 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         room: room.map(Into::into),
         if_changed: false,
     };
-    let mark = |mark: &str| WorkspaceIntent::MarkSession {
-        key: second.into(),
-        mark: mark.into(),
-    };
+    let mark = |mark| WorkspaceIntent::MarkSession { key: second.into(), mark };
     // A stale exam action must never create a class override.
-    assert!(matches!(service.apply(mark("quiz")), Err(DataError::ExamUnavailable)));
+    assert!(matches!(
+        service.apply(mark(SessionMark::Quiz)),
+        Err(DataError::ExamUnavailable)
+    ));
     assert!(stored(&service.read_back().unwrap()).is_empty());
     publish(include_str!("../../tests/fixtures/schedule/earlier-exams.json"));
     let before = mutate(&service, link(first, Some(&course_id)));
@@ -886,7 +892,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
 
     // A right-click mark is one more field of the same override, so a later
     // schedule edit keeps it and marking the source kind removes it again.
-    let commit = service.commit(mark("cancelled")).unwrap();
+    let commit = service.commit(mark(SessionMark::Cancelled)).unwrap();
     let marked = service.read_back().unwrap();
     assert_eq!(view(&marked, second).status, "cancelled");
     // The desktop window hears only what the mark changed, at the commit
@@ -897,7 +903,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
     assert_eq!(view(&edited, second).mark.as_deref(), Some("cancelled"));
     // Undo puts the record back as the last mark found it: the source kind
     // drops the mark, and undoing that brings back the mark and the room.
-    mutate(&service, mark("exam"));
+    mutate(&service, mark(SessionMark::Exam));
     let undone = mutate(&service, WorkspaceIntent::UndoMarkSession { key: second.into() });
     let exam = view(&undone, second);
     assert_eq!((exam.status.as_str(), exam.room.as_str()), ("cancelled", "Mark room"));
@@ -906,7 +912,7 @@ fn exam_corrections_keep_only_changed_fields_so_source_refreshes_still_arrive() 
         .commit(WorkspaceIntent::UndoMarkSession { key: second.into() })
         .is_err());
     mutate(&service, edit_room(None));
-    let restored = mutate(&service, mark("exam"));
+    let restored = mutate(&service, mark(SessionMark::Exam));
     assert!(stored(&restored).is_empty());
     assert_eq!(view(&restored, second).status, "scheduled");
 
@@ -1427,7 +1433,9 @@ fn a_background_ingest_does_not_conflict_with_a_user_edit() {
     let service = service("ingest-revision");
     let save = |editing: Option<EditedRow>, title: &str| {
         service.apply(WorkspaceIntent::SaveEvent {
-            draft: json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            draft: draft(
+                json!({"title":title,"room":"","days":[1],"startTime":"10:00","endTime":"11:00"}),
+            ),
             term_id: "2026-3Q".into(),
             editing,
         })
@@ -1458,7 +1466,7 @@ fn calendar_exception_metadata_and_unique_date_are_core_owned() {
     let service = service("calendar-exception");
     let created = service
             .apply(WorkspaceIntent::SaveCalendarException {
-                    draft: json!({"date":"2026-10-13","type":"replacement","replacementDay":2,"label":" Tuesday classes "}),
+                    draft: draft(json!({"date":"2026-10-13","type":"replacement","replacementDay":2,"label":" Tuesday classes "})),
                     editing: None,
                 })
             .unwrap();
@@ -1469,7 +1477,7 @@ fn calendar_exception_metadata_and_unique_date_are_core_owned() {
 
     let error = service
         .apply(WorkspaceIntent::SaveCalendarException {
-            draft: json!({"date":"2026-10-13","type":"holiday","label":"Duplicate"}),
+            draft: draft(json!({"date":"2026-10-13","type":"holiday","label":"Duplicate"})),
             editing: None,
         })
         .unwrap_err();
@@ -2228,14 +2236,11 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
 
     // A quiz keeps its own room: neither the class room form nor its write
     // takes it, and both say why.
-    let mark = |mark: &str| {
-        mac.apply(WorkspaceIntent::MarkSession {
-            key: second.clone(),
-            mark: mark.into(),
-        })
-        .unwrap();
+    let mark = |mark| {
+        mac.apply(WorkspaceIntent::MarkSession { key: second.clone(), mark })
+            .unwrap();
     };
-    mark("quiz");
+    mark(SessionMark::Quiz);
     let query = app_rules::views::query::WorkspaceQuery::ClassRoom { key: second.clone() };
     let quiz = mac.read_back().unwrap();
     let refused = crate::read_models::schedule::query(&quiz.typed, &quiz.school, query)
@@ -2244,7 +2249,7 @@ fn a_class_takes_a_room_every_week_or_once_and_the_schools_comes_back() {
     assert!(refused.contains("own room"), "{refused}");
     let write = set_room(&mac, &second, "W9-324", RoomScope::Once).unwrap_err();
     assert!(write.to_string().contains("own room"), "{write}");
-    mark("class");
+    mark(SessionMark::Class);
 
     // One class alone has its own, also beside a mark, until it is set to the
     // weekly one again.
@@ -2355,7 +2360,7 @@ fn a_mark_and_its_undo_keep_the_correction_of_an_exam_the_school_renamed() {
     assert_eq!(shown(&service.read_back().unwrap()), own("exam", &key));
     let mark = WorkspaceIntent::MarkSession {
         key: renamed.clone(),
-        mark: "quiz".into(),
+        mark: SessionMark::Quiz,
     };
     assert_eq!(shown(&mutate(&service, mark)), own("quiz", &renamed));
     let undo = WorkspaceIntent::UndoMarkSession { key: renamed.clone() };
@@ -2590,10 +2595,7 @@ fn move_class_and_set_room(device: &WorkspaceService, id: &str, target_room: &st
 }
 
 fn mark_intent(key: &str, mark: SessionMark) -> WorkspaceIntent {
-    WorkspaceIntent::MarkSession {
-        key: key.into(),
-        mark: mark.as_str().into(),
-    }
+    WorkspaceIntent::MarkSession { key: key.into(), mark }
 }
 
 fn reviews(view: &ReadBack) -> Vec<occurrence::SessionReview> {
@@ -2727,12 +2729,8 @@ fn clearing_the_last_field_follows_the_published_lesson() {
     let quiz = mutate(&a, mark_intent(&key, SessionMark::Quiz));
     assert_eq!(shown_on(&quiz, &key)[0].quiz, Some(true));
     // A malformed mark must not count as a request to clear the quiz.
-    let invalid = WorkspaceIntent::MarkSession {
-        key: key.clone(),
-        mark: "Class".into(),
-    };
-    assert!(matches!(a.apply(invalid), Err(DataError::InvalidInput(_))));
-    assert_eq!(a.read_back().unwrap().seq, quiz.seq);
+    let malformed = json!({"kind": "markSession", "key": key, "mark": "Class"});
+    assert!(serde_json::from_value::<WorkspaceIntent>(malformed).is_err());
     let older = replica_of(&a);
     let cleared = mutate(&a, mark_intent(&key, SessionMark::Class));
     assert!(occurrence::person_layer(&cleared.typed, &id).is_empty());
