@@ -3,8 +3,8 @@ use crate::{
     json::{project, project_input},
     ports::DriveSignIn,
     session::unavailable,
-    types::{CloudProvider, Direction, RestorePreview, SyncState},
-    JsonValue, SdkError, Session,
+    types::{CloudProvider, Direction, ErrorCode, RestorePreview, SyncState},
+    SdkError, Session,
 };
 
 #[uniffi::export]
@@ -78,10 +78,14 @@ impl Session {
 
     /// Import a backup file: Core writes it as this device's newest edits and
     /// uploads it to every enabled cloud, where other devices merge it.
-    pub async fn import_backup(&self, document: JsonValue) -> Result<(), SdkError> {
+    pub async fn import_backup(&self, document: String) -> Result<(), SdkError> {
         self.run(move |inner| async move {
+            // A truncated file must get the same typed error as an invalid
+            // backup. UniFFI's argument conversion cannot report that code.
+            let value = serde_json::from_str(&document)
+                .map_err(|error| SdkError::new(ErrorCode::CloudFormat, error))?;
             let services = inner.sync_services.clone();
-            inner.sync.restore_document(services, document.0).await?;
+            inner.sync.restore_document(services, value).await?;
             Ok(())
         })
         .await

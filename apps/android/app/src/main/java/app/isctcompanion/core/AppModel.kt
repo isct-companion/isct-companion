@@ -414,6 +414,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                     web.refreshPages()
                     refreshAccounts()
                     readSync()
+                    backup.refresh()
                     // Only once the past-exams page read it; events carry it after.
                     if (examAccount != null) scope.launch { runCatching { examShare(ExamAction.Account) } }
                 }

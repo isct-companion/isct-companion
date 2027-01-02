@@ -228,7 +228,7 @@ impl Fixture {
                 "endTime": "11:00"
             }));
         self.session
-            .import_backup(JsonValue(document))
+            .import_backup(document.to_string())
             .await
             .unwrap();
     }
@@ -370,6 +370,36 @@ async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_ba
     assert_eq!(resolved[5].periods, vec![11, 12]);
     assert_eq!(resolved[5].start_time, "20:00");
     assert_eq!(resolved[5].end_time, "21:40");
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn a_later_lifecycle_command_waits_for_a_slow_one_even_when_it_fails() {
+    use tokio::sync::oneshot;
+    let f = Fixture::new().await;
+    let (release, waiting) = oneshot::channel();
+    let (ran, mut next) = oneshot::channel();
+    f.session
+        .queue_lifecycle(move |_| async move {
+            waiting.await.unwrap();
+            Err(SdkError::new(ErrorCode::Callback, "first command failed"))
+        })
+        .unwrap();
+    f.session
+        .queue_lifecycle(move |_| async move {
+            ran.send(()).unwrap();
+            Ok(())
+        })
+        .unwrap();
+
+    // An unrelated read is still served while the first command waits.
+    f.records(&[]).await;
+    assert!(matches!(next.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+    release.send(()).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), next)
+        .await
+        .unwrap()
+        .unwrap();
     f.finish().await;
 }
 
@@ -657,6 +687,10 @@ fn school_outcomes_project_into_the_generated_ffi_types() {
 async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
+    for invalid in ["{", "{}"] {
+        let result = f.session.import_backup(invalid.into()).await;
+        assert!(refused(&result, ErrorCode::CloudFormat), "{result:?}");
+    }
     f.import_event("restored-event", "other-device").await;
     // The journal publishes its own state around the restore; the import
     // itself is the workspace change.

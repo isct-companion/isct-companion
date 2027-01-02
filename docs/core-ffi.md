@@ -177,7 +177,9 @@ shell; background changes are coalesced to at most one event per source per
 every such event, one whose `changes` are only `freshness` included. Delivery failure does not turn that committed mutation into an operation
 failure. `importBackup` imports through the cloud journal like the desktop
 (written as this device's newest edits, then uploaded), so it and a cloud
-version restore both emit `cloudRestore`.
+version restore both emit `cloudRestore`. Pass the original text to
+`importBackup`. Malformed JSON and invalid backup documents both return
+`cloud-format` before any changes are made.
 Query results are authoritative. The `schoolSession` event carries the same
 complete, revisioned snapshot as the method `schoolSession`.
 

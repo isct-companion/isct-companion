@@ -2,7 +2,6 @@
 //! the files it hands over.
 use crate::{
     json::{project, project_input},
-    operation::on_a_blocking_thread,
     types::{
         SchoolOtpIntent, SchoolSite, SchoolWebEntry, SchoolWebPage, SchoolWebResult, Viewer,
         WorkspaceCommit,
@@ -169,11 +168,10 @@ impl Session {
             app_core::school::SchoolSite,
         ) -> Result<bool, SchoolBrowserError>,
     ) -> Result<(), SdkError> {
-        self.hand_over(move |inner| {
-            on_a_blocking_thread(move || {
-                act(&inner.core.school_browser()?, project_input(site)?)?;
-                Ok(())
-            })
-        })
+        // As with open and leave, dispatch before returning. The engine
+        // schedules any sign-in and the native view performs the navigation.
+        self.inner.check_open()?;
+        act(&self.inner.core.school_browser()?, project_input(site)?)?;
+        Ok(())
     }
 }

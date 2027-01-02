@@ -400,6 +400,7 @@ final class AppModel {
                     web.refreshPages()
                     await refreshAccounts()
                     await refreshSyncSnapshot()
+                    await backup.refresh()
                     // A missed `exam-account` event: read the account again
                     // once the past-exams page has shown it. Its own task, as
                     // an upload holds the account until it ends.

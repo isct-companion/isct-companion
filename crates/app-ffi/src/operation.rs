@@ -121,14 +121,35 @@ impl Session {
             .await
     }
 
-    /// Hands `work` to Core in call order and returns at once. A failure is
-    /// logged where it is made; the shell hears of the outcome by an event.
-    pub(crate) fn hand_over<F, Fut>(&self, work: F) -> Result<(), SdkError>
+    /// Queue a lifecycle command before spawning it. A lock taken inside
+    /// the task would order commands by their first poll, not their arrival.
+    pub(crate) fn queue_lifecycle<F, Fut>(&self, work: F) -> Result<(), SdkError>
     where
         F: FnOnce(Arc<Inner>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), SdkError>> + Send + 'static,
     {
-        self.admit(work, drop)
+        let mut tail = self
+            .inner
+            .lifecycle_tail
+            .lock()
+            .map_err(|_| SdkError::closed())?;
+        let previous = tail.take();
+        let (finished, next) = oneshot::channel();
+        self.admit(
+            move |inner| async move {
+                if let Some(previous) = previous {
+                    let _ = previous.await;
+                }
+                inner.check_open()?;
+                work(inner).await
+            },
+            move |_| {
+                // An error or panic also releases the next command.
+                let _ = finished.send(());
+            },
+        )?;
+        *tail = Some(next);
+        Ok(())
     }
 
     /// Starts `work` under an id of its own.

@@ -23,11 +23,34 @@ object NoTokens : NativeDriveTokens {
     override suspend fun accessToken(scope:String,interactive:Boolean):String = throw IllegalStateException("no account here")
     override fun signOut() {}
 }
+// A JVM has no WebView. Observe the commands at the native boundary before
+// the UI thread would enqueue them, without loading any school pages.
+private class BrowserHistory : NativeBrowser {
+    lateinit var events: BrowserEvents
+    lateinit var current: BrowserId
+    val steps = java.util.concurrent.ConcurrentLinkedQueue<BrowserAction>()
+    override fun attach(events: BrowserEvents) { this.events = events }
+    override fun ensure(browser: BrowserId, initialUrl: String) { current = browser }
+    override fun dispatch(command: BrowserCommand) {
+        if (command.action == BrowserAction.GoBack || command.action == BrowserAction.GoForward) {
+            steps.add(command.action)
+        }
+    }
+    override fun present(front: SchoolWebSurface?) {}
+    override fun ensureApart(browser: BrowserId, initialUrl: String, over: List<SchoolSite>) {}
+    override suspend fun apartCookies(browser: BrowserId) = emptyList<WebCookieRead>()
+    override fun dispose(browser: BrowserId) {}
+    override fun cover(browser: BrowserId, covered: Boolean) {}
+    override fun setLook(scripts: List<String>) {}
+    override fun shutdown() {}
+}
+
 fun main(args:Array<String>) = runBlocking {
     val directory=if(args.isNotEmpty())File(args[0]) else File(System.getProperty("java.io.tmpdir"),"isct-kotlin-${System.nanoTime()}")
     val config=SessionConfig(File(directory,"data").absolutePath,File(directory,"files").absolutePath,"1.0.0",SyncNetwork.OFFLINE,false,listOf(),listOf(),null)
     val vault=MemoryVault()
-    val session=Session.open(config,vault,null,null,PlatformPorts.Android(NoBrowser,NoTokens))
+    val browser = BrowserHistory()
+    val session=Session.open(config,vault,browser,null,PlatformPorts.Android(NoBrowser,NoTokens))
     val logs=exportApplicationLogs("smoke")
     check(logs.startsWith("smoke\n") && logs.contains("Application started")) { "Opening a session must install Core's logger" }
     val credentials=SchoolCredentials("fixture","not-a-real-password","","A".repeat(70))
@@ -54,6 +77,9 @@ fun main(args:Array<String>) = runBlocking {
     val periods=(clockResult.values.single() as WorkspaceQueryResult.TeachingPeriods).v1
     check(periods.size==6 && periods[5].periods.contentEquals(byteArrayOf(11,12)) && periods[5].startTime=="19:05" && periods[5].endTime=="20:45")
     session.exportBackup()
+    // Even truncated JSON reaches Core, so the shell can show the localized reason.
+    try { session.importBackup("{"); error("Accepted truncated backup") }
+    catch (e: SdkException) { check(e.sdkCode == ErrorCode.CLOUD_FORMAT) { "Unexpected failure $e" } }
     if(session.capabilities().ocr) {
         session.prepareScanner()
         try {session.scanMatrix(byteArrayOf(1,2,3)).value();error("Expected invalid image")}
@@ -62,6 +88,13 @@ fun main(args:Array<String>) = runBlocking {
         try {session.scanMatrix(byteArrayOf()).value();error("Expected unavailable")}
         catch(e:SdkException) { check(e.sdkCode==ErrorCode.UNAVAILABLE) { "Unexpected failure $e" } }
     }
+    val site = SchoolSite.SYLLABUS
+    session.openSchool(site, "history", SchoolWebEntry.Resume)
+    browser.events.historyChanged(browser.current, true, true)
+    session.backSchool(site)
+    session.forwardSchool(site)
+    check(browser.steps.toList() == listOf(BrowserAction.GoBack, BrowserAction.GoForward))
+    session.leaveSchool("history")
     session.suspend();session.resume()
     // A cancelled coroutine stops waiting at once; Core finishes what it admitted.
     val abandoned=launch(start=CoroutineStart.UNDISPATCHED) { session.commit(WorkspaceIntent.SetStudyProfile(2027,emptyList())) }
@@ -71,6 +104,6 @@ fun main(args:Array<String>) = runBlocking {
     try {stream.next();error("Expected closed stream")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
     session.shutdown();session.shutdown()
     try {session.commit(WorkspaceIntent.MarkTimetableReviewed);error("Expected closed")}catch(e:SdkException){ check(e.sdkCode==ErrorCode.STOPPED) { "Unexpected failure $e" } }
-    session.close();stream.close();directory.deleteRecursively()
+    session.close();stream.close();browser.events.close();directory.deleteRecursively()
     println("KOTLIN_CORE_SDK_SMOKE_PASSED")
 }
