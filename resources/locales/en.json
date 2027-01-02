@@ -1491,7 +1491,6 @@
   "syncPrompt.noRetyping": "Sync your account and password, encrypted, so you do not type them again",
   "syncStatus.couldNotUpdateSource": "Could not update {{source}}",
   "syncStatus.dataset.assignmentStatus": "Assignment status",
-  "syncStatus.dataset.courseCatalog": "Course catalog",
   "syncStatus.dataset.courseContent": "Course content",
   "syncStatus.dataset.deadlines": "Deadlines",
   "syncStatus.dataset.enrolledCourses": "Enrolled courses",

@@ -1,12 +1,15 @@
+//! The SDK as a shell uses it: a real Core over a temporary folder, with
+//! stand-ins for the ports only a phone has.
 use super::*;
 use crate::{
-    ports::{CloudObject, NativeCloud, NativeVault},
+    ports::{CloudObject, NativeCloud, NativeVault, PlatformPorts},
     types::*,
 };
 use app_core::sync;
 use serde_json::json;
 use std::{
     collections::HashMap,
+    future::Future,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
@@ -57,8 +60,32 @@ fn config(root: &std::path::Path) -> SessionConfig {
 struct Ports {
     vault: Option<Arc<dyn NativeVault>>,
     browser: Option<Arc<dyn crate::ports::NativeBrowser>>,
-    cloud: Option<Arc<dyn NativeCloud>>,
-    tokens: Option<Arc<dyn crate::ports::NativeDriveTokens>>,
+    platform: Option<PlatformPorts>,
+}
+
+/// The system sign-ins and the browser no test reaches.
+struct NoSignIn;
+#[async_trait::async_trait]
+impl crate::ports::NativeWebAuthSession for NoSignIn {
+    async fn authenticate(&self, _: String, _: String) -> Result<String, SdkError> {
+        Err(SdkError::new(ErrorCode::Cancelled, "no sign-in here"))
+    }
+    async fn cancel(&self) {}
+}
+#[async_trait::async_trait]
+impl crate::ports::NativeBrowserOpener for NoSignIn {
+    async fn open_url(&self, _: String) -> Result<(), SdkError> {
+        Err(SdkError::new(ErrorCode::Cancelled, "no browser here"))
+    }
+}
+
+/// What an iPhone brings, with `cloud` as its iCloud.
+fn iphone(cloud: Option<Arc<dyn NativeCloud>>) -> PlatformPorts {
+    PlatformPorts::Ios {
+        cloud,
+        web_auth: Arc::new(NoSignIn),
+        google_client_id: None,
+    }
 }
 
 async fn open(config: SessionConfig, ports: Ports) -> Result<Arc<Session>, SdkError> {
@@ -66,38 +93,49 @@ async fn open(config: SessionConfig, ports: Ports) -> Result<Arc<Session>, SdkEr
         config,
         ports.vault.unwrap_or_else(|| Arc::new(Vault::default())),
         ports.browser,
-        ports.cloud,
         None,
-        None,
-        None,
-        None,
-        ports.tokens,
+        ports.platform.unwrap_or_else(|| iphone(None)),
     )
     .await
 }
 
-async fn next_event(stream: &Subscription, name: &str, seconds: u64) -> Event {
-    tokio::time::timeout(std::time::Duration::from_secs(seconds), async {
+/// The first event `wanted` takes, past the ones Core sends of its own accord.
+async fn next_event<T>(stream: &Subscription, wanted: impl Fn(CoreEvent) -> Option<T>) -> T {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let StreamUpdate::Event { event } = stream.next().await.unwrap() else {
-                panic!("missing {name} event")
+            let StreamUpdate::Event { event, .. } = stream.next().await.unwrap() else {
+                panic!("the stream lost events")
             };
-            if event.name == name {
-                return event;
+            if let Some(found) = wanted(event) {
+                return found;
             }
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("timed out waiting for {name}"))
+    .expect("the event did not arrive")
+}
+
+/// What a commit changed, and how its event names it.
+struct Commit {
+    source: WorkspaceChangeSource,
+    changes: Vec<WorkspaceChange>,
+    seq: u64,
+}
+
+fn commit_event(event: CoreEvent) -> Option<Commit> {
+    match event {
+        CoreEvent::WorkspaceChanged { source, changes, seq } => {
+            Some(Commit { source, changes, seq })
+        }
+        _ => None,
+    }
 }
 
 async fn set_drive(session: &Session, on: bool) -> SyncState {
-    cloud_op(
-        session
-            .set_cloud_enabled(CloudProvider::GoogleDrive, on)
-            .unwrap(),
-    )
-    .await
+    session
+        .set_cloud_enabled(CloudProvider::GoogleDrive, on)
+        .await
+        .unwrap()
 }
 
 // Session drops its runtime on a finalizer thread. Keep the last Inner here
@@ -137,7 +175,10 @@ impl Fixture {
                 device_name: Some("Test device".into()),
                 ..config(&root)
             },
-            Ports { cloud, ..Default::default() },
+            Ports {
+                platform: Some(iphone(cloud)),
+                ..Default::default()
+            },
         )
         .await
         .unwrap();
@@ -157,40 +198,18 @@ impl Fixture {
         }
     }
     async fn query(&self, queries: Vec<WorkspaceQuery>) -> ScheduleSnapshot {
-        match self
-            .session
-            .schedule_query(queries)
-            .unwrap()
-            .await_result()
-            .await
-            .unwrap()
-        {
-            OperationResult::Schedule { snapshot } => snapshot,
-            _ => panic!("wrong schedule result"),
-        }
+        self.session.schedule_query(queries).await.unwrap()
     }
 
     async fn commit(&self, intent: WorkspaceIntent) -> Result<WorkspaceCommit, SdkError> {
-        match self.session.commit(intent)?.await_result().await? {
-            OperationResult::Committed { commit } => Ok(commit),
-            _ => panic!("wrong result"),
-        }
+        self.session.commit(intent).await
     }
     /// Core publishes only writes that change rows, so this imports the
     /// session's own backup with a weekly event the device does not have yet,
     /// as the device `by` saved it.
     async fn import_event(&self, id: &str, by: &str) {
-        let OperationResult::Text { value } = self
-            .session
-            .export_backup()
-            .unwrap()
-            .await_result()
-            .await
-            .unwrap()
-        else {
-            panic!("wrong backup result")
-        };
-        let mut document: serde_json::Value = serde_json::from_str(&value).unwrap();
+        let backup = self.session.export_backup().await.unwrap();
+        let mut document: serde_json::Value = serde_json::from_str(&backup).unwrap();
         document["tables"]["personal_events"]
             .as_array_mut()
             .unwrap()
@@ -209,9 +228,7 @@ impl Fixture {
                 "endTime": "11:00"
             }));
         self.session
-            .import_backup(JsonValue(document))
-            .unwrap()
-            .await_result()
+            .import_backup(document.to_string())
             .await
             .unwrap();
     }
@@ -222,26 +239,25 @@ impl Fixture {
             .iter()
             .any(|event| event["id"] == id)
     }
-    /// A commit of `year` Core has admitted, held until the gate is notified.
-    fn held_commit(&self, year: i32) -> (Arc<Operation>, Arc<tokio::sync::Notify>) {
+    /// A wait for a commit of `year`, which Core holds until the gate is
+    /// notified once it has admitted it.
+    fn held_commit(
+        &self,
+        year: i32,
+    ) -> (impl Future<Output = Result<u64, SdkError>> + '_, Arc<tokio::sync::Notify>) {
         let gate = Arc::new(tokio::sync::Notify::new());
         let release = gate.clone();
-        let commit = self
-            .session
-            .start(false, move |i, _| async move {
-                release.notified().await;
-                let commit = i.core.workspace.commit(
-                    app_core::workspace::WorkspaceIntent::SetStudyProfile {
-                        admission_year: Some(year),
-                        study_enrollments: Vec::new(),
-                    },
-                )?;
-                Ok(OperationResult::Committed {
-                    commit: crate::json::project(commit)?,
-                })
-            })
-            .unwrap();
-        (commit, gate)
+        let wait = self.session.run(move |inner| async move {
+            release.notified().await;
+            let commit = inner.core.workspace.commit(
+                app_core::workspace::WorkspaceIntent::SetStudyProfile {
+                    admission_year: Some(year),
+                    study_enrollments: Vec::new(),
+                },
+            )?;
+            Ok(commit.seq)
+        });
+        (wait, gate)
     }
     async fn finish(self) {
         close_session(self.session).await;
@@ -260,33 +276,23 @@ async fn commits_and_core_queries_cross_the_typed_boundary() {
     assert_eq!(f.records(&[]).await["academicProfile"]["admissionYear"], 2026);
     // Sync snapshots stream on the same channel; the mutation's own event is
     // the workspace change.
-    let event = next_event(&events, "workspace-changed", 5).await;
-    assert_eq!(event.payload.0["source"], "user-intent");
-    assert_eq!(event.payload.0["seq"], json!(committed.seq));
-    assert!(
-        event.payload.0["changes"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("settings")),
-        "{}",
-        event.payload.0
-    );
+    let told = next_event(&events, commit_event).await;
+    assert!(matches!(told.source, WorkspaceChangeSource::UserIntent));
+    assert_eq!(told.seq, committed.seq);
+    assert!(json!(told.changes)
+        .as_array()
+        .unwrap()
+        .contains(&json!("settings")));
     // The commit answers the changes its event names.
-    assert_eq!(serde_json::to_value(&committed.changes).unwrap(), event.payload.0["changes"]);
+    assert_eq!(json!(committed.changes), json!(told.changes));
     // The same intent again changes no row. Independent sync progress may
     // arrive after the mutation's event; a write that changed nothing must
     // emit no additional workspace change.
     assert!(f.commit(mutation).await.unwrap().changes.is_empty());
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(20), async {
-        loop {
-            let StreamUpdate::Event { event } = events.next().await.unwrap() else {
-                panic!("event stream ended")
-            };
-            assert_ne!(event.name, "workspace-changed");
-        }
-    })
-    .await
-    .is_err());
+    let another = next_event(&events, commit_event);
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(20), another)
+        .await
+        .is_err());
     let result = f
         .query(vec![
             WorkspaceQuery::Today {
@@ -368,31 +374,117 @@ async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_ba
 }
 
 #[tokio::test]
-async fn dropping_foreign_wait_does_not_abort_an_admitted_transaction() {
+async fn expiration_before_the_first_poll_stops_only_the_named_opportunity() {
+    use std::time::Duration;
     let f = Fixture::new().await;
-    let (op, gate) = f.held_commit(2025);
-    assert!(!op.cancel().unwrap());
-    op.detach().unwrap();
-    assert!(refused(&op.await_result().await, ErrorCode::Cancelled));
-    gate.notify_one();
-    let mut rx = op.receiver.clone();
-    while rx.borrow_and_update().is_none() {
-        rx.changed().await.unwrap();
+    // Hold the session's workers so the OS callback wins deterministically.
+    let mut release = Vec::new();
+    for _ in 0..f.session.inner.handle.metrics().num_workers() {
+        let (ready, waiting) = tokio::sync::oneshot::channel();
+        let (send, receive) = std::sync::mpsc::channel::<()>();
+        release.push(send);
+        f.session.inner.handle.spawn(async move {
+            ready.send(()).unwrap();
+            let _ = receive.recv_timeout(Duration::from_secs(5));
+        });
+        tokio::time::timeout(Duration::from_secs(3), waiting)
+            .await
+            .unwrap()
+            .unwrap();
     }
-    assert!(matches!(op.status().unwrap(), OperationStatus::Completed { .. }));
+    let begin = || {
+        f.session
+            .begin_background_opportunity("local".into(), 60, false)
+    };
+    let operation = begin().unwrap();
+    assert!(refused(&begin(), ErrorCode::InvalidInput));
+    f.session
+        .end_background_opportunity("other".into())
+        .unwrap();
+    assert!(!operation.cancellation.is_cancelled());
+    f.session
+        .end_background_opportunity("local".into())
+        .unwrap();
+    assert!(operation.cancellation.is_cancelled());
+    drop(release);
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), operation.await_result())
+            .await
+            .unwrap()
+            .unwrap(),
+        OperationResult::BackgroundOpportunity { finished: false }
+    ));
+    // Once settled, the name is free and carries no stale cancellation.
+    let next = begin().unwrap();
+    assert!(!next.cancellation.is_cancelled());
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn shutdown_stops_cancellable_work_even_after_the_shell_dropped_its_handle() {
+    let f = Fixture::new().await;
+    let (stopped, observed) = tokio::sync::oneshot::channel();
+    let operation = f
+        .session
+        .start(true, move |_, _, cancel| async move {
+            cancel.cancelled().await;
+            stopped.send(()).unwrap();
+            Err(SdkError::new(ErrorCode::Cancelled, "told to stop"))
+        })
+        .unwrap();
+    drop(operation);
+    f.session
+        .shutdown_with_timeout(std::time::Duration::from_secs(3))
+        .await
+        .unwrap();
+    observed.await.unwrap();
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn a_dropped_wait_does_not_abort_an_admitted_transaction() {
+    let f = Fixture::new().await;
+    let events = f.session.subscribe().unwrap();
+    let (wait, gate) = f.held_commit(2025);
+    // The first poll admits the work; then the shell's task is cancelled.
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(5), wait)
+        .await
+        .is_err());
+    gate.notify_one();
+    next_event(&events, commit_event).await;
     assert_eq!(f.records(&[]).await["academicProfile"]["admissionYear"], 2025);
+    f.finish().await;
+}
+
+#[tokio::test]
+async fn a_detached_operation_settles_for_its_status() {
+    let f = Fixture::new().await;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let release = gate.clone();
+    let operation = f
+        .session
+        .start(false, move |_, _, _| async move {
+            release.notified().await;
+            Ok(OperationResult::BackgroundOpportunity { finished: true })
+        })
+        .unwrap();
+    assert!(!operation.cancel().unwrap());
+    operation.detach().unwrap();
+    assert!(refused(&operation.await_result().await, ErrorCode::Cancelled));
+    assert!(matches!(operation.status().unwrap(), OperationStatus::Pending));
+    gate.notify_one();
+    let mut receiver = operation.receiver.clone();
+    receiver.wait_for(Option::is_some).await.unwrap();
+    assert!(matches!(operation.status().unwrap(), OperationStatus::Completed { .. }));
     f.finish().await;
 }
 #[tokio::test]
 async fn stream_lag_and_disposal_are_recoverable() {
     let f = Fixture::new().await;
     let stream = f.session.subscribe().unwrap();
-    for n in 0..260 {
-        f.session
-            .inner
-            .events
-            .publish("fixture", json!({"n":n}))
-            .unwrap();
+    for version in 0..260 {
+        let event = CoreEvent::CatalogChanged { year: 2026, version };
+        f.session.inner.events.publish(event).unwrap();
     }
     assert!(matches!(stream.next().await.unwrap(), StreamUpdate::SnapshotRequired { .. }));
     assert!(f.records(&[]).await.is_object());
@@ -404,9 +496,11 @@ async fn stream_lag_and_disposal_are_recoverable() {
 async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     let f = Fixture::new().await;
     let (write, gate) = f.held_commit(2024);
+    let mut write = Box::pin(write);
+    assert!(futures_util::poll!(write.as_mut()).is_pending());
     let cancellable = f
         .session
-        .start(true, |_, cancel| async move {
+        .start(true, |_, _, cancel| async move {
             cancel.cancelled().await;
             Err(SdkError::new(ErrorCode::Cancelled, "told to stop"))
         })
@@ -422,14 +516,28 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
     assert!(refused(&cancellable.await_result().await, ErrorCode::Cancelled));
     gate.notify_one();
     f.session.shutdown().await.unwrap();
-    assert!(matches!(write.await_result().await.unwrap(), OperationResult::Committed { .. }));
+    assert!(write.await.is_ok());
     // Shutdown can be repeated, and the closed session refuses new work.
     f.session.shutdown().await.unwrap();
     assert!(refused(
-        &f.session.commit(WorkspaceIntent::MarkTimetableReviewed),
+        &f.commit(WorkspaceIntent::MarkTimetableReviewed).await,
         ErrorCode::Stopped
     ));
     assert!(refused(&f.session.subscribe(), ErrorCode::Stopped));
+    assert!(refused(&f.session.app_update(), ErrorCode::Stopped));
+    assert!(refused(&f.session.set_app_update_aside("1.0.0".into()), ErrorCode::Stopped));
+    assert!(refused(&f.session.cancel_hand_in("old".into()), ErrorCode::Stopped));
+    assert!(refused(&f.session.begin_matrix_camera(), ErrorCode::Stopped));
+    assert!(refused(&f.session.suspend(), ErrorCode::Stopped));
+    assert!(refused(&f.session.resume(), ErrorCode::Stopped));
+    assert!(refused(&f.session.sync_hint(Hint::Background), ErrorCode::Stopped));
+    assert!(refused(&f.session.deadline_reached(0), ErrorCode::Stopped));
+    assert!(refused(&f.session.end_background_opportunity("old".into()), ErrorCode::Stopped));
+    assert!(refused(
+        &f.session.reset_preview(ResetRequest::Everything).await,
+        ErrorCode::Stopped
+    ));
+    assert!(refused(&f.session.reset(ResetRequest::Everything).await, ErrorCode::Stopped));
     f.finish().await;
 }
 #[tokio::test]
@@ -437,14 +545,10 @@ async fn callback_failure_and_worker_panic_settle_without_killing_the_process() 
     let f = Fixture::new().await;
     let bad = f
         .session
-        .start(false, |_, _| async move { panic!("test-only owned worker panic") })
-        .unwrap();
-    assert!(refused(&bad.await_result().await, ErrorCode::Internal));
+        .run::<(), _, _>(|_| async move { panic!("test-only owned worker panic") });
+    assert!(refused(&bad.await, ErrorCode::Internal));
     // Core still answers after the worker's panic.
-    assert!(matches!(
-        f.session.school_session().unwrap().await_result().await,
-        Ok(OperationResult::SchoolSession { .. })
-    ));
+    assert!(f.session.school_session().await.is_ok());
     f.finish().await;
 }
 #[cfg(not(feature = "ocr"))]
@@ -462,8 +566,10 @@ async fn disabled_ocr_answers_unavailable() {
     f.finish().await;
 }
 #[test]
-fn generated_contract_preserves_intents_fixed_arrays_and_unknown_payloads() {
-    let value = json!({"kind":"saveEvent","draft":{"title":"future field","unknown":{"keep":true}},"termId":"2026-3Q","editing":null});
+fn generated_contract_preserves_intents_and_fixed_arrays() {
+    let value = json!({"kind":"saveEvent","draft":{
+        "title":"Seminar","days":[2],"startTime":"18:00","endTime":"19:00","room":"W1","color":null
+    },"termId":"2026-3Q","editing":null});
     let ffi: WorkspaceIntent = serde_json::from_value(value.clone()).unwrap();
     let core: app_core::workspace::WorkspaceIntent = crate::json::project_input(ffi).unwrap();
     assert_eq!(serde_json::to_value(core).unwrap(), value);
@@ -519,16 +625,12 @@ fn a_school_session_event_crosses_the_ffi_types_unchanged() {
             tokyo_tech: unavailable,
         },
     };
-    let event = app_core::events::CoreEvent::SchoolSession(snapshot);
-    let from_event = crate::decode_school_session(JsonValue(event.payload())).unwrap();
-    assert_eq!(serde_json::to_value(from_event).unwrap(), event.payload());
-
-    let mut malformed = event.payload();
-    malformed.as_object_mut().unwrap().remove("revision");
-    assert!(refused(
-        &crate::decode_school_session(JsonValue(malformed)),
-        ErrorCode::InvalidInput
-    ));
+    let sent = json!(snapshot);
+    let told = app_core::events::CoreEvent::SchoolSession(snapshot);
+    let CoreEvent::SchoolSession { snapshot } = told.try_into().unwrap() else {
+        panic!("another event")
+    };
+    assert_eq!(json!(snapshot), sent);
 }
 
 /// The sync types are renamed for the shells (`SyncView`, `SyncNetwork`, …)
@@ -554,7 +656,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             dataset: "lms.course".into(),
             label: sync::Label {
                 key: "sync.dataset.lms.course".into(),
-                args: json!({"term": "2026-3Q"}),
+                args: [("term".into(), Some("2026-3Q".into()))].into(),
             },
             priority: sync::Priority::Interactive,
             done: 4,
@@ -567,7 +669,7 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
                 kind: "http-503".into(),
                 reason: sync::Label {
                     key: "syncStatus.failure.serverFailed".into(),
-                    args: json!({ "status": "503" }),
+                    args: [("status".into(), Some("503".into()))].into(),
                 },
                 keys_failed: 1,
                 retry_at: Some(retry),
@@ -587,9 +689,12 @@ fn sync_snapshots_and_hints_cross_the_renamed_ffi_types() {
             },
         }],
     };
-    let payload = serde_json::to_value(&snapshot).unwrap();
-    let decoded = crate::decode_sync_snapshot(crate::JsonValue(payload.clone())).unwrap();
-    assert_eq!(serde_json::to_value(&decoded).unwrap(), payload);
+    let sent = json!(snapshot);
+    let told = app_core::events::CoreEvent::SyncSnapshot(snapshot);
+    let CoreEvent::SyncSnapshot { snapshot } = told.try_into().unwrap() else {
+        panic!("another event")
+    };
+    assert_eq!(json!(snapshot), sent);
 
     let hint = Hint::Open {
         view: SyncView::Course { lms_course_id: 123 },
@@ -634,19 +739,19 @@ fn school_outcomes_project_into_the_generated_ffi_types() {
 async fn backup_import_restores_through_the_journal_without_a_cloud_store() {
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
+    for invalid in ["{", "{}"] {
+        let result = f.session.import_backup(invalid.into()).await;
+        assert!(refused(&result, ErrorCode::CloudFormat), "{result:?}");
+    }
     f.import_event("restored-event", "other-device").await;
     // The journal publishes its own state around the restore; the import
     // itself is the workspace change.
-    let event = next_event(&events, "workspace-changed", 2).await;
-    assert_eq!(event.payload.0["source"], "cloud-restore");
-    assert!(
-        event.payload.0["changes"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("events")),
-        "{}",
-        event.payload.0
-    );
+    let told = next_event(&events, commit_event).await;
+    assert!(matches!(told.source, WorkspaceChangeSource::CloudRestore));
+    assert!(json!(told.changes)
+        .as_array()
+        .unwrap()
+        .contains(&json!("events")));
     assert!(f.has_event("restored-event").await);
     f.finish().await;
 }
@@ -687,8 +792,6 @@ async fn callback_errors_keep_their_category_and_last_session_drop_releases_port
                 matrix: "A".repeat(70),
             },
         )
-        .unwrap()
-        .await_result()
         .await;
     assert!(refused(&result, ErrorCode::Callback), "{result:?}");
     drop(session);
@@ -773,14 +876,33 @@ async fn shutdown_reports_native_failure_and_rejects_retained_browser_callbacks(
 }
 #[cfg(feature = "ocr")]
 #[tokio::test]
+async fn closing_the_session_stops_a_camera_with_no_frames() {
+    let f = Fixture::new().await;
+    let camera = f.session.begin_matrix_camera().unwrap();
+    f.session
+        .shutdown_with_timeout(std::time::Duration::from_secs(3))
+        .await
+        .unwrap();
+    assert!(matches!(
+        futures_util::FutureExt::now_or_never(camera.completion()),
+        Some(Err(_))
+    ));
+    f.finish().await;
+}
+
+#[cfg(feature = "ocr")]
+#[tokio::test]
 async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usable() {
     let f = Fixture::new().await;
     let events = f.session.subscribe().unwrap();
     let operation = f.session.scan_matrix(vec![1, 2, 3]).unwrap();
     assert!(refused(&operation.await_result().await, ErrorCode::MatrixUnreadable));
     // Core's own events, such as a sync snapshot, may arrive first.
-    let event = next_event(&events, "ocr-progress", 5).await;
-    assert_eq!(event.payload.0["operationId"], operation.id());
+    let scanned = next_event(&events, |event| match event {
+        CoreEvent::OcrProgress { operation_id, .. } => Some(operation_id),
+        _ => None,
+    });
+    assert_eq!(scanned.await, operation.id());
     f.finish().await;
 }
 
@@ -824,18 +946,11 @@ impl NativeCloud for SharedRecords {
     }
 }
 
-async fn cloud_op(operation: Arc<Operation>) -> SyncState {
-    match operation.await_result().await.unwrap() {
-        OperationResult::Cloud { state } => state,
-        _ => panic!("wrong cloud result"),
-    }
-}
-
 // A background pass can already own the queue. In that case the command
 // acknowledges the request before the transfer has finished.
 async fn transfer(session: &Session, direction: Direction) {
     let events = session.subscribe().unwrap();
-    let mut state = cloud_op(session.sync_cloud(direction.clone()).unwrap()).await;
+    let mut state = session.sync_cloud(direction.clone()).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             assert!(state.providers.iter().all(|p| p.failure.is_none()), "{state:?}");
@@ -850,7 +965,7 @@ async fn transfer(session: &Session, direction: Direction) {
                 break;
             }
             events.next().await.unwrap();
-            state = cloud_op(session.cloud_state().unwrap()).await;
+            state = session.cloud_state().await.unwrap();
         }
     })
     .await
@@ -868,12 +983,10 @@ async fn sessions_sharing_one_cloud_record_load_each_others_data() {
 
     mac.import_event("mac-event", "mac").await;
     for session in [&mac.session, &phone.session] {
-        cloud_op(
-            session
-                .set_cloud_enabled(CloudProvider::Icloud, true)
-                .unwrap(),
-        )
-        .await;
+        session
+            .set_cloud_enabled(CloudProvider::Icloud, true)
+            .await
+            .unwrap();
     }
     transfer(&mac.session, Direction::Upload).await;
     transfer(&phone.session, Direction::Pull).await;
@@ -939,7 +1052,10 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
             },
             Ports {
                 vault: Some(vault.clone()),
-                tokens: Some(tokens.clone()),
+                platform: Some(PlatformPorts::Android {
+                    browser_opener: Arc::new(NoSignIn),
+                    drive_tokens: tokens.clone(),
+                }),
                 ..Default::default()
             },
         )
@@ -955,7 +1071,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     };
     let session = restart().await.unwrap();
     assert!(session.capabilities().unwrap().cloud);
-    assert_eq!(drive(&cloud_op(session.cloud_state().unwrap()).await), (false, None));
+    assert_eq!(drive(&session.cloud_state().await.unwrap()), (false, None));
 
     tokens.decline.store(true, Ordering::SeqCst);
     let declined = set_drive(&session, true).await;
@@ -974,7 +1090,7 @@ async fn drive_signs_in_through_the_token_port_and_stays_authorized_after_restar
     assert_eq!(tokens.prompts.load(Ordering::SeqCst), 3);
     assert!(state.automatic);
     // No pass of its own: the tokens here are not Google's.
-    cloud_op(session.set_cloud_automatic(false).unwrap()).await;
+    session.set_cloud_automatic(false).await.unwrap();
     close_session(session).await;
 
     // The dropped session lets go of the data folder on its own thread; a

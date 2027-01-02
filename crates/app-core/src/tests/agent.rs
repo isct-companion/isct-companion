@@ -623,6 +623,7 @@ fn workspace_tools_create_once_report_submit_files_and_follow_the_root() {
 /// course matches, and an override with periods Core cannot apply.
 fn seed_personal_schedule(fixture: &Fixture) {
     use crate::workspace::WorkspaceIntent::{EditExam, MarkSession};
+    use app_rules::schedule::occurrence::SessionMark;
     fixture.seed_offering();
     fixture.seed_calendar();
     let planned = fixture
@@ -633,11 +634,11 @@ fn seed_personal_schedule(fixture: &Fixture) {
     let key = |date: &str| format!("{course_id}-weekly-0850-1030-{date}");
     fixture.intent(MarkSession {
         key: key("2026-10-19"),
-        mark: "quiz".into(),
+        mark: SessionMark::Quiz,
     });
     fixture.intent(MarkSession {
         key: key("2026-10-26"),
-        mark: "cancelled".into(),
+        mark: SessionMark::Cancelled,
     });
     let feed =
         test_support::exams(include_str!("../../tests/fixtures/schedule/published-exams.json"));
@@ -840,6 +841,7 @@ const NOT_TOOLS: &[(&str, &[&str])] = &[
             "query.preferences",
             "query.site-style-source",
             "query.study-profile",
+            "query.departments",
             "commit.set-preferences",
             "commit.update-settings",
             "commit.set-study-profile",
@@ -998,6 +1000,23 @@ fn an_agent_changes_the_schedule_by_what_it_read() {
         (
             "save_calendar_exception",
             json!({"draft": {"date": "2026-12-01", "type": "day-off", "label": "X"}}),
+        ),
+        // The app's own forms may send a field Core does not know; an agent
+        // is told, as far down as it goes.
+        (
+            "save_calendar_exception",
+            json!({"draft": {"date": "2026-12-01", "type": "break", "label": "X", "note": "Y"}}),
+        ),
+        (
+            "save_intensive_schedule",
+            json!({"courseId": course["id"], "draft": {"from": "2026-10-20", "to": "2026-10-20",
+                "periods": [1, 2], "days": [{"date": "2026-10-20", "periods": [1, 2], "room": "W1"}]}}),
+        ),
+        // Such a day would be stored and never show.
+        (
+            "save_intensive_schedule",
+            json!({"courseId": course["id"], "draft": {"from": "2026-10-20", "to": "2026-10-20",
+                "periods": [1, 2], "days": [{"date": "2026-10-20"}]}}),
         ),
         // Periods the timetable cannot read would leave no timetable at all.
         (

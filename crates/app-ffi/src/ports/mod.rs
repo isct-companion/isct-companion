@@ -4,6 +4,7 @@ mod browser;
 mod browser_auth;
 mod cloud_storage;
 mod google_drive;
+mod platform;
 mod vault;
 mod web_cookies;
 
@@ -20,6 +21,7 @@ pub(crate) use cloud_storage::{cloud_stores, NoCloud};
 pub use cloud_storage::{cloudkit_record, CloudKitRecord, CloudObject, NativeCloud};
 pub use google_drive::NativeDriveTokens;
 pub(crate) use google_drive::{DriveAuth, DriveSignIn};
+pub use platform::PlatformPorts;
 pub(crate) use vault::Vault;
 pub use vault::{vault_item, NativeVault, VaultItem};
 pub(crate) use web_cookies::WebCookies;

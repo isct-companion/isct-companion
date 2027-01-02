@@ -72,6 +72,7 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolBrowserHost
 import app.isctcompanion.core.SchoolSite
+import app.isctcompanion.core.SyncSource
 import app.isctcompanion.core.SyncState
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.widgets.AssignmentsWidgetReceiver
@@ -225,13 +226,13 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
             val science = accountName(SchoolAuthProfile.SCIENCE)
             AccountRow(
                 SchoolAuthProfile.SCIENCE, science, model.credentials?.science, model.sessions?.science,
-                model.syncSource("lms")?.lastUpdated,
+                model.syncSource(SyncSource.LMS)?.lastUpdated,
             ) { open(SettingsPage.Account(SchoolAuthProfile.SCIENCE)) }
             RowDivider(inset = 36.dp)
             val tokyoTech = accountName(SchoolAuthProfile.TOKYO_TECH)
             AccountRow(
                 SchoolAuthProfile.TOKYO_TECH, tokyoTech, model.credentials?.tokyoTech, model.sessions?.tokyoTech,
-                model.syncSource("kyomu")?.lastUpdated,
+                model.syncSource(SyncSource.KYOMU)?.lastUpdated,
             ) { open(SettingsPage.Account(SchoolAuthProfile.TOKYO_TECH)) }
         }
         Card(Modifier.padding(top = Theme.space8)) {

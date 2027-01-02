@@ -1,8 +1,8 @@
 //! One foreground campus Wi-Fi sign-in over the Wi-Fi the phone selects. Core
 //! runs it (`campus_wifi::connect`); the native callbacks here are its ports.
 #[cfg(any(target_os = "ios", target_os = "android"))]
-use crate::{error::coded, OperationResult};
-use crate::{Operation, SdkError, Session};
+use crate::error::coded;
+use crate::{SdkError, Session};
 #[cfg(target_os = "android")]
 use app_core::campus_wifi::WifiHttp;
 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -192,20 +192,21 @@ impl WifiPorts for AndroidWifi {
 
 #[cfg(any(target_os = "ios", target_os = "android"))]
 impl Session {
-    fn campus_wifi(
+    async fn campus_wifi(
         &self,
         wifi: impl WifiPorts + Send + 'static,
         progress: Arc<dyn NativeWifiProgress>,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.start(false, move |inner, _| async move {
+    ) -> Result<CampusWifiOutcome, SdkError> {
+        self.run(move |inner| async move {
             let step = |step: campus_wifi::Step| progress.show(step.copy_key().into());
             // Phones never leave ScienceTokyoX: it needs no sign-in.
             let outcome = campus_wifi::connect(&wifi, inner.core.auth.clone(), false, step)
                 .await
                 .map_err(|error| coded(&error))?;
             log::info!("[campus-wifi] {outcome:?}");
-            Ok(OperationResult::CampusWifi { outcome })
+            Ok(outcome)
         })
+        .await
     }
 }
 
@@ -213,19 +214,19 @@ impl Session {
 impl Session {
     /// Network.framework supplies the phone's physical Wi-Fi interface; `join`
     /// brings the phone onto ScienceTokyo when it is on neither campus network.
-    pub fn campus_wifi_on_interface(
+    pub async fn campus_wifi_on_interface(
         &self,
         interface: Option<String>,
         join: Arc<dyn NativeWifiJoin>,
         progress: Arc<dyn NativeWifiProgress>,
-    ) -> Result<Arc<Operation>, SdkError> {
+    ) -> Result<CampusWifiOutcome, SdkError> {
         #[cfg(target_os = "ios")]
         {
             let wifi = AppleWifi {
                 interface: std::sync::Mutex::new(interface.unwrap_or_default()),
                 join,
             };
-            self.campus_wifi(wifi, progress)
+            self.campus_wifi(wifi, progress).await
         }
         #[cfg(not(target_os = "ios"))]
         {
@@ -236,14 +237,14 @@ impl Session {
 
     /// `wifi` keeps ScienceTokyo when the phone is on neither campus network,
     /// then Core waits for the phone to move onto it.
-    pub fn campus_wifi_sign_in(
+    pub async fn campus_wifi_sign_in(
         &self,
         wifi: Arc<dyn NativeAndroidWifi>,
         progress: Arc<dyn NativeWifiProgress>,
-    ) -> Result<Arc<Operation>, SdkError> {
+    ) -> Result<CampusWifiOutcome, SdkError> {
         #[cfg(target_os = "android")]
         {
-            self.campus_wifi(AndroidWifi(wifi), progress)
+            self.campus_wifi(AndroidWifi(wifi), progress).await
         }
         #[cfg(not(target_os = "android"))]
         {

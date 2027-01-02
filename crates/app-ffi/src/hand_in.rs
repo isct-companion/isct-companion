@@ -1,5 +1,5 @@
 //! A phone supplies only its current selection; Core owns the draft request.
-use crate::{Operation, OperationResult, SdkError, Session};
+use crate::{SdkError, Session};
 use std::sync::Arc;
 
 #[derive(uniffi::Object)]
@@ -44,24 +44,33 @@ pub struct UploadMessages {
     pub file_too_large: String,
 }
 
+/// The draft page to show, and word of how the LMS takes the files there.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct PreparedHandIn {
+    /// Names it to `cancel_hand_in`.
+    pub id: String,
+    pub url: String,
+    pub receipt: Arc<UploadReceipt>,
+}
+
 #[uniffi::export]
 impl Session {
     /// Queues the selected files for the current assignment's LMS draft page.
-    pub fn prepare_hand_in(
+    pub async fn prepare_hand_in(
         &self,
         assignment_id: String,
         files: Vec<SharedFile>,
         messages: UploadMessages,
-    ) -> Result<Arc<Operation>, SdkError> {
-        self.blocking(move |i| {
+    ) -> Result<PreparedHandIn, SdkError> {
+        self.run_blocking(move |inner| {
             let paths = files
                 .into_iter()
                 .map(|file| (std::path::PathBuf::from(file.path), file.name))
                 .collect();
-            let browser = i.core.school_browser()?;
+            let browser = inner.core.school_browser()?;
             let upload = app_core::hand_in::prepare_assignment_submission(
                 &browser,
-                &i.core.store,
+                &inner.core.store,
                 &assignment_id,
                 paths,
                 app_core::hand_in::SubmissionMessages {
@@ -73,15 +82,17 @@ impl Session {
                     file_too_large: messages.file_too_large,
                 },
             )?;
-            Ok(OperationResult::DraftUpload {
+            Ok(PreparedHandIn {
                 id: upload.id.clone(),
                 url: upload.url.clone(),
                 receipt: Arc::new(UploadReceipt(upload)),
             })
         })
+        .await
     }
 
     pub fn cancel_hand_in(&self, id: String) -> Result<(), SdkError> {
+        self.inner.check_open()?;
         self.inner.core.school_browser()?.cancel_submission(&id);
         Ok(())
     }

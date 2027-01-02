@@ -18,6 +18,7 @@ use crate::schedule::tasks::{
     deadline_view, task_view, AssignmentState, TaskDeadlineView, TaskView,
 };
 use crate::schedule::{calendar, class_room};
+use crate::school::departments::DepartmentView;
 use crate::school::site::SchoolSite;
 use crate::views::assignment_board::{assignment_board, AssignmentBoard};
 use crate::views::course_content::{class_days, course_content, ClassDaysView, CourseContent};
@@ -201,6 +202,9 @@ pub enum WorkspaceQuery {
     SiteStyleSource { site: SchoolSite },
     /// The study history the phones' study-profile screen edits.
     StudyProfile,
+    /// The departments of the syllabus to choose one's own from, named in the
+    /// content language.
+    Departments,
 }
 
 /// Dated agendas: courses and everything else placed on a day.
@@ -247,7 +251,8 @@ impl WorkspaceQuery {
             Self::Records { .. }
             | Self::Preferences
             | Self::SiteStyleSource { .. }
-            | Self::StudyProfile => &[Settings],
+            | Self::StudyProfile
+            | Self::Departments => &[Settings],
             Self::EventCheck { .. }
             | Self::CourseCheck { .. }
             | Self::ValidateAcademicProfile { .. } => &[],
@@ -417,6 +422,7 @@ pub enum WorkspaceQueryResult {
     Preferences(Preferences),
     SiteStyleSource(SiteStyleSource),
     StudyProfile(StudyProfileView),
+    Departments(Vec<DepartmentView>),
 }
 
 impl WorkspaceQueryResult {
@@ -576,5 +582,8 @@ pub fn query(
             Answer::SiteStyleSource(preferences::site_style_source(workspace, site)?)
         }
         Query::StudyProfile => Answer::StudyProfile(preferences::study_profile(workspace)),
+        Query::Departments => {
+            Answer::Departments(DepartmentView::all(workspace.settings.language()))
+        }
     })
 }

@@ -36,7 +36,7 @@ class AppUpdater(private val context: Context) {
     suspend fun check(session: Session) {
         checking = true
         try {
-            session.checkAppUpdate().value()
+            session.checkAppUpdate()
         } catch (_: SdkException) {
             // Core reports a failed check in `checkFailed`.
         } finally {

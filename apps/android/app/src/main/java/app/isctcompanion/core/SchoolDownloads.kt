@@ -37,8 +37,7 @@ class SchoolDownloads(private val context: Context, private val feedback: (Strin
         openInApp: (File, String, Viewer) -> Unit,
     ) {
         val file = try {
-            val result = session.saveSchoolFile(url, referer, contentDisposition, mimeType, staging.absolutePath).value()
-            (result as? OperationResult.SchoolFile)?.file
+            session.saveSchoolFile(url, referer, contentDisposition, mimeType, staging.absolutePath)
         } catch (failure: SdkException) {
             return feedback(AppModel.describe(failure))
         }
@@ -53,7 +52,6 @@ class SchoolDownloads(private val context: Context, private val feedback: (Strin
                 shown?.let { openInApp(it, file.name, file.viewer) }
             }
             is SchoolFile.External -> openExternal(Uri.parse(file.url))
-            null -> feedback(t("lmsFile.theFileCouldNotBeDownloaded"))
         }
     }
 

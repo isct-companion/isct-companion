@@ -146,7 +146,7 @@ fn shell_event_names_and_payloads_follow_the_wire_contract() {
                             kind: "http-503".into(),
                             reason: Label {
                                 key: "syncStatus.failure.serverFailed".into(),
-                                args: json!({"status":"503"}),
+                                args: [("status".into(), Some("503".into()))].into(),
                             },
                             keys_failed: 1,
                             retry_at: Some(retry_at),

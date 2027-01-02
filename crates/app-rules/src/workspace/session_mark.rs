@@ -1,5 +1,4 @@
 //! What a class session is.
-use crate::error::RuleError;
 use crate::workspace::or_newer::Named;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ts")]
@@ -33,18 +32,5 @@ impl SessionMark {
 impl Named for SessionMark {
     fn name(self) -> &'static str {
         self.as_str()
-    }
-}
-
-impl std::str::FromStr for SessionMark {
-    type Err = RuleError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        use serde::de::value::{Error, StrDeserializer};
-        Self::deserialize(StrDeserializer::<Error>::new(value)).map_err(|_| {
-            RuleError::InvalidInput(
-                "Mark a session as an exam, a quiz, cancelled or a normal class.".into(),
-            )
-        })
     }
 }

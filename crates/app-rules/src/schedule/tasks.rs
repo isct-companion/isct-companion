@@ -41,6 +41,17 @@ pub struct CountdownComponent {
     pub count: u32,
 }
 
+/// How near a deadline is: past, within a day, within three days, or further.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum CountdownTone {
+    Past,
+    Urgent,
+    Soon,
+    Normal,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -48,7 +59,7 @@ pub struct TaskDeadlineView {
     pub at: String,
     pub state: DeadlineState,
     pub units: Vec<CountdownComponent>,
-    pub countdown_tone: String,
+    pub countdown_tone: CountdownTone,
     pub next_change_at: Option<String>,
 }
 
@@ -595,13 +606,13 @@ pub(crate) fn deadline_view(
             .map(|at| at.with_timezone(due.offset()))
     };
     let tone = if elapsed {
-        "past"
+        CountdownTone::Past
     } else if seconds < 86_400 {
-        "urgent"
+        CountdownTone::Urgent
     } else if seconds < 259_200 {
-        "soon"
+        CountdownTone::Soon
     } else {
-        "normal"
+        CountdownTone::Normal
     };
     TaskDeadlineView {
         at: due.to_rfc3339(),
@@ -611,7 +622,7 @@ pub(crate) fn deadline_view(
             DeadlineState::Remaining
         },
         units,
-        countdown_tone: tone.into(),
+        countdown_tone: tone,
         next_change_at: next.map(|at| at.to_utc().to_rfc3339()),
     }
 }

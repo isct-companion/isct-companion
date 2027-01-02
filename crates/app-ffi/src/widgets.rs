@@ -1,7 +1,7 @@
 //! The mobile main app's snapshot storage and system reload port.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crate::{Operation, OperationResult, SdkError, Session};
+use crate::{SdkError, Session};
 use app_core::{
     ports::{WidgetError, WidgetPort},
     views::{WidgetDestination, WidgetKind, WidgetRoute as CoreRoute},
@@ -94,7 +94,8 @@ impl Session {
         Ok(())
     }
 
-    pub fn widget_route(&self, url: String) -> Result<Arc<Operation>, SdkError> {
+    /// What the widget link `url` opens, as the records are now.
+    pub async fn widget_route(&self, url: String) -> Result<WidgetRoute, SdkError> {
         let destination = url::Url::parse(&url)
             .ok()
             .as_ref()
@@ -102,10 +103,7 @@ impl Session {
             .ok_or_else(|| {
                 SdkError::new(crate::types::ErrorCode::InvalidInput, "Invalid widget destination")
             })?;
-        self.blocking(move |inner| {
-            Ok(OperationResult::WidgetRoute {
-                route: inner.core.widget_route(destination)?.into(),
-            })
-        })
+        self.run_blocking(move |inner| Ok(inner.core.widget_route(destination)?.into()))
+            .await
     }
 }

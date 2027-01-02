@@ -85,6 +85,7 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.SourceView
 import app.isctcompanion.core.SyncScope
+import app.isctcompanion.core.SyncSource
 import app.isctcompanion.core.CampusMapIntent
 import app.isctcompanion.core.CampusMapOpening
 import app.isctcompanion.core.CampusMapScene
@@ -227,7 +228,7 @@ fun CampusMapScreen(room: String?) {
         if (scene != null) intents.trySend(scene.dataHash to intent)
     }
 
-    LaunchedEffect(page, model.contentRevision, model.syncSource("references")?.lastUpdated) {
+    LaunchedEffect(page, model.contentRevision, model.syncSource(SyncSource.REFERENCES)?.lastUpdated) {
         if (load == MapLoad.Missing) load = MapLoad.Loading else send(CampusMapIntent.Refresh)
     }
 
@@ -442,7 +443,7 @@ fun CampusMapScreen(room: String?) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                     MapLoad.Missing -> Notice(
-                        t("campusMap.unavailable"), missingText(model.syncSource("references"), downloading),
+                        t("campusMap.unavailable"), missingText(model.syncSource(SyncSource.REFERENCES), downloading),
                         t("campusMap.download"),
                     ) {
                         downloading = true

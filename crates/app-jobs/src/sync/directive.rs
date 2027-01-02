@@ -11,13 +11,14 @@ use std::sync::Arc;
 use tokio::sync::watch;
 
 impl PlanEngine {
-    /// Ignore early callbacks from a timer the shell has since rearmed.
+    /// Ignore early callbacks and timers the shell has since replaced.
     pub fn deadline_reached(&self, revision: u64) -> bool {
         self.ensure_started();
         {
             let mut state = self.0.state.guard();
             let now = app_infra::clock::now();
-            if self.0.directive.borrow().at.is_none_or(|at| at > now) {
+            let current = self.0.directive.borrow();
+            if current.revision != revision || current.at.is_none_or(|at| at > now) {
                 return false;
             }
             state.last_deadline_wake = Some(now);

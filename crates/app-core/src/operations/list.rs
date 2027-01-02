@@ -4,7 +4,7 @@ use super::{
     from_type::{in_folder, on_core, variants},
     Level, Operation,
 };
-use crate::{reset::ResetScope, workspace::WorkspaceIntent};
+use crate::{reset::ResetScope, workspace::GivenIntent};
 use app_local::{
     backup::BackupService,
     files::notes::{section_folder, CourseFolder},
@@ -39,12 +39,8 @@ fn queries() -> Vec<Operation> {
 }
 
 fn changes() -> Vec<Operation> {
-    variants("commit", Level::Local, |core, _, intent: WorkspaceIntent| {
-        async move {
-            super::check_draft(&intent)?;
-            core.workspace.commit(intent).map_err(coded)
-        }
-        .boxed()
+    variants("commit", Level::Local, |core, _, GivenIntent(intent)| {
+        async move { core.workspace.commit(intent).map_err(coded) }.boxed()
     })
 }
 

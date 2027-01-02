@@ -1,14 +1,13 @@
 //! The person's weekly events.
 use super::*;
-use app_rules::workspace::checks::read_draft;
 use app_rules::workspace::colors::event_color;
-use app_rules::workspace::contracts::PersonalEvent;
+use app_rules::workspace::contracts::{PersonalEvent, SyncMeta};
 
 impl WorkspaceEdit<'_> {
     /// Saves the event editor.
     pub(super) fn save_event_form(
         &self,
-        draft: &Value,
+        draft: EventFields,
         term_id: String,
         editing: Option<&EditedRow>,
     ) -> Result<(), DataError> {
@@ -16,8 +15,7 @@ impl WorkspaceEdit<'_> {
         if let Some(editing) = editing {
             edited_row(&self.before.events, "events", editing)?;
         }
-        let event = event_of_form(draft, term_id)?;
-        self.save_event(event, editing)?;
+        self.save_event(draft.into_event(term_id), editing)?;
         Ok(())
     }
 
@@ -70,15 +68,19 @@ impl WorkspaceEdit<'_> {
     }
 }
 
-/// The event the editor describes. Text that is no room is none.
-fn event_of_form(draft: &Value, term_id: String) -> Result<PersonalEvent, DataError> {
-    let mut fields = json!({
-        "kind": "event",
-        "termId": term_id,
-        "room": draft["room"].as_str().unwrap_or_default(),
-    });
-    for key in ["title", "days", "startTime", "endTime", "color"] {
-        fields[key] = draft[key].clone();
+impl EventFields {
+    fn into_event(self, term_id: String) -> PersonalEvent {
+        PersonalEvent {
+            // The write gives it its id and revision.
+            meta: SyncMeta::default(),
+            kind: "event".into(),
+            term_id,
+            title: self.title,
+            room: self.room.unwrap_or_default(),
+            days: self.days,
+            start_time: self.start_time,
+            end_time: self.end_time,
+            color: self.color,
+        }
     }
-    Ok(read_draft("personal_events", fields)?)
 }

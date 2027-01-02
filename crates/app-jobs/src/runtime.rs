@@ -2,9 +2,10 @@
 use crate::cloud::CloudSlot;
 use crate::school::Hint;
 use crate::sync::PlanHints;
+use app_infra::lock::Guarded;
 use app_infra::tasks::{RuntimeTaskError, RuntimeTasks};
 use app_rules::error::{Coded, ErrorCode};
-use std::future::Future;
+use std::{future::Future, sync::Mutex};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
@@ -34,7 +35,8 @@ pub struct CoreRuntime {
     cloud: CloudSlot,
     pub downloads: app_school::files::downloads::Downloader,
     tasks: RuntimeTasks,
-    lifecycle: tokio::sync::Mutex<()>,
+    // Only a planner fact or closing admission happens under this lock.
+    lifecycle: Mutex<()>,
 }
 
 impl CoreRuntime {
@@ -44,7 +46,7 @@ impl CoreRuntime {
             cloud: CloudSlot::default(),
             downloads: app_school::files::downloads::Downloader::default(),
             tasks: RuntimeTasks::default(),
-            lifecycle: tokio::sync::Mutex::new(()),
+            lifecycle: Mutex::new(()),
         }
     }
 
@@ -90,13 +92,13 @@ impl CoreRuntime {
         self.tasks.run(work).await
     }
 
-    pub async fn suspend(&self) {
-        let _lifecycle = self.lifecycle.lock().await;
+    pub fn suspend(&self) {
+        let _lifecycle = self.lifecycle.guard();
         self.plan.send(Hint::Suspend);
     }
 
-    pub async fn resume(&self) {
-        let _lifecycle = self.lifecycle.lock().await;
+    pub fn resume(&self) {
+        let _lifecycle = self.lifecycle.guard();
         if self.tasks.is_closed() {
             return;
         }
@@ -105,7 +107,7 @@ impl CoreRuntime {
 
     pub async fn shutdown(&self) {
         {
-            let _lifecycle = self.lifecycle.lock().await;
+            let _lifecycle = self.lifecycle.guard();
             self.tasks.close();
         }
         let cloud = async {

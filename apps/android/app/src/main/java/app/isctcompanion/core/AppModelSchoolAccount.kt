@@ -7,9 +7,9 @@ import app.isctcompanion.design.t
  * outcome saved nothing. */
 internal suspend fun AppModel.connect(profile: SchoolAuthProfile, credentials: SchoolCredentials): SchoolConnectOutcome? {
     val session = session ?: return null
-    val value = session.connectSchool(profile, credentials).value()
+    val outcome = session.connectSchool(profile, credentials)
     refreshAccounts()
-    return (value as? OperationResult.SchoolConnect)?.outcome
+    return outcome
 }
 
 /** Retry on an account Core holds (`refused`, `needs-web`) or waits on
@@ -17,20 +17,19 @@ internal suspend fun AppModel.connect(profile: SchoolAuthProfile, credentials: S
  * once in front; the credentials stay as they are. */
 internal suspend fun AppModel.retrySchool(profile: SchoolAuthProfile) {
     val session = session ?: return
-    (session.retrySchool(profile).value() as? OperationResult.SchoolSession)?.let { applySchool(it.snapshot) }
+    applySchool(session.retrySchool(profile))
 }
 
 internal suspend fun AppModel.schoolOtpCode(): SchoolOtpCode? {
     val session = session ?: return null
-    return (session.schoolOtpCode().value() as? OperationResult.CurrentSchoolOtp)?.snapshot
+    return session.schoolOtpCode()
 }
 
 /** A saved secret in plain text, once the phone confirmed its owner
  * ([OwnerCheck]); throws [ErrorCode.CANCELLED] when the prompt was closed. */
 internal suspend fun AppModel.readSavedSecret(secret: SavedSecret): String {
     val session = session ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "saved secret")
-    return (session.readSavedSecret(secret).value() as? OperationResult.Text)?.value
-        ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "saved secret")
+    return session.readSavedSecret(secret)
 }
 
 /** Whether this build can read a Matrix card (arm64; not the x86_64 emulator). */
@@ -48,7 +47,7 @@ internal fun AppModel.beginMatrixCamera(): MatrixCameraSession =
 internal suspend fun AppModel.deleteCredentials(profile: SchoolAuthProfile) {
     val session = session ?: return
     try {
-        session.deleteCredentials(profile).value()
+        session.deleteCredentials(profile)
     } finally {
         refreshAccounts()
     }

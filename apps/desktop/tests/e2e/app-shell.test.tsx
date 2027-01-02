@@ -1585,7 +1585,7 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
     [],
     [
       {
-        ...source('catalog'),
+        ...source('lms'),
         failure: {
           kind: 'http-503',
           reason: {
@@ -1598,19 +1598,19 @@ it("sends Core the hints the rail's status menu, an opened page and a page refre
         },
         retry: {
           scopes: [
-            { kind: 'catalog', year: 2024 },
-            { kind: 'catalog', year: 2026 },
+            { kind: 'course', lmsCourseId: 12 },
+            { kind: 'course', lmsCourseId: 34 },
           ],
         },
       },
     ]
   )
-  await choose(await openMenu(), "the catalog failure's Retry", retry)
+  await choose(await openMenu(), "the source failure's Retry", retry)
   await until(() =>
     expect(hints()).toEqual(
       expect.arrayContaining([
-        { kind: 'refresh', scope: { kind: 'catalog', year: 2024 } },
-        { kind: 'refresh', scope: { kind: 'catalog', year: 2026 } },
+        { kind: 'refresh', scope: { kind: 'course', lmsCourseId: 12 } },
+        { kind: 'refresh', scope: { kind: 'course', lmsCourseId: 34 } },
       ])
     )
   )

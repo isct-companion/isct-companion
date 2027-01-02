@@ -1,3 +1,4 @@
+import type { IntensiveDraft } from '@app/generated/persistence'
 import type {
   Course,
   InstructionLanguage,
@@ -22,8 +23,6 @@ export interface CourseDraft {
   url?: string
   meetings?: Meeting[]
 }
-
-export type IntensiveDraft = Pick<IntensiveSchedule, 'from' | 'to' | 'periods' | 'days'>
 
 /** What a person does to the courses on their timetable, and to its quarters.
  * Each resolves once Core stored it; the caller shows a failure (`attempt`). */

@@ -3,11 +3,11 @@
 use super::*;
 use app_rules::freshness::reference;
 use app_rules::schedule::lesson_plan;
-use app_rules::workspace::checks::read_draft;
 use app_rules::workspace::contracts::{
-    AssignmentMark, IntensiveSchedule, LessonMark, Subscription, SyncMeta,
+    AssignmentMark, ExceptionType, IntensiveDay, IntensiveSchedule, LessonMark, Subscription,
+    SyncMeta,
 };
-use app_rules::workspace::records::string;
+use drafts::{ExceptionKind, IntensiveDayDraft};
 
 /// The most lesson marks a course keeps: two quarters of classes twice a
 /// week, with room to spare; the oldest go first.
@@ -16,10 +16,10 @@ const LESSON_MARKS: usize = 60;
 impl WorkspaceEdit<'_> {
     pub(super) fn save_calendar_exception(
         &self,
-        draft: Value,
+        draft: CalendarExceptionDraft,
         editing: Option<&EditedRow>,
     ) -> Result<(), DataError> {
-        let mut exception = exception_of_form(draft)?;
+        let mut exception = draft.into_exception()?;
 
         let edited = editing.map(|editing| &editing.id);
         let mut others = self
@@ -62,7 +62,7 @@ impl WorkspaceEdit<'_> {
     pub(super) fn save_intensive(
         &self,
         course_id: &str,
-        draft: Value,
+        draft: IntensiveDraft,
         editing: Option<&EditedRow>,
     ) -> Result<(), DataError> {
         self.course(course_id)?;
@@ -73,11 +73,8 @@ impl WorkspaceEdit<'_> {
             return Err(DataError::conflict("this course's intensive dates were set elsewhere"));
         }
 
-        let mut draft = draft;
-        let fields = object_mut(&mut draft, "record draft")?;
-        fields.insert("id".into(), id_for(schedules, "intensiveSchedules", editing)?.into());
-        fields.insert("courseId".into(), course_id.into());
-        let schedule: IntensiveSchedule = read_draft("intensive_schedules", draft)?;
+        let mut schedule = draft.into_schedule(course_id);
+        schedule.meta.id = id_for(schedules, "intensiveSchedules", editing)?;
         self.write.save(&schedule)?;
         Ok(())
     }
@@ -154,28 +151,57 @@ impl WorkspaceEdit<'_> {
     }
 }
 
-/// The exception the editor describes.
-fn exception_of_form(mut draft: Value) -> Result<CalendarException, DataError> {
-    let date = string(&draft, "date")?;
-    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-        .map_err(|_| DataError::from("calendar exception date is invalid"))?;
-    let label = string(&draft, "label")?.trim().to_owned();
-    if label.is_empty() {
-        return Err("calendar exception label is required".into());
-    }
-    let replacement = match string(&draft, "type")? {
-        "replacement" => true,
-        "no-class" | "holiday" | "break" => false,
-        _ => return Err("calendar exception type is invalid".into()),
-    };
-    let day = draft["replacementDay"].as_u64();
-    if replacement && !day.is_some_and(|day| (1..=7).contains(&day)) {
-        return Err("replacement day must be within 1..7".into());
-    }
+impl CalendarExceptionDraft {
+    fn into_exception(self) -> Result<CalendarException, DataError> {
+        chrono::NaiveDate::parse_from_str(&self.date, "%Y-%m-%d")
+            .map_err(|_| DataError::from("calendar exception date is invalid"))?;
+        let label = self.label.trim();
+        if label.is_empty() {
+            return Err("calendar exception label is required".into());
+        }
+        let replacement_day = match self.kind {
+            ExceptionKind::Replacement => {
+                let day = self.replacement_day.filter(|day| (1..=7).contains(day));
+                Some(day.ok_or("replacement day must be within 1..7")?)
+            }
+            ExceptionKind::NoClass | ExceptionKind::Holiday | ExceptionKind::Break => None,
+        };
 
-    draft["label"] = label.into();
-    if !replacement {
-        draft["replacementDay"] = Value::Null;
+        Ok(CalendarException {
+            meta: SyncMeta::default(),
+            label: label.to_owned(),
+            date: self.date,
+            exception_type: ExceptionType::from(self.kind).into(),
+            replacement_day,
+        })
     }
-    Ok(read_draft("calendar_exceptions", draft)?)
+}
+
+impl From<ExceptionKind> for ExceptionType {
+    fn from(kind: ExceptionKind) -> Self {
+        match kind {
+            ExceptionKind::NoClass => Self::NoClass,
+            ExceptionKind::Holiday => Self::Holiday,
+            ExceptionKind::Break => Self::Break,
+            ExceptionKind::Replacement => Self::Replacement,
+        }
+    }
+}
+
+impl IntensiveDraft {
+    fn into_schedule(self, course_id: &str) -> IntensiveSchedule {
+        let day = |IntensiveDayDraft { date, periods }| IntensiveDay {
+            date,
+            periods: periods.map(<(u8, u8)>::from),
+        };
+        IntensiveSchedule {
+            meta: SyncMeta::default(),
+            course_id: course_id.to_owned(),
+            from: self.from,
+            to: self.to,
+            periods: self.periods.into(),
+            days: Some(self.days.into_iter().map(day).collect()),
+            room: self.room,
+        }
+    }
 }

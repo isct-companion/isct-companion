@@ -1170,9 +1170,9 @@ const yearSelect = (pane: HTMLElement) =>
 const departmentSelect = (pane: HTMLElement) =>
   pane.querySelector<HTMLButtonElement>('[data-setting="department"] [role="combobox"]')!
 
-/** The syllabus departments as Core's finder page names them, in English
+/** The syllabus departments as Core names them, in English
  * (the suite's content language). */
-const finderDepartments = () =>
+const departments = () =>
   (
     JSON.parse(readRepoFile('crates/app-rules/src/school/departments.json')) as {
       id: string
@@ -1198,11 +1198,7 @@ async function mountStudy(
     workspace,
     handle: options.handle,
     apply: options.apply,
-    finder: () => ({
-      context: { departments: finderDepartments() },
-      reads: ['settings'],
-      seq: 0,
-    }),
+    queries: { departments },
   })
   app = mounted
   await until(() => {

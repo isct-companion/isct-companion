@@ -7,9 +7,8 @@ extension AppModel {
     /// outcome saved nothing.
     func connect(_ profile: SchoolAuthProfile, _ credentials: SchoolCredentials) async throws -> SchoolConnectOutcome? {
         guard let session else { return nil }
-        let value = try await session.connectSchool(profile: profile, credentials: credentials).value()
+        let outcome = try await session.answer { try await $0.connectSchool(profile: profile, credentials: credentials) }
         await refreshAccounts()
-        guard case let .schoolConnect(outcome) = value else { return nil }
         return outcome
     }
 
@@ -17,26 +16,20 @@ extension AppModel {
     /// attempt now. The credentials stay as they are.
     func retrySchool(_ profile: SchoolAuthProfile) async throws {
         guard let session else { return }
-        if case let .schoolSession(snapshot) = try await session.retrySchool(profile: profile).value() {
-            apply(snapshot)
-        }
+        apply(try await session.answer { try await $0.retrySchool(profile: profile) })
         await refreshAccounts()
     }
 
     func schoolOtpCode() async throws -> SchoolOtpCode? {
-        guard let session, case let .currentSchoolOtp(code) = try await session.schoolOtpCode().value() else {
-            return nil
-        }
-        return code
+        guard let session else { return nil }
+        return try await session.answer { try await $0.schoolOtpCode() }
     }
 
     /// A saved secret in plain text, once the phone confirmed its owner
     /// (`OwnerCheck`); throws `.cancelled` when the prompt was closed.
     func readSavedSecret(_ secret: SavedSecret) async throws -> String {
-        guard let session, case let .text(value) = try await session.readSavedSecret(secret: secret).value() else {
-            throw CancellationError()
-        }
-        return value
+        guard let session else { throw CancellationError() }
+        return try await session.answer { try await $0.readSavedSecret(secret: secret) }
     }
 
     /// Starts a live Matrix scan; its ten-second budget starts now.
@@ -52,7 +45,7 @@ extension AppModel {
     func deleteCredentials(_ profile: SchoolAuthProfile) async throws {
         guard let session else { return }
         do {
-            _ = try await session.deleteCredentials(profile: profile).value()
+            _ = try await session.answer { try await $0.deleteCredentials(profile: profile) }
         } catch {
             await refreshAccounts()
             throw error

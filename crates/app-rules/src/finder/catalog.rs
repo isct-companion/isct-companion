@@ -1,62 +1,12 @@
-//! One year's catalog prepared for searching, and its departments as a search
-//! names them.
+//! One year's catalog prepared for searching.
 use crate::finder::matching::IndexedCourse;
 use crate::rooms::Rooms;
-use crate::school::departments::SyllabusDepartment;
 use crate::school::subjects::SubjectIndex;
 #[cfg(not(feature = "demo"))]
 use crate::school::syllabus::syllabus_url;
-use crate::text::locale::{ContentLanguage, Localized};
+use crate::text::locale::ContentLanguage;
 use crate::workspace::contracts::Offering;
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-#[cfg(feature = "ts")]
-use ts_rs::TS;
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "ts", derive(TS))]
-#[serde(rename_all = "camelCase")]
-pub struct FinderDepartment {
-    pub id: String,
-    /// Its name in the content language.
-    pub name: String,
-    pub unit_code: String,
-    #[serde(default)]
-    pub code_prefix: String,
-    #[serde(default)]
-    pub scope: Option<String>,
-    /// Both names, either of which a typed word may name.
-    #[serde(skip)]
-    pub(crate) names: Localized,
-}
-impl FinderDepartment {
-    /// `department` with its name in `language`.
-    pub fn shown(department: &SyllabusDepartment, language: ContentLanguage) -> Self {
-        let name = department
-            .name
-            .pick(language)
-            .map_or_else(|| department.id.clone(), str::to_owned);
-        Self {
-            id: department.id.clone(),
-            name,
-            unit_code: department.unit_code.clone(),
-            code_prefix: department.code_prefix.clone(),
-            scope: department.scope.clone(),
-            names: department.name.clone(),
-        }
-    }
-
-    /// The names a typed word may be, its id among them.
-    pub(crate) fn typed_names(&self) -> impl Iterator<Item = &String> {
-        [
-            Some(&self.id),
-            self.names.ja.as_ref(),
-            self.names.en.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-    }
-}
 
 /// One year's stored catalog prepared for the finder: the rows it can list,
 /// with syllabus links and search text, and the subject registry the study

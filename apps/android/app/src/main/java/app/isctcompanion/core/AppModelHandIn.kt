@@ -6,7 +6,7 @@ import app.isctcompanion.design.t
 internal suspend fun AppModel.handIn(
     selection: SharedInbox.Selection,
     assignmentId: String,
-): OperationResult.DraftUpload {
+): PreparedHandIn {
     val session = session ?: throw sessionClosed()
     val messages = UploadMessages(
         t("failure.preparingYourLMSUpload"),
@@ -17,6 +17,5 @@ internal suspend fun AppModel.handIn(
         t("failure.handInFileTooLarge"),
     )
     val files = selection.files.map { SharedFile(it.file.path, it.name) }
-    return session.prepareHandIn(assignmentId, files, messages).value() as? OperationResult.DraftUpload
-        ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "hand-in")
+    return session.prepareHandIn(assignmentId, files, messages)
 }

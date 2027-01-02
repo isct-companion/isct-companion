@@ -28,7 +28,7 @@ pub(super) struct SyncAnswer {
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Source {
-    /// lms, kyomu (教務Web), catalog or references (the calendar, exams and
+    /// lms, kyomu (教務Web) or references (the calendar, exams and
     /// guides Isct-Data publishes).
     source: String,
     /// current, checking, never-checked, waiting, offline, failed,
@@ -78,7 +78,7 @@ impl Tool for SyncStatus {
                 .snapshot()
                 .sources
                 .into_iter()
-                .map(|source| Source::new(source.source, source.status))
+                .map(|source| Source::new(wire_name(&source.source), source.status))
                 .collect(),
         })
     }

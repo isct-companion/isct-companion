@@ -21,7 +21,7 @@ use crate::schedule::reminders::{notification_plan, NotificationPlan, Notificati
 use crate::schedule::school_reads::SchoolReads;
 use crate::schedule::tasks::{
     deadline_view, next_assignment_boundary, task_view, AssignmentState, CountdownComponent,
-    CountdownUnit, DeadlineState, HandInAvailability, TaskDeadlineView,
+    CountdownTone, CountdownUnit, DeadlineState, HandInAvailability, TaskDeadlineView,
 };
 use crate::schedule::{calendar, exams, occurrence};
 use crate::test_support::*;
@@ -165,7 +165,7 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
             &typed(data),
             &SchoolReads::fixture(data),
             key,
-            mark.parse().unwrap(),
+            session_mark(mark),
         )
         .unwrap();
         let rows = data["scheduleOverrides"].as_array_mut().unwrap();
@@ -178,7 +178,11 @@ fn mark_session(data: &mut Value, key: &str, mark: &str) {
         return;
     }
     convert(data);
-    change_session(data, key, occurrence::SessionChange::Mark(mark.parse().unwrap()));
+    change_session(data, key, occurrence::SessionChange::Mark(session_mark(mark)));
+}
+
+fn session_mark(name: &str) -> SessionMark {
+    serde_json::from_value(json!(name)).unwrap()
 }
 
 fn change_session(data: &mut Value, key: &str, change: occurrence::SessionChange) {
@@ -1174,7 +1178,7 @@ fn deadline_display_truncates_adjacent_units_and_changes_at_the_projected_instan
                     .collect::<Vec<_>>()
             };
             assert_eq!(parts(&view), expected);
-            assert_eq!(view.countdown_tone == "past", elapsed);
+            assert_eq!(view.countdown_tone == CountdownTone::Past, elapsed);
             let next = view
                 .next_change_at
                 .as_ref()
@@ -1200,7 +1204,10 @@ fn deadline_display_truncates_adjacent_units_and_changes_at_the_projected_instan
         due
     );
     let exact = deadline_view(due, due);
-    assert_eq!((exact.state, exact.countdown_tone.as_str()), (DeadlineState::Overdue, "past"));
+    assert_eq!(
+        (exact.state, exact.countdown_tone),
+        (DeadlineState::Overdue, CountdownTone::Past)
+    );
     assert_eq!(exact.units, [CountdownComponent { unit: Seconds, count: 0 }]);
     assert_eq!(
         deadline_view(due, due + chrono::Duration::seconds(1)).units,
@@ -1899,7 +1906,7 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
             .as_ref()
             .unwrap()
             .countdown_tone,
-        "past"
+        CountdownTone::Past
     );
     assert!(board.today.undated.is_empty() && board.today.hidden.is_empty());
     assert_eq!(assignment_ids(&board.record.due_today), ["tonight"]);
@@ -3157,7 +3164,6 @@ fn a_user_mark_decides_what_a_session_is() {
         .iter()
         .any(|row| row["targetKey"] == "reference:final"));
     assert_eq!(agenda(&data, "2026-04-23"), [(Exam, None)]);
-    assert!("maybe".parse::<SessionMark>().is_err());
 
     // Whatever the calendar makes of the weekly class, the person's change
     // has the last word. An exam takes place on a holiday, on its own day
@@ -4176,6 +4182,7 @@ fn every_query_lists_the_changes_its_result_reads() {
         json!({"kind":"academicYear","year":2026}),
         json!({"kind":"classGroups","today":"2026-04-13"}),
         json!({"kind":"records","fields":["events","exceptions"]}),
+        json!({"kind":"departments"}),
     ];
     let answer = |data: &Value, request: &WorkspaceQuery| {
         serde_json::to_value(query(data, request.clone()).unwrap()).unwrap()

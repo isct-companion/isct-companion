@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 /** School screens share Core’s resident views and report their own surface IDs. */
 class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScope, context: Context, feedback: (String) -> Unit) {
@@ -68,25 +67,16 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
         }
     }
 
-    /** Core's school web events, from the app's event stream. */
-    fun handle(name: String, payload: String) {
-        when (name) {
-            "school-web-page" -> runCatching { decodeSchoolWebPage(payload) }.onSuccess(::adopt)
-            "school-web-notice" -> {
-                val row = runCatching { JSONObject(payload) }.getOrNull() ?: return
-                val site = site(row.optString("site")) ?: return
-                val notice = when (row.optString("kind")) {
-                    "reopened" -> Notice.REOPENED
-                    else -> return
-                }
-                noticeJobs.remove(site)?.cancel()
-                notices[site] = notice
-                noticeJobs[site] = scope.launch {
-                    delay(6_000)
-                    notices.remove(site)
-                    noticeJobs.remove(site)
-                }
-            }
+    /** Shows Core's note about the page of [site] for a while. */
+    fun show(notice: SchoolWebNotice, site: SchoolSite) {
+        noticeJobs.remove(site)?.cancel()
+        notices[site] = when (notice) {
+            is SchoolWebNotice.Reopened -> Notice.REOPENED
+        }
+        noticeJobs[site] = scope.launch {
+            delay(6_000)
+            notices.remove(site)
+            noticeJobs.remove(site)
         }
     }
 
@@ -94,12 +84,12 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
      * streaming, so whichever of the two is newer wins. */
     private suspend fun readPage(site: SchoolSite) {
         val session = session ?: return
-        val page = runCatching { session.schoolWebPage(site).value() as? OperationResult.SchoolWebPage }.getOrNull()
-        page?.let { adopt(it.page) }
+        runCatching { session.schoolWebPage(site) }.onSuccess(::adopt)
     }
 
-    /** Keeps `page` unless a newer one of its site is already here. */
-    private fun adopt(page: SchoolWebPage) {
+    /** Keeps `page`, which Core sent or answered, unless a newer one of its
+     * site is already here. */
+    fun adopt(page: SchoolWebPage) {
         val held = pages[page.site]
         if (held == null || page.revision > held.revision) pages[page.site] = page
     }
@@ -162,7 +152,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
     fun otpIntent(otp: SchoolOtpEnrollment, intent: SchoolOtpIntent) {
         val session = session ?: return
         scope.launch {
-            runCatching { session.schoolOtpIntent(otp.id, intent).value() }
+            runCatching { session.schoolOtpIntent(otp.id, intent) }
                 .onFailure { error = AppModel.describe(it) }
         }
     }
@@ -173,7 +163,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
     fun setStyles(site: SchoolSite, on: Boolean) {
         val session = session ?: return
         scope.launch {
-            runCatching { session.setSchoolPageStyles(site, on).value() }
+            runCatching { session.setSchoolPageStyles(site, on) }
                 .onFailure { error = t("web.siteStylesCouldNotBeChanged") }
         }
     }
@@ -229,8 +219,6 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
             SchoolSite.SYLLABUS -> t("common.syllabus")
             SchoolSite.STUDY_GUIDE -> t("webRouter.studyGuide")
         }
-
-        fun site(raw: String?): SchoolSite? = SchoolSite.entries.firstOrNull { wireName(it) == raw }
 
         /** Core's wire name for a site (`SchoolSite` serde names). */
         fun wireName(site: SchoolSite): String = when (site) {

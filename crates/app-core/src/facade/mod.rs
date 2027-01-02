@@ -155,9 +155,9 @@ impl Core {
     /// The OS is about to suspend the process: no new keys are leased, and
     /// a sign-in under way stops (a password already sent waits out its
     /// pause, never resent at once).
-    pub async fn suspend(&self) {
+    pub fn suspend(&self) {
         self.sessions.suspend();
-        self.runtime.suspend().await;
+        self.runtime.suspend();
     }
 
     pub async fn shutdown(&self) {

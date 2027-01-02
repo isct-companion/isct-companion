@@ -1,6 +1,6 @@
 use super::super::{
     snapshot::{self, Parts, Shown},
-    Label,
+    Label, SyncSource,
 };
 use super::*;
 use crate::school::inputs::Inputs;
@@ -16,7 +16,7 @@ fn timeout() -> SyncFailure {
         kind: "timeout".into(),
         reason: Label {
             key: "syncStatus.failure.timedOut".into(),
-            args: serde_json::json!({}),
+            args: Default::default(),
         },
         keys_failed: 1,
         retry_at: Some(now() + Duration::minutes(5)),
@@ -281,7 +281,7 @@ fn the_snapshot_decides_each_dataset_and_source() {
     assert_eq!(snapshot.references[2].status.checked_at, Some(changed));
     // A never-read file being read has no check time yet.
     assert_eq!(snapshot.references[3].status.checked_at, None);
-    let source = |name: &str| {
+    let source = |name: SyncSource| {
         &snapshot
             .sources
             .iter()
@@ -290,13 +290,13 @@ fn the_snapshot_decides_each_dataset_and_source() {
             .status
     };
     // The official data as one: a file is being read.
-    assert_eq!(source("references").state, DataState::Checking);
-    assert_eq!(source("references").checked_at, Some(checked));
+    assert_eq!(source(SyncSource::References).state, DataState::Checking);
+    assert_eq!(source(SyncSource::References).checked_at, Some(checked));
     assert_eq!(
-        source("kyomu").state,
+        source(SyncSource::Kyomu).state,
         DataState::Maintenance { note: Some("Until 18:00".into()) }
     );
-    assert_eq!(source("kyomu").checked_at, Some(checked));
-    assert_eq!(source("lms").state, DataState::NotConnected);
-    assert_eq!(source("lms").checked_at, None);
+    assert_eq!(source(SyncSource::Kyomu).checked_at, Some(checked));
+    assert_eq!(source(SyncSource::Lms).state, DataState::NotConnected);
+    assert_eq!(source(SyncSource::Lms).checked_at, None);
 }

@@ -17,7 +17,9 @@ pub use accounts::Question;
 pub use from_type::kebab;
 pub use list::operations;
 
-use crate::{course_files::CourseFiles, workspace::WorkspaceIntent, Core};
+#[cfg(feature = "agent")]
+use crate::workspace::{GivenIntent, WorkspaceIntent};
+use crate::{course_files::CourseFiles, Core};
 use app_rules::error::{Coded, CoreFailure, ErrorCode};
 use futures_util::future::BoxFuture;
 use serde::{de::DeserializeOwned, Serialize};
@@ -131,8 +133,7 @@ impl Operation {
         &self,
         arguments: Map<String, Value>,
     ) -> Result<WorkspaceIntent, CoreFailure> {
-        let intent = parse(self.taken(arguments)?)?;
-        check_draft(&intent)?;
+        let GivenIntent(intent) = parse(self.taken(arguments)?)?;
         Ok(intent)
     }
 
@@ -157,12 +158,6 @@ impl Operation {
 
 fn parse<T: DeserializeOwned>(arguments: Map<String, Value>) -> Result<T, CoreFailure> {
     serde_json::from_value(Value::Object(arguments)).map_err(|error| invalid(error.to_string()))
-}
-
-fn check_draft(intent: &WorkspaceIntent) -> Result<(), CoreFailure> {
-    intent
-        .check_draft()
-        .map_err(|error| invalid(format!("draft: {error}")))
 }
 
 fn answer(value: &impl Serialize) -> Answer {

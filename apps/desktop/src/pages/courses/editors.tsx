@@ -14,6 +14,7 @@ import { scheduleQuery, useScheduleQuery } from '@app/api/core-query'
 import { FormActions, Modal } from '@app/components/ui'
 import {
   COURSE_PALETTE,
+  type EventFields,
   type EventProblem,
   type NewEventDraft,
 } from '@app/generated/persistence'
@@ -27,7 +28,7 @@ import { tokyoToday } from '@app/lib/clock'
 import type { PersonalEvent, TermId } from '@app/lib/model'
 import { courseActions } from '@app/stores/course-actions'
 import { courseEditors, type EventSlot } from '@app/stores/course-editors'
-import { eventActions, type EventDraft } from '@app/stores/event-actions'
+import { eventActions } from '@app/stores/event-actions'
 import { notify } from '@app/stores/notifications'
 import { DayChips, EditorDrawer } from './EditorDrawer'
 
@@ -59,7 +60,7 @@ export function NewEventEditor({ term, slot }: NewEventEditorProps) {
  * the order is a rule over two fields. */
 const EVENT_PROBLEMS: Record<
   EventProblem,
-  { message: MessageKey; field: keyof EventDraft | 'root' }
+  { message: MessageKey; field: keyof EventFields | 'root' }
 > = {
   title: { message: 'courses.eventNeedsATitle', field: 'title' },
   days: { message: 'courses.pickAtLeastOneWeekday', field: 'days' },
@@ -76,7 +77,7 @@ interface EventEditorProps {
 
 export function EventEditor({ event, defaults, term }: EventEditorProps) {
   const start = event ?? defaults
-  const form = useForm<EventDraft>({
+  const form = useForm<EventFields>({
     initialValues: {
       title: event?.title ?? '',
       room: event?.room ?? '',
@@ -96,8 +97,8 @@ export function EventEditor({ event, defaults, term }: EventEditorProps) {
   const run = useFormGuard(form)
 
   const close = () => courseEditors.editEvent(null)
-  const save = async (draft: EventDraft) => {
-    const trimmed = { ...draft, title: draft.title.trim(), room: draft.room.trim() }
+  const save = async (draft: EventFields) => {
+    const trimmed = { ...draft, title: draft.title.trim(), room: draft.room?.trim() }
     await eventActions.save(trimmed, term, event)
     close()
     notify.info(t('app.eventSaved'))

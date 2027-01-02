@@ -3,7 +3,7 @@
 //! application-specific; regex and Unicode normalization handle the parsing
 //! primitives. Keeping prepared catalogs between searches is the caller's.
 use crate::error::RuleError;
-use crate::school::departments::SyllabusDepartment;
+use crate::school::departments::DepartmentView;
 use crate::workspace::changes::{loaded_fields, WorkspaceChange};
 use crate::workspace::dates::Term;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ mod matching;
 mod pasted;
 mod personal;
 
-pub use catalog::{FinderCatalog, FinderDepartment};
+pub use catalog::FinderCatalog;
 pub use clash::FinderClash;
 use conditions::{condition, factors_of, live_text, Factor, Factors, Filter};
 pub use contracts::*;
@@ -37,7 +37,7 @@ pub struct FinderContext {
     #[serde(default)]
     pub recommended: BTreeMap<String, Recommendation>,
     #[serde(default)]
-    pub departments: Vec<FinderDepartment>,
+    pub departments: Vec<DepartmentView>,
     /// `FinderPersonal::taken`.
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -184,12 +184,9 @@ pub fn page(
     request: FinderRequest,
     (catalog_version, content_revision): (u64, &str),
 ) -> Result<FinderPage, RuleError> {
-    let departments = SyllabusDepartment::all().iter();
     let ctx = FinderContext {
         recommended: personal.recommended.clone(),
-        departments: departments
-            .map(|department| FinderDepartment::shown(department, catalog.language))
-            .collect(),
+        departments: DepartmentView::all(catalog.language),
         taken: personal.taken.clone(),
     };
     let chosen = chosen_keys(request.keys, request.action.as_ref(), &ctx);
@@ -308,7 +305,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         Suggestion::decl(cfg),
         FinderContext::decl(cfg),
         Recommendation::decl(cfg),
-        FinderDepartment::decl(cfg),
+        DepartmentView::decl(cfg),
         FinderClash::decl(cfg),
         conditions::Condition::decl(cfg),
         Factor::decl(cfg),

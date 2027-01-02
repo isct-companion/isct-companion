@@ -8,7 +8,7 @@
 use super::{
     attention::attention,
     row::{decide, StatusFacts},
-    Label, ReferenceStatus, RetryPlan, RunView, SourceView, SyncFailure, SyncSnapshot,
+    Label, ReferenceStatus, RetryPlan, RunView, SourceView, SyncFailure, SyncSnapshot, SyncSource,
 };
 use crate::{
     engine::Priority,
@@ -24,7 +24,6 @@ use app_rules::school::site::SchoolSite;
 use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::{SchoolSessionState, SignInPresentation};
 use chrono::{DateTime, Utc};
-use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     time::Instant,
@@ -133,12 +132,20 @@ fn failure_reason(kind: &ReadFailure) -> Label {
         | F::Moodle(_)
         | F::Unknown => "unknownCode",
     };
+    let key = format!("syncStatus.failure.{key}");
+    match kind {
+        F::Http(status) => label(key, [("status", Some(status.to_string()))]),
+        _ => label(key, []),
+    }
+}
+
+fn label<const N: usize>(key: String, args: [(&str, Option<String>); N]) -> Label {
     Label {
-        key: format!("syncStatus.failure.{key}"),
-        args: match kind {
-            F::Http(status) => json!({ "status": status.to_string() }),
-            _ => json!({}),
-        },
+        key,
+        args: args
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
     }
 }
 
@@ -147,19 +154,19 @@ fn failure_reason(kind: &ReadFailure) -> Label {
 /// left out rather than shown as an identifier.
 fn current_label(dataset: Dataset, key: &str, title: Option<&str>) -> Option<Label> {
     match title {
-        Some(title) => Some(Label {
-            key: format!("sync.current.{}", label_name(dataset)),
-            args: json!({ "title": title, "key": key }),
-        }),
+        Some(title) => Some(label(
+            format!("sync.current.{}", label_name(dataset)),
+            [
+                ("title", Some(title.to_owned())),
+                ("key", Some(key.to_owned())),
+            ],
+        )),
         None if dataset == Dataset::KyomuPage
             && app_rules::school::kyomu::PAGES
                 .iter()
                 .any(|page| page.kind == key) =>
         {
-            Some(Label {
-                key: format!("syncStatus.kyomuPage.{key}"),
-                args: json!({}),
-            })
+            Some(label(format!("syncStatus.kyomuPage.{key}"), []))
         }
         None => None,
     }
@@ -288,10 +295,13 @@ pub(crate) fn run_view(batch: &Batch) -> RunView {
     RunView {
         run: batch.run.clone(),
         dataset: dataset.name().into(),
-        label: Label {
-            key: format!("sync.run.{}", label_name(dataset)),
-            args: json!({ "term": batch.group.term, "scope": batch.group.scope }),
-        },
+        label: label(
+            format!("sync.run.{}", label_name(dataset)),
+            [
+                ("term", batch.group.term.map(str::to_owned)),
+                ("scope", batch.group.scope.clone()),
+            ],
+        ),
         priority: batch.priority,
         done: count(batch.done.len()),
         total: Some(count(total)),
@@ -326,7 +336,7 @@ pub(crate) fn run_view(batch: &Batch) -> RunView {
 }
 
 struct Source {
-    name: &'static str,
+    name: SyncSource,
     datasets: &'static [Dataset],
     /// The datasets whose newest read is the source's "last updated".
     updated_by: &'static [Dataset],
@@ -335,7 +345,7 @@ struct Source {
 
 const SOURCES: [Source; 3] = [
     Source {
-        name: "lms",
+        name: SyncSource::Lms,
         datasets: &[
             Dataset::LmsEnrolment,
             Dataset::LmsDeadlines,
@@ -347,13 +357,13 @@ const SOURCES: [Source; 3] = [
         profile: Some(SchoolAuthProfile::Science),
     },
     Source {
-        name: "kyomu",
+        name: SyncSource::Kyomu,
         datasets: &[Dataset::KyomuPage],
         updated_by: &[Dataset::KyomuPage],
         profile: Some(SchoolAuthProfile::TokyoTech),
     },
     Source {
-        name: "references",
+        name: SyncSource::References,
         datasets: &[Dataset::Reference],
         updated_by: &[Dataset::Reference],
         profile: None,
@@ -422,7 +432,7 @@ impl Parts<'_> {
             ..StatusFacts::default()
         });
         SourceView {
-            source: source.name.into(),
+            source: source.name,
             last_updated,
             running,
             held,

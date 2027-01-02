@@ -1,3 +1,4 @@
+//! The one shape every failure has on both sides of the SDK.
 use crate::types::ErrorCode;
 pub use app_core::error::CoreFailure;
 use app_core::error::{Coded, MatrixFailure};

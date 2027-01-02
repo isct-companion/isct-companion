@@ -79,7 +79,7 @@ final class TimetableWeeks {
         let query = WorkspaceQuery.timetableWeeks(monday: key, reach: reach)
 
         while !Task.isCancelled, generation == reads.generation {
-            guard case let .schedule(snapshot)? = try? await session.scheduleQuery(queries: [query]).value(),
+            guard let snapshot = try? await session.answer({ try await $0.scheduleQuery(queries: [query]) }),
                   case let .timetableWeeks(weeks)? = snapshot.values.first,
                   !Task.isCancelled, generation == reads.generation else { return nil }
             let previousVersion = reads.publishedVersion

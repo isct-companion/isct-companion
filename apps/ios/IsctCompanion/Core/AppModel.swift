@@ -112,8 +112,8 @@ final class AppModel {
         profile == .science ? schoolSessions?.profiles.science : schoolSessions?.profiles.tokyoTech
     }
 
-    /// One of Core's sync sources (`lms`, `kyomu`, `references`, `catalog`).
-    func syncSource(_ source: String) -> SourceView? {
+    /// One of Core's sync sources.
+    func syncSource(_ source: SyncSource) -> SourceView? {
         syncSnapshot?.sources.first { $0.source == source }
     }
 
@@ -165,11 +165,10 @@ final class AppModel {
                 cloudProviders: icloud + [.googleDrive], authorizedCloudProviders: icloud,
                 deviceName: UIDevice.current.name)
             let session = try await Session.open(
-                config: config, vault: KeychainVault(), browser: browser, cloud: cloud,
-                webCookies: WebCookieSeed(),
-                webAuth: BrowserAuthentication(),
-                iosGoogleClientId: Bundle.main.object(forInfoDictionaryKey: "IsctGoogleClientID") as? String,
-                browserOpener: nil, driveTokens: nil)
+                config: config, vault: KeychainVault(), browser: browser, webCookies: WebCookieSeed(),
+                platform: .ios(
+                    cloud: cloud, webAuth: BrowserAuthentication(),
+                    googleClientId: Bundle.main.object(forInfoDictionaryKey: "IsctGoogleClientID") as? String))
             if let widgets = WidgetStorage() {
                 try session.attachWidgets(port: widgets)
             }
@@ -191,8 +190,8 @@ final class AppModel {
             let foreground = UIApplication.shared.applicationState != .background
             syncHint(foreground ? .foreground : .background)
             if let directive = try? session.wakeDirective() { apply(directive) }
-            if foreground && !inFront { _ = try? session.resume() }
-            if !foreground && inFront { _ = try? session.suspend() }
+            if foreground && !inFront { try? session.resume() }
+            if !foreground && inFront { try? session.suspend() }
             session.startAppUpdates()
         } catch {
             status = .failed(Self.describe(error))
@@ -208,17 +207,15 @@ final class AppModel {
     }
 
     func widgetRoute(_ url: URL) async throws -> WidgetRoute? {
-        guard let session,
-              case .widgetRoute(let route) = try await session.widgetRoute(url: url.absoluteString).value()
-        else { return nil }
-        return route
+        guard let session else { return nil }
+        return try await session.answer { try await $0.widgetRoute(url: url.absoluteString) }
     }
 
     func scenePhase(_ phase: ScenePhase) {
         guard let session else { return }
         switch phase {
         case .active:
-            _ = try? session.resume()
+            try? session.resume()
             syncHint(.foreground)
             armDeadline()
             scheduleRefresh(force: true)
@@ -226,7 +223,7 @@ final class AppModel {
             deadlineTask?.cancel()
             deadlineTask = nil
             syncHint(.background)
-            _ = try? session.suspend()
+            try? session.suspend()
             scheduleBackgroundWork()
         default:
             break
@@ -367,45 +364,33 @@ final class AppModel {
         while true {
             do {
                 switch try await stream.next() {
-                case let .event(event):
-                    switch event.name {
-                    case "sync-snapshot":
-                        if let snapshot = try? decodeSyncSnapshot(payload: event.payload) {
-                            apply(snapshot)
-                        }
-                    case "school-session":
-                        if let snapshot = try? decodeSchoolSession(payload: event.payload) {
-                            apply(snapshot)
-                            await refreshCredentials()
-                        } else {
-                            await refreshAccounts()
-                        }
-                    case "ocr-progress":
-                        if let row = try? JSONSerialization.jsonObject(with: Data(event.payload.utf8)) as? [String: Any],
-                            let operation = (row["operationId"] as? NSNumber)?.uint64Value,
-                            operation == ocrOperation,
-                            let completed = (row["completed"] as? NSNumber)?.intValue
-                        {
-                            ocrProgress = completed
-                        }
-                    case "cloud-sync-state":
+                case let .event(_, event):
+                    switch event {
+                    case let .syncSnapshot(snapshot):
+                        apply(snapshot)
+                    case let .schoolSession(snapshot):
+                        apply(snapshot)
+                        await refreshCredentials()
+                    case let .ocrProgress(operation, completed, _):
+                        if operation == ocrOperation { ocrProgress = Int(completed) }
+                    case .cloudSyncState:
                         await backup.refresh()
-                    case "wake-directive":
-                        if let next = try? decodeWakeDirective(payload: event.payload) { apply(next) }
-                    case "exam-account":
-                        if let account = try? decodeExamAccount(payload: event.payload) { examAccount = account }
-                    case "app-update":
-                        if let update = try? decodeAppUpdate(payload: event.payload) { apply(update) }
-                    case "school-web-page", "school-web-notice":
-                        web.receive(event.name, payload: event.payload)
+                    case let .wakeDirective(directive):
+                        apply(directive)
+                    case let .examAccount(account):
+                        examAccount = account
+                    case let .appUpdate(update):
+                        apply(update)
+                    case let .schoolWebPage(page):
+                        web.adopt(page)
+                    case let .schoolWebNotice(site, notice):
+                        web.show(notice, on: site)
                     // No screen here lists finder results; the catalog
                     // changes once per department while it downloads.
-                    case "school-download", "catalog-changed":
+                    case .schoolIngest, .schoolDownload, .catalogChanged:
                         break
-                    case "workspace-changed":
+                    case .workspaceChanged:
                         scheduleRefresh()
-                    default:
-                        break
                     }
                 case .snapshotRequired:
                     try? session?.refreshWidgets()
@@ -415,6 +400,7 @@ final class AppModel {
                     web.refreshPages()
                     await refreshAccounts()
                     await refreshSyncSnapshot()
+                    await backup.refresh()
                     // A missed `exam-account` event: read the account again
                     // once the past-exams page has shown it. Its own task, as
                     // an upload holds the account until it ends.
@@ -447,14 +433,14 @@ final class AppModel {
     private func readDashboard(_ session: Session, generation: Int) async throws {
         let date = AppClock.now
         let now = Self.timestamp(date, fractional: true)
-        guard case var .schedule(result) = try await session.scheduleQuery(queries: [
+        var result = try await session.answer { try await $0.scheduleQuery(queries: [
                 .preferences, .today(now: now),
                 .assignmentBoard(now: now, term: nil), .teachingPeriods, .announcements,
-              ]).value() else { throw SdkError(.unavailable, "dashboard") }
+              ]) }
 
         // A new install may have no term for an overview yet.
         var newOverview: WorkspaceOverview?
-        if case let .schedule(overview)? = try? await session.scheduleQuery(queries: [.workspaceOverview(term: "")]).value(),
+        if let overview = try? await session.answer({ try await $0.scheduleQuery(queries: [.workspaceOverview(term: "")]) }),
            case let .workspaceOverview(view)? = overview.values.first {
             newOverview = view
             result.reads.append(contentsOf: overview.reads)
@@ -502,7 +488,7 @@ final class AppModel {
 
     func refreshAccounts() async {
         guard let session else { return }
-        if case let .schoolSession(snapshot)? = try? await session.schoolSession().value() {
+        if let snapshot = try? await session.answer({ try await $0.schoolSession() }) {
             apply(snapshot)
         }
         await refreshCredentials()
@@ -510,7 +496,7 @@ final class AppModel {
 
     private func refreshCredentials() async {
         guard let session else { return }
-        if case let .credentials(status)? = try? await session.credentialStatus().value() {
+        if let status = try? await session.answer({ try await $0.credentialStatus() }) {
             credentials = status
         }
     }
@@ -535,7 +521,7 @@ final class AppModel {
 
     private func refreshSyncSnapshot() async {
         guard let session else { return }
-        if case let .sync(snapshot)? = try? await session.syncSnapshot().value() {
+        if let snapshot = try? await session.answer({ try await $0.syncSnapshot() }) {
             apply(snapshot)
         }
     }
@@ -563,9 +549,8 @@ final class AppModel {
     func quarterIcs(term: String, scope: CalendarExportScope) async throws -> String {
         guard let session else { throw SdkError(.unavailable, "quarter calendar") }
         let query = WorkspaceQuery.quarterIcs(term: term, scope: scope, generatedAt: Self.timestamp(AppClock.now))
-        guard case let .schedule(result) = try await session.scheduleQuery(queries: [query]).value(),
-            case let .quarterIcs(text)? = result.values.first
-        else { throw SdkError(.unavailable, "quarter calendar") }
+        let result = try await session.answer { try await $0.scheduleQuery(queries: [query]) }
+        guard case let .quarterIcs(text)? = result.values.first else { throw SdkError(.unavailable, "quarter calendar") }
         return text
     }
 
@@ -578,9 +563,8 @@ final class AppModel {
     }
 
     func examShare(_ action: ExamAction) async throws -> ExamAnswer {
-        guard let session,
-            case let .examShare(answer) = try await session.examShare(action: action).value()
-        else { throw SdkError(.unavailable, "unavailable") }
+        guard let session else { throw SdkError(.unavailable, "unavailable") }
+        let answer = try await session.answer { try await $0.examShare(action: action) }
         if case let .account(account) = answer { examAccount = account }
         return answer
     }
@@ -624,9 +608,9 @@ final class AppModel {
     /// next draft.
     func classDays(_ courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = nil) async -> ClassDaysView? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
                 .classDays(courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft, edit: edit)
-            ]).value(),
+            ]) }),
             case let .classDays(view)? = result.values.first
         else { return nil }
         return view
@@ -634,9 +618,9 @@ final class AppModel {
 
     func deadlineDisplay(at: String) async -> TaskDeadlineView? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
                 .deadlineDisplay(at: at, now: Self.timestamp(AppClock.now, fractional: true))
-            ]).value(),
+            ]) }),
             case let .deadlineDisplay(display)? = result.values.first
         else { return nil }
         return display
@@ -645,9 +629,9 @@ final class AppModel {
     /// The academic year (April–March) a date belongs to.
     func academicYear(of date: Date) async -> Int32? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
                 .academicYears(date: Self.civil(date), selectedYear: 0)
-            ]).value(),
+            ]) }),
             case let .academicYears(index)? = result.values.first
         else { return nil }
         return index.currentYear
@@ -656,7 +640,7 @@ final class AppModel {
     /// Every week of an academic year with its quarter, for the timetable picker.
     func timetableYear(_ year: Int32) async -> TimetableYear? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.timetableYear(year: year)]).value(),
+            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [.timetableYear(year: year)]) }),
             case let .timetableYear(view)? = result.values.first
         else { return nil }
         return view
@@ -666,9 +650,9 @@ final class AppModel {
     /// downloaded (or reused) through the signed-in LMS session.
     func openMaterial(courseId: String, source: String) async -> IsctCore.Material? {
         guard let session,
-            case let .material(material)? = try? await session.openMaterial(
+            let material = try? await session.answer({ try await $0.openMaterial(
                 courseId: courseId, source: source, download: true, readText: false, limit: nil
-            ).value()
+            ) })
         else { return nil }
         return material
     }
@@ -677,7 +661,7 @@ final class AppModel {
     /// within Core's automatic download limit.
     func loadPicture(courseId: String, source: String) async -> IsctCore.Material? {
         guard let session,
-            case let .material(material)? = try? await session.loadPicture(courseId: courseId, source: source).value()
+            let material = try? await session.answer({ try await $0.loadPicture(courseId: courseId, source: source) })
         else { return nil }
         return material
     }
@@ -713,7 +697,7 @@ final class AppModel {
         {
             return held.value
         }
-        guard case let .schedule(result)? = try? await session.scheduleQuery(queries: [query]).value(),
+        guard let result = try? await session.answer({ try await $0.scheduleQuery(queries: [query]) }),
             let value = result.values.first, let hash = result.hashes.first
         else { return nil }
         let shown = held?.hash == hash ? held!.value : value
@@ -773,8 +757,7 @@ final class AppModel {
     private func commit(_ intent: WorkspaceIntent) async throws {
         guard let session else { throw SdkError.closed }
         do {
-            guard case .committed = try await session.commit(intent: intent).value()
-            else { throw SdkError(.unavailable, "workspace commit") }
+            _ = try await session.answer { try await $0.commit(intent: intent) }
             await scheduleRefresh()?.value
         } catch let error as SdkError where error.code == .conflict {
             await refresh()
@@ -805,7 +788,7 @@ final class AppModel {
         guard let session, !checkingUpdate else { return }
         checkingUpdate = true
         defer { checkingUpdate = false }
-        _ = try? await session.checkAppUpdate().value()
+        _ = try? await session.answer { try await $0.checkAppUpdate() }
     }
 
     private func apply(_ update: AppUpdate) {
@@ -934,7 +917,7 @@ extension AppModel {
     /// `Occurrence.roomEditable` offers it.
     func classRoom(_ key: String) async -> ClassRoom? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.classRoom(key: key)]).value(),
+            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [.classRoom(key: key)]) }),
             case let .classRoom(form)? = result.values.first
         else { return nil }
         return form
@@ -964,10 +947,10 @@ extension AppModel {
         try? await commit(intent)
     }
 
-    /// Marks one session (`Occurrence.key`) as `exam`, `quiz`, `cancelled` or
-    /// `class` (a plain class; Core clears the mark when that is the default).
+    /// Marks one session (`Occurrence.key`); `.class` is a plain class, and
+    /// Core clears the mark when that is the default.
     /// The commit names `calendar`, which re-queries the week.
-    func markSession(_ key: String, _ mark: String) async {
+    func markSession(_ key: String, _ mark: SessionMark) async {
         // Marks commit one at a time, in the order they were tapped.
         let previous = pendingSessionMark
         let markTask = Task {
@@ -981,12 +964,12 @@ extension AppModel {
         await markTask.value
     }
 
-    private static func sessionMarkedText(_ mark: String) -> String {
+    private static func sessionMarkedText(_ mark: SessionMark) -> String {
         switch mark {
-        case "exam": "app.markedExam"
-        case "quiz": "app.markedQuiz"
-        case "cancelled": "app.markedCancelled"
-        default: "app.markedClass"
+        case .exam: "app.markedExam"
+        case .quiz: "app.markedQuiz"
+        case .cancelled: "app.markedCancelled"
+        case .class: "app.markedClass"
         }
     }
 }
@@ -1008,8 +991,8 @@ extension AppModel {
     /// another query's.
     func courseSearch(_ id: String, query: String) async -> CourseSearch? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(
-                queries: [.courseSearch(courseId: id, query: query)]).value(),
+            let result = try? await session.answer({ try await $0.scheduleQuery(
+                queries: [.courseSearch(courseId: id, query: query)]) }),
             case let .courseSearch(found)? = result.values.first
         else { return nil }
         return found
@@ -1024,8 +1007,8 @@ extension AppModel {
     /// else 5–6限.
     func newEventDraft(on day: Date, periods: Data? = nil) async -> NewEventDraft? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(
-                queries: [.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)]).value(),
+            let result = try? await session.answer({ try await $0.scheduleQuery(
+                queries: [.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)]) }),
             case let .newEventDraft(draft)? = result.values.first
         else { return nil }
         return draft
@@ -1035,9 +1018,9 @@ extension AppModel {
     /// (Core's `EventCheck`).
     func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async -> EventCheck? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [
+            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
                 .eventCheck(title: title, days: Data(days), startTime: startTime, endTime: endTime, color: nil)
-            ]).value(),
+            ]) }),
             case let .eventCheck(check)? = result.values.first
         else { return nil }
         return check
@@ -1047,7 +1030,7 @@ extension AppModel {
     /// none once it is gone.
     func eventDraft(id: String) async -> EventDraft? {
         guard let session,
-            case let .schedule(result)? = try? await session.scheduleQuery(queries: [.eventDraft(id: id)]).value(),
+            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [.eventDraft(id: id)]) }),
             case let .eventDraft(draft)? = result.values.first
         else { return nil }
         return draft
@@ -1061,14 +1044,9 @@ extension AppModel {
         termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String,
         color: String?, editing: EditedRow?
     ) async -> Bool {
-        var draft: [String: Any] = [
-            "title": title, "room": room, "days": days.map(Int.init), "startTime": startTime, "endTime": endTime,
-        ]
-        if let color { draft["color"] = color }
-        guard let data = try? JSONSerialization.data(withJSONObject: draft),
-            let json = String(data: data, encoding: .utf8)
-        else { return false }
-        return await editWorkspace(.saveEvent(draft: json, termId: termId, editing: editing))
+        let draft = EventFields(
+            title: title, days: Data(days), startTime: startTime, endTime: endTime, room: room, color: color)
+        return await editWorkspace(.saveEvent(draft: draft, termId: termId, editing: editing))
     }
 
     /// Deletes the stored weekly event its form opened on.
@@ -1097,14 +1075,9 @@ extension AppModel {
         try await commit(.setStudyProfile(admissionYear: profile.admissionYear, studyEnrollments: profile.enrollments))
     }
 
-    /// The syllabus departments, as the desktop's course finder lists them.
-    func departments() async -> [FinderDepartment] {
-        guard let session, let term = today?.term, let year = UInt16(term.prefix(4)),
-            case let .finder(page)? = try? await session.finderQuery(request: FinderRequest(
-                year: year, term: term, includeIneligible: false, keys: [], input: "", action: nil,
-                offset: 0, limit: 0
-            )).value()
+    func departments() async -> [DepartmentView] {
+        guard case let .departments(departments)? = await answer(.departments, key: "departments")
         else { return [] }
-        return page.context.departments
+        return departments
     }
 }

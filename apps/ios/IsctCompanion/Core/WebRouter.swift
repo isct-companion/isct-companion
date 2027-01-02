@@ -92,7 +92,7 @@ final class WebRouter {
     func otpIntent(_ otp: SchoolOtpEnrollment, _ intent: SchoolOtpIntent) {
         guard let session else { return }
         Task {
-            do { _ = try await session.schoolOtpIntent(id: otp.id, intent: intent).value() }
+            do { _ = try await session.answer { try await $0.schoolOtpIntent(id: otp.id, intent: intent) } }
             catch { self.error = AppModel.describe(error) }
         }
     }
@@ -115,13 +115,14 @@ final class WebRouter {
     /// Core's `schoolWebPage` snapshot of `site`. Events are already
     /// streaming, so whichever of the two is newer wins.
     private func readPage(_ site: SchoolSite) async {
-        guard let session, case let .schoolWebPage(page)? = try? await session.schoolWebPage(site: site).value()
+        guard let session, let page = try? await session.answer({ try await $0.schoolWebPage(site: site) })
         else { return }
         adopt(page)
     }
 
-    /// Keeps `page` unless a newer one of its site is already here.
-    private func adopt(_ page: SchoolWebPage) {
+    /// Keeps `page`, which Core sent or answered, unless a newer one of its
+    /// site is already here.
+    func adopt(_ page: SchoolWebPage) {
         if let held = pages[page.site], held.revision >= page.revision { return }
         pages[page.site] = page
         if let closed = dismissed[page.site], closed != page.notice { dismissed[page.site] = nil }
@@ -168,33 +169,18 @@ final class WebRouter {
     /// The person closed the opening or download error.
     func dismissError() { error = nil }
 
-    /// Core's `school-web-page` and `school-web-notice`.
-    func receive(_ name: String, payload: String) {
-        switch name {
-        case "school-web-page":
-            if let page = try? decodeSchoolWebPage(payload: payload) { adopt(page) }
-        case "school-web-notice":
-            guard let row = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any],
-                let site = Self.site(row["site"] as? String)
-            else { return }
-            let notice: SchoolWebNotice
-            switch row["kind"] as? String {
-            case "reopened": notice = .reopened(url: row["url"] as? String ?? "")
-            default: return
-            }
-            let note = Note(notice: notice)
-            notes[site] = note
-            Task {
-                try? await Task.sleep(for: .seconds(6))
-                if notes[site] == note { notes[site] = nil }
-            }
-        default:
-            break
+    /// Shows Core's note about the page of `site` for a while.
+    func show(_ notice: SchoolWebNotice, on site: SchoolSite) {
+        let note = Note(notice: notice)
+        notes[site] = note
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            if notes[site] == note { notes[site] = nil }
         }
     }
 
     /// "Cancel, I'll sign in myself" while Core signs `site`'s view in.
-    func cancelSignIn(_ site: SchoolSite) { _ = try? session?.cancelSchoolSignIn(site: site) }
+    func cancelSignIn(_ site: SchoolSite) { try? session?.cancelSchoolSignIn(site: site) }
 
     /// The page's styles switch (`SchoolWebPage.styles`): Core turns this
     /// device's styles for the page's site on or off, the same setting as in
@@ -202,14 +188,14 @@ final class WebRouter {
     func setStyles(_ site: SchoolSite, on: Bool) {
         guard let session else { return }
         Task {
-            do { _ = try await session.setSchoolPageStyles(site: site, on: on).value() }
+            do { _ = try await session.answer { try await $0.setSchoolPageStyles(site: site, on: on) } }
             catch { self.error = t("web.siteStylesCouldNotBeChanged") }
         }
     }
 
-    func back(_ site: SchoolSite) { _ = try? session?.backSchool(site: site) }
-    func forward(_ site: SchoolSite) { _ = try? session?.forwardSchool(site: site) }
-    func reload(_ site: SchoolSite) { _ = try? session?.reloadSchool(site: site) }
+    func back(_ site: SchoolSite) { try? session?.backSchool(site: site) }
+    func forward(_ site: SchoolSite) { try? session?.forwardSchool(site: site) }
+    func reload(_ site: SchoolSite) { try? session?.reloadSchool(site: site) }
 
     static func name(_ site: SchoolSite) -> String {
         switch site {
@@ -223,11 +209,6 @@ final class WebRouter {
         case .syllabus: return t("common.syllabus")
         case .studyGuide: return t("webRouter.studyGuide")
         }
-    }
-
-    private static func site(_ wire: String?) -> SchoolSite? {
-        [SchoolSite.sciencePortal, .scienceLms, .tokyoPortal, .tokyoMail, .kyomu, .library, .tsubame, .syllabus, .studyGuide]
-            .first { wireName($0) == wire }
     }
 
     /// Core's wire name for a site (`SchoolSite` serde names).

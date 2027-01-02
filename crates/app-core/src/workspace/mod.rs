@@ -10,9 +10,10 @@
 mod calendar;
 mod catalog;
 mod courses;
-#[cfg(feature = "operations")]
-mod drafts;
+pub mod drafts;
 mod events;
+#[cfg(feature = "operations")]
+mod given;
 mod sessions;
 
 use app_infra::clock;
@@ -22,7 +23,7 @@ use app_rules::{
         class_room::RoomScope,
         exams::{self, ExamCorrection},
         lesson_plan::{ClassDayDraft, LessonAnchor},
-        occurrence::{self, SessionDecision},
+        occurrence::{self, SessionDecision, SessionMark},
         school_reads::SchoolReads,
     },
     views::{
@@ -41,6 +42,9 @@ use app_rules::{
 };
 use catalog::CatalogAddReceipt;
 use courses::validate_term;
+use drafts::{CalendarExceptionDraft, EventFields, IntensiveDraft};
+#[cfg(feature = "operations")]
+pub(crate) use given::GivenIntent;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -111,7 +115,7 @@ pub enum WorkspaceIntent {
     /// the one `editing` names.
     SaveCourse {
         #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        #[cfg_attr(feature = "operations", schemars(with = "drafts::CourseDraft"))]
+        #[cfg_attr(feature = "operations", schemars(with = "given::CourseDraft"))]
         draft: Value,
         term_id: String,
         #[serde(default)]
@@ -137,9 +141,7 @@ pub enum WorkspaceIntent {
     UndoCatalogCourses { offering_ids: Vec<String> },
     /// Saves a weekly event: a new one, or the changes to the one `editing` names.
     SaveEvent {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        #[cfg_attr(feature = "operations", schemars(with = "drafts::EventFields"))]
-        draft: Value,
+        draft: EventFields,
         term_id: String,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
@@ -154,12 +156,7 @@ pub enum WorkspaceIntent {
     },
     /// Saves a date the person set apart: no class, or another weekday's classes.
     SaveCalendarException {
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        #[cfg_attr(
-            feature = "operations",
-            schemars(with = "drafts::CalendarExceptionDraft")
-        )]
-        draft: Value,
+        draft: CalendarExceptionDraft,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
         editing: Option<EditedRow>,
@@ -198,18 +195,7 @@ pub enum WorkspaceIntent {
     /// cancelled (休講) or a normal class. The mark outranks every published
     /// source; marking a session what its sources already make it removes
     /// the mark.
-    MarkSession {
-        key: String,
-        #[cfg_attr(
-            feature = "ts",
-            ts(type = "\"exam\" | \"quiz\" | \"cancelled\" | \"class\"")
-        )]
-        #[cfg_attr(
-            feature = "operations",
-            schemars(with = "app_rules::schedule::occurrence::SessionMark")
-        )]
-        mark: String,
-    },
+    MarkSession { key: String, mark: SessionMark },
     /// Sets the room of the class session `key` names (`Occurrence.key`), for
     /// the classes `scope` names (`ClassRoom::scopes`). Empty follows what the
     /// room would be otherwise: the school's, or the weekly one.
@@ -252,9 +238,7 @@ pub enum WorkspaceIntent {
     /// Saves the dates an intensive course meets on.
     SaveIntensiveSchedule {
         course_id: String,
-        #[cfg_attr(feature = "ts", ts(type = "unknown"))]
-        #[cfg_attr(feature = "operations", schemars(with = "drafts::IntensiveDraft"))]
-        draft: Value,
+        draft: IntensiveDraft,
         #[serde(default)]
         #[cfg_attr(feature = "ts", ts(optional))]
         editing: Option<EditedRow>,
@@ -331,6 +315,11 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
     vec![
         WorkspaceCommit::decl(cfg),
         WorkspaceIntent::decl(cfg),
+        EventFields::decl(cfg),
+        drafts::ExceptionKind::decl(cfg),
+        CalendarExceptionDraft::decl(cfg),
+        IntensiveDraft::decl(cfg),
+        drafts::IntensiveDayDraft::decl(cfg),
         EditedRow::decl(cfg),
         WorkspaceChange::decl(cfg),
     ]
@@ -551,7 +540,7 @@ impl WorkspaceEdit<'_> {
                 self.undo_catalog_courses(offering_ids, undo.catalog.take())
             }
             Intent::SaveEvent { draft, term_id, editing } => {
-                self.save_event_form(&draft, term_id, editing.as_ref())
+                self.save_event_form(draft, term_id, editing.as_ref())
             }
             Intent::DeleteEvent { event } => {
                 edited_row(&self.before.events, "events", &event)?;
@@ -584,7 +573,7 @@ impl WorkspaceEdit<'_> {
                 self.edit_exam(&exam_key, correction, if_changed)
             }
             Intent::MarkSession { key, mark } => {
-                let done = self.mark_session(&key, &mark)?;
+                let done = self.mark_session(&key, mark)?;
                 undo.session = Some(SessionMarkReceipt { key, done });
                 Ok(())
             }

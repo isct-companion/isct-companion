@@ -1,9 +1,15 @@
-//! Live Matrix camera for the native shells. The `MatrixCameraDriver`
-//! runs the session exactly as on desktop; a phone hands it one YUV frame
-//! at a time and draws the state it returns.
+//! Reading a Matrix card, from a photo or the live camera. The
+//! `MatrixCameraDriver` runs a camera session exactly as on desktop; a phone
+//! hands it one YUV frame at a time and draws the state it returns.
 #[cfg(not(feature = "ocr"))]
 use crate::session::unavailable;
-use crate::{SdkError, Session};
+use crate::{operation::Operation, SdkError, Session};
+#[cfg(feature = "ocr")]
+use crate::{
+    operation::{on_a_blocking_thread, OperationResult},
+    types::ErrorCode,
+    CoreEvent,
+};
 use std::sync::Arc;
 #[cfg(feature = "ocr")]
 use tool_matrix::{
@@ -31,17 +37,20 @@ pub struct MatrixCameraFrame {
     /// Capture time in milliseconds, increasing.
     pub captured_ms: f64,
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum MatrixCameraPhase {
     Capturing,
     Processing,
     Complete,
 }
+
 #[derive(Clone, Copy, Debug, uniffi::Record)]
 pub struct MatrixPoint {
     pub x: f64,
     pub y: f64,
 }
+
 /// How a scanned cell is shown for review; the scan decides it, shells colour by it.
 #[derive(Clone, Copy, Debug, uniffi::Enum)]
 pub enum MatrixConfidence {
@@ -49,6 +58,7 @@ pub enum MatrixConfidence {
     Medium,
     Low,
 }
+
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct MatrixCell {
     pub text: String,
@@ -71,6 +81,7 @@ impl From<MatrixVote> for MatrixCell {
         }
     }
 }
+
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct MatrixCameraState {
     pub phase: MatrixCameraPhase,
@@ -96,7 +107,12 @@ impl From<MatrixCameraSnapshot> for MatrixCameraState {
             },
             bounds: s
                 .bounds
-                .map(|b| b.iter().map(|p| MatrixPoint { x: p.x, y: p.y }).collect())
+                .map(|corners| {
+                    corners
+                        .iter()
+                        .map(|point| MatrixPoint { x: point.x, y: point.y })
+                        .collect()
+                })
                 .unwrap_or_default(),
             bounds_frame_id: s.bounds_frame_id,
             ready_cells: s.ready_cells as u32,
@@ -107,9 +123,8 @@ impl From<MatrixCameraSnapshot> for MatrixCameraState {
     }
 }
 
-/// One camera session. Its OCR consumer runs on its own thread from
-/// `begin_matrix_camera` until the session completes or stops; dropping the
-/// object stops it.
+/// A live scan runs on a blocking worker. Dropping the camera handle or
+/// shutting down the session stops it even if no more frames arrive.
 #[derive(uniffi::Object)]
 pub struct MatrixCameraSession {
     #[cfg(feature = "ocr")]
@@ -119,6 +134,7 @@ pub struct MatrixCameraSession {
     #[cfg_attr(not(feature = "ocr"), allow(dead_code))]
     id: String,
 }
+
 #[uniffi::export]
 impl MatrixCameraSession {
     /// Tracks the frame and, when Core asks for it, reads its cells. Call
@@ -172,6 +188,7 @@ impl MatrixCameraSession {
         self.driver.stop(&self.id);
     }
 }
+
 impl Drop for MatrixCameraSession {
     fn drop(&mut self) {
         #[cfg(feature = "ocr")]
@@ -183,30 +200,93 @@ impl Drop for MatrixCameraSession {
 impl Session {
     /// Starts a live scan; the ten-second budget starts now.
     pub fn begin_matrix_camera(&self) -> Result<Arc<MatrixCameraSession>, SdkError> {
+        self.inner.check_open()?;
         #[cfg(feature = "ocr")]
         {
             let driver = self.inner.matrix.clone();
             let id = driver.begin()?;
-            let consumer = (driver.clone(), id.clone());
             let (completed, result) = tokio::sync::watch::channel(None);
-            std::thread::Builder::new()
-                .name("matrix-ocr".into())
-                .spawn(move || {
-                    // Ends with the session: completion, stop or the deadline.
-                    let state = consumer
-                        .0
-                        .process(&consumer.1, |_| true)
-                        .map(Into::into)
-                        .map_err(SdkError::from);
-                    completed.send_replace(Some(state));
-                })
-                .map_err(|e| {
-                    driver.stop(&id);
-                    SdkError::new(crate::types::ErrorCode::Internal, e)
-                })?;
-            Ok(Arc::new(MatrixCameraSession { driver, id, result }))
+            let camera = Arc::new(MatrixCameraSession { driver, id: id.clone(), result });
+            self.admit(
+                move |inner| async move {
+                    let driver = inner.matrix.clone();
+                    let scan = id.clone();
+                    let worker =
+                        on_a_blocking_thread(move || Ok(driver.process(&scan, |_| true)?.into()));
+                    tokio::pin!(worker);
+                    tokio::select! {
+                        result = &mut worker => result,
+                        _ = inner.closed.cancelled() => {
+                            inner.matrix.stop(&id);
+                            worker.await
+                        }
+                    }
+                },
+                move |ended| {
+                    completed.send_replace(Some(ended));
+                },
+            )?;
+            Ok(camera)
         }
         #[cfg(not(feature = "ocr"))]
         Err(unavailable("OCR backend"))
+    }
+
+    /// Loads the model and warms it up, which the first scan would wait for.
+    pub async fn prepare_scanner(&self) -> Result<(), SdkError> {
+        #[cfg(feature = "ocr")]
+        {
+            self.run_blocking(|inner| Ok(inner.matrix.warm_up()?)).await
+        }
+        #[cfg(not(feature = "ocr"))]
+        {
+            self.inner.check_open()?;
+            Err(unavailable("OCR backend"))
+        }
+    }
+
+    pub fn scan_matrix(&self, image: Vec<u8>) -> Result<Arc<Operation>, SdkError> {
+        #[cfg(feature = "ocr")]
+        {
+            self.start(true, move |inner, operation_id, cancel| {
+                on_a_blocking_thread(move || {
+                    if cancel.is_cancelled() {
+                        return Err(SdkError::new(
+                            ErrorCode::Cancelled,
+                            "The operation was cancelled.",
+                        ));
+                    }
+                    // The same driver as a camera frame: one detector, cut and model.
+                    let scan = inner.matrix.scan_photo(&image, |completed, total| {
+                        let _ = inner.events.publish(CoreEvent::OcrProgress {
+                            operation_id,
+                            completed: completed as u64,
+                            total: total as u64,
+                        });
+                        !cancel.is_cancelled()
+                    })?;
+                    Ok(OperationResult::Recognitions {
+                        cells: scan.cells.into_iter().map(Into::into).collect(),
+                    })
+                })
+            })
+        }
+        #[cfg(not(feature = "ocr"))]
+        {
+            let _ = image;
+            self.start(true, |_, _, _| async { Err(unavailable("OCR backend")) })
+        }
+    }
+}
+
+/// Whether this device can read a card.
+pub(crate) fn ocr_available() -> bool {
+    #[cfg(feature = "ocr")]
+    {
+        tool_matrix::available()
+    }
+    #[cfg(not(feature = "ocr"))]
+    {
+        false
     }
 }

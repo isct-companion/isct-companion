@@ -1,7 +1,7 @@
 # Native Core SDK
 
 `crates/app-ffi` exposes the `Core` facade from `app-core` to Swift and Kotlin
-using pinned UniFFI 0.32.1. The facade coordinates the rules, local store,
+using pinned UniFFI 0.32.2. The facade coordinates the rules, local store,
 school gateway and background jobs. The adapters share one domain contract
 (recorded in slotledger) and use the naming conventions of each generated
 language. Core's crates have no UniFFI, Tauri or mobile-framework dependency.
@@ -56,29 +56,44 @@ UNUSED_EXPRESSION warnings on newer compilers; sources are not patched.
 
 ## One session and explicit operation ownership
 
-Create `Session.open(config, vault, browser?, cloud?, notifications?, downloads?)`
-once per app data directory. Opening storage runs on an owned worker. Directory
+Create `Session.open(config, vault, browser?, webCookies?, platform)` once per app
+data directory. `platform` is the shell's own case of `PlatformPorts`: the iCloud
+store and web authentication of iOS, or the browser and account tokens of Android.
+Both cases are in the type on every target, because the bindings are generated from
+the host's library (a release library for a phone is stripped of the metadata), and
+each target compiles only what its own case needs. Opening storage runs on an owned worker. Directory
 paths must be absolute and supplied by the native shell. The SDK keeps one
 `store/<generation>/store.db` in that directory and copies the user tables of an
 earlier `user.db` found there once (`crates/app-local/src/store/root.rs`); it does
 not migrate an installed desktop app's container. The vault implements Core account names and must preserve the app's
 Keychain/Keystore identity. Credentials never appear in query results.
 
-All service methods return an `Operation` immediately. Its identity is assigned
-before work is admitted. `awaitResult()` returns a typed `OperationResult`;
-`status()` recovers the current pending/terminal result. `commit` takes
-one intent and answers the changes it made and the commit `seq`; a save of a
-row the shell showed carries that row's `rev`, which Core checks;
+A method that reads, writes or waits for something is asynchronous and answers
+its own type: `commit` a `WorkspaceCommit`, `scheduleQuery` a
+`ScheduleSnapshot`. Core owns the work from the moment the call reaches it, so
+the work outlives the wait. What a shell only tells Core (`suspend`, `resume`,
+`syncHint`, the school page's Back, Forward and Reload) is synchronous, reaches
+Core in call order and answers nothing. The planner sees a network hint before
+a subsequent deadline callback. `wakeDirective` returns the last published plan,
+and the next evaluation can still publish a newer revision. WebView navigation
+and the cloud pass on resume run separately from this dispatch. `commit`
+takes one intent and answers the changes it made and the commit `seq`; a save of
+a row the shell showed carries that row's `rev`, which Core checks;
 `scheduleQuery` results carry the `seq` they were read at.
 
-- A Swift/Kotlin task stopping its wait does not abort admitted work.
-- The supplied `value()` helpers detach when their native task is cancelled.
-  Swift reports this as `CancellationError`; an `SdkError` coded `cancelled` remains a Core
-  cooperative-cancellation result when the Swift task itself is still active.
-- `detach()` stops this handle's waiters; the underlying operation continues.
-- `cancel()` cooperates with cancellable capabilities such as OCR and returns
-  false for transactions and school reads, which Core's sync planner owns. An
-  admitted database/file commit always finishes.
+- A Swift/Kotlin task that stops waiting does not abort admitted work.
+- A cancelled Kotlin coroutine stops waiting by itself. UniFFI's Swift methods
+  do not hear a cancellation, so Swift calls go through
+  `session.answer { try await $0.commit(intent: intent) }`, which throws
+  `CancellationError` at once; an `SdkError` coded `cancelled` is Core's own
+  answer, such as a closed prompt.
+- Work with an identity is an `Operation`: the photo scan, whose progress events
+  name it, a background opportunity, which the shell cancels, and a campus print,
+  which the print screen finds again. `status()` tells how it stands and
+  `awaitResult()` (`value()`, which detaches when its task is cancelled) how it
+  ended, as a case of `OperationResult`: UniFFI objects take no type parameter.
+  `detach()` ends this handle's waits, and the work goes on. `cancel()` asks the
+  work to stop, and returns false for a print, which always finishes.
 - `shutdown()` closes admission and waits for owned work and native browser
   shutdown. A 15-second wait expiry returns typed Timeout while the drain keeps
   running; call shutdown again to wait. Repeated successful shutdown is safe.
@@ -108,13 +123,15 @@ The result lives for the current process.
 
 Core decides due work and when it is next due. The shell supplies
 network/foreground/browser facts and keeps one timer from Core's
-`WakeDirective` (the `wake-directive` event, or `wakeDirective` after a missed
+`WakeDirective` (the `wakeDirective` event, or `wakeDirective` after a missed
 one): when it fires it calls `deadlineReached` with the directive's revision.
 There is no periodic wake. Out of front the shell asks its OS for background
 opportunities at the directive's `background` times, network and local work
 apart, and runs each through `beginBackgroundOpportunity` (cancel it or call
-`endBackgroundOpportunity` when the OS takes the time back). The OS decides
-whether and how late an opportunity comes.
+`endBackgroundOpportunity` when the OS takes the time back). Give concurrent
+opportunities distinct IDs. The budget starts at the call, and expiration also
+applies while the worker is waiting to start. The OS decides whether and how
+late an opportunity comes.
 
 ## Contract generation and errors
 
@@ -129,9 +146,8 @@ custom serde defaults are not automatically foreign constructor defaults.
 `openSchool(site, surface, entry)` dispatches in UI call order and returns
 `SchoolWebResult` immediately. Navigation and sign-in complete through the existing events.
 
-`schoolWebPage` returns `SchoolWebPage { page }`, the page Core's
-`school-web-page` event carries; read it after subscribing and keep the
-higher `revision`. Dynamic document fields do not erase result discriminants.
+`schoolWebPage` answers the page Core's `schoolWebPage` event carries; read it after subscribing and keep the
+higher `revision`.
 
 Every failure is one shape, `CoreFailure`: a stable `code`, the `params` its copy
 interpolates, and `detail`, diagnostic text for the log. `SdkError` (Kotlin's
@@ -155,20 +171,22 @@ impossible Core-to-SDK projection is `internal`.
 ## Subscriptions and native callbacks
 
 Call `subscribe()` before the first queries, then consume queued
-`next()` updates. Events retain Core's existing event names and full payloads,
-with a per-session sequence. Every commit that changes a row emits
-`workspace-changed` with its source (`user-intent` for mutations) and the
+`next()` updates. Each carries one `CoreEvent`, a case for every event of
+`app_core::events::CoreEvent` with its value in the types the methods answer,
+and a per-session sequence. Every commit that changes a row emits
+`workspaceChanged` with its source (`userIntent` for mutations) and the
 `changes` it made, published by Core's commit path after the commit in every
 shell; background changes are coalesced to at most one event per source per
 250 ms. Query answers name the `reads` they depend on; re-run the queries whose
-`reads` meet the event's `changes`. The mobile shells skip an event whose
-`changes` are only `freshness`. Delivery failure does not turn that committed mutation into an operation
+`reads` meet the event's `changes`. The mobile shells check what they show after
+every such event, one whose `changes` are only `freshness` included. Delivery failure does not turn that committed mutation into an operation
 failure. `importBackup` imports through the cloud journal like the desktop
 (written as this device's newest edits, then uploaded), so it and a cloud
-version restore both emit `cloud-restore`. Pull and OCR progress use the same typed `CoreEvent` envelope.
-Query results are authoritative. The `school-session` event carries a complete revisioned snapshot.
-`decodeSchoolSession` converts its payload to the same SDK type as
-`schoolSession`. On a lost or undecodable event, read the snapshot again.
+version restore both emit `cloudRestore`. Pass the original text to
+`importBackup`. Malformed JSON and invalid backup documents both return
+`cloud-format` before any changes are made.
+Query results are authoritative. The `schoolSession` event carries the same
+complete, revisioned snapshot as the method `schoolSession`.
 
 The bounded queue holds 128 events. A slow consumer receives `SnapshotRequired`
 and must re-run its queries, including `schoolSession` and `syncSnapshot`. `unsubscribe()` wakes pending next calls and
@@ -213,7 +231,7 @@ The SDK uses `tool-matrix` for scans and initializes the scanner lazily.
 `prepareScanner()` loads the model and warms up inference, which allows
 device-side verification without private images. Model failure affects only
 this capability. Scan progress arrives as
-`ocr-progress` with the operation ID; the shell converts HEIC to a supported image format before calling.
+`ocrProgress` with the operation ID; the shell converts HEIC to a supported image format before calling.
 
 The letter model runs on LiteRT on Android arm64: `tool-matrix` opens the
 `libLiteRt.so` the app packages from `com.google.ai.edge.litert:litert`
@@ -236,9 +254,9 @@ shutdown failures, stale callback rejection and native-port release.
 The foreign smoke clients use a temporary real SQLite store and fake platform
 ports. They exercise writes, conflicts, read models, parser/backup access,
 subscriptions, optional OCR, suspension/resume and repeated shutdown. Device-side
-CI uses the packaged native targets. The Swift client cancels a task after its
-operation wait begins, confirms that the waiter detaches, and verifies that the
-admitted write still completes. Real school sign-in, real cloud-provider
+CI uses the packaged native targets. Both clients cancel a task that waits for a
+call, confirm that the wait ends, and verify that the admitted write still
+completes. Real school sign-in, real cloud-provider
 mutations and complete native UI flows remain native-shell acceptance work.
 
 Commands and packaged-target CI evidence are recorded in the

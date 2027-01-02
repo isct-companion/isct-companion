@@ -8,12 +8,12 @@ source directly against a host dynamic library; it is not a macOS SDK artifact.
 
 Implement `NativeVault` and the platform capabilities your shell supports, open
 one `Session`, subscribe before the first snapshot, and forward lifecycle facts.
-Call service methods and await the returned operation's `value()` helper. At final
+Await a service method through `session.answer { try await $0.… }`. At final
 teardown await `session.shutdown()` before releasing it. Widgets read the app's
 published glance snapshot; they do not instantiate Core or load OCR.
 
-Cancelling a Swift task waiting in `value()` throws Swift's `CancellationError`
-and detaches that waiter. Core continues work it already admitted, including a
+Cancelling a Swift task that waits in `answer` (or in an operation's `value()`)
+throws Swift's `CancellationError` and ends that wait. Core continues work it already admitted, including a
 database or file commit. A Core-requested cooperative cancellation remains an
 `SdkError` with the code `.cancelled` when the Swift task itself was not cancelled.
 

@@ -2,14 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Button, Select, Switch, Text } from '@mantine/core'
 import { useScheduleQuery } from '@app/api/core-query'
 import { desktopBridge } from '@app/api/desktop-bridge'
-import { finderQuery } from '@app/api/finder-query'
 import { deviceClient } from '@app/api/device-client'
-import { useViewQuery } from '@app/api/view-query'
-import type { FinderDepartment } from '@app/generated/persistence'
 import { useClock } from '@app/hooks/use-clock'
 import { t, type MessageKey } from '@app/i18n'
 import { tokyoToday } from '@app/lib/clock'
-import type { TermId } from '@app/lib/model'
 import { useEditSettings, useSettings } from '@app/stores/settings'
 import { useSharedRecords } from '@app/stores/shared-records'
 import { LinkRow, Row, SettingsGroup, SettingsHeader } from './parts'
@@ -25,20 +21,6 @@ const STAGES: { value: StudyStage; label: MessageKey }[] = [
 ]
 
 const YEARS_OFFERED = 10
-
-/** The syllabus departments, named in the content language, as the course
- * finder lists them. */
-function useDepartments(term: TermId): FinderDepartment[] {
-  const { value } = useViewQuery(['finderDepartments', term], async () => {
-    const { context, reads, seq } = await finderQuery({
-      year: Number(term.slice(0, 4)),
-      term,
-      limit: 0,
-    })
-    return { value: context.departments, reads, seq }
-  })
-  return value ?? []
-}
 
 /** The year the school account suggests: offered, never saved unasked. The
  * cache keeps the year alone, nothing else of the account. */
@@ -68,7 +50,7 @@ export function StudyProfileSettings() {
   const { edit, set } = useEditSettings()
   const { academicProfile, selectedTerm } = useSharedRecords()
   const { openSection } = useSettingsPage()
-  const departments = useDepartments(selectedTerm)
+  const departments = useScheduleQuery({ kind: 'departments' }).value ?? []
   const suggestedYear = useSuggestedYear()
   const profile = useStudyProfile()
   const years = useEntryYears(Number(selectedTerm.slice(0, 4)), profile.admissionYear)

@@ -35,8 +35,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** The shell's one owner of the Core session. It renders Core read models,
  * forwards intents and reports lifecycle facts; every decision about what is
@@ -93,7 +91,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         private set
 
     /** One source in Core's sync snapshot (`lms`, `kyomu`, `references`, `catalog`). */
-    fun syncSource(source: String): SourceView? = syncSnapshot?.sources?.firstOrNull { it.source == source }
+    fun syncSource(source: SyncSource): SourceView? = syncSnapshot?.sources?.firstOrNull { it.source == source }
 
     /** Undo for the last change that offers one (a hide, a lesson change). */
     var undo: UndoAction? by mutableStateOf(null)
@@ -209,7 +207,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             deviceName = Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME),
         )
         val session = Session.open(
-            config, KeystoreVault(context), browser, null, WebCookieSeed(), null, null, ExamBrowserOpener(context), drive,
+            config, KeystoreVault(context), browser, WebCookieSeed(),
+            PlatformPorts.Android(ExamBrowserOpener(context), drive),
         )
         session.attachWidgets(WidgetStorage(context))
         session.attachOwnerCheck(OwnerCheck(context))
@@ -228,7 +227,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun widgetRoute(url: String): WidgetRoute? {
         val session = session ?: return null
         return try {
-            (session.widgetRoute(url).value() as? OperationResult.WidgetRoute)?.route
+            session.widgetRoute(url)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -262,7 +261,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         start()
         val session = session ?: return null
         return runCatching {
-            (withContext(Dispatchers.IO) { session.campusPrinterState() }.value() as? OperationResult.CampusPrinterState)?.state
+            withContext(Dispatchers.IO) { session.campusPrinterState() }
         }.getOrNull()
     }
 
@@ -388,37 +387,24 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                 return
             }
             when (update) {
-                is StreamUpdate.Event -> when (update.event.name) {
-                    "sync-snapshot" -> runCatching { decodeSyncSnapshot(update.event.payload) }
-                        .onSuccess(::apply)
-                    "school-session" -> {
-                        val snapshot = runCatching { decodeSchoolSession(update.event.payload) }.getOrNull()
-                        if (snapshot == null) {
-                            refreshAccounts()
-                        } else {
-                            applySchool(snapshot)
-                            refreshCredentials()
-                        }
+                is StreamUpdate.Event -> when (val event = update.event) {
+                    is CoreEvent.SyncSnapshot -> apply(event.snapshot)
+                    is CoreEvent.SchoolSession -> {
+                        applySchool(event.snapshot)
+                        refreshCredentials()
                     }
-                    "cloud-sync-state" -> backup.refresh()
-                    "wake-directive" -> runCatching { decodeWakeDirective(update.event.payload) }
-                        .onSuccess(::applyDirective)
-                    "exam-account" -> runCatching { decodeExamAccount(update.event.payload) }
-                        .onSuccess { examAccount = it }
-                    "app-update" -> runCatching { decodeAppUpdate(update.event.payload) }
-                        .onSuccess(updater::apply)
-                    "ocr-progress" -> runCatching {
-                        val progress = JSONObject(update.event.payload)
-                        if (progress.getLong("operationId").toULong() == ocrOperation) {
-                            ocrProgress = progress.getInt("completed")
-                        }
-                    }
-                    "school-web-page", "school-web-notice" -> web.handle(update.event.name, update.event.payload)
+                    is CoreEvent.CloudSyncState -> backup.refresh()
+                    is CoreEvent.WakeDirective -> applyDirective(event.directive)
+                    is CoreEvent.ExamAccount -> examAccount = event.account
+                    is CoreEvent.AppUpdate -> updater.apply(event.update)
+                    is CoreEvent.OcrProgress ->
+                        if (event.operationId == ocrOperation) ocrProgress = event.completed.toInt()
+                    is CoreEvent.SchoolWebPage -> web.adopt(event.page)
+                    is CoreEvent.SchoolWebNotice -> web.show(event.notice, event.site)
                     // No screen here lists finder results; the catalog
                     // changes once per department while it downloads.
-                    "school-download", "catalog-changed" -> Unit
-                    "workspace-changed" -> scheduleRefresh()
-                    else -> Unit
+                    is CoreEvent.SchoolIngest, is CoreEvent.SchoolDownload, is CoreEvent.CatalogChanged -> Unit
+                    is CoreEvent.WorkspaceChanged -> scheduleRefresh()
                 }
                 is StreamUpdate.SnapshotRequired -> {
                     runCatching { session?.refreshWidgets() }
@@ -428,6 +414,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
                     web.refreshPages()
                     refreshAccounts()
                     readSync()
+                    backup.refresh()
                     // Only once the past-exams page read it; events carry it after.
                     if (examAccount != null) scope.launch { runCatching { examShare(ExamAction.Account) } }
                 }
@@ -457,9 +444,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             WorkspaceQuery.Preferences, WorkspaceQuery.Today(now),
             WorkspaceQuery.AssignmentBoard(now, null), WorkspaceQuery.TeachingPeriods, WorkspaceQuery.Announcements,
         )
-        val result = (session.scheduleQuery(queries).value() as OperationResult.Schedule).snapshot
+        val result = session.scheduleQuery(queries)
         val overview = try {
-            (session.scheduleQuery(listOf(WorkspaceQuery.WorkspaceOverview(""))).value() as OperationResult.Schedule).snapshot
+            session.scheduleQuery(listOf(WorkspaceQuery.WorkspaceOverview("")))
         } catch (e: SdkException) {
             // A new install may have no term for an overview yet.
             null
@@ -503,14 +490,14 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
     internal suspend fun refreshAccounts() {
         val session = session ?: return
-        runCatching { (session.schoolSession().value() as? OperationResult.SchoolSession)?.snapshot }
+        runCatching { session.schoolSession() }
             .getOrNull()?.let(::applySchool)
         refreshCredentials()
     }
 
     private suspend fun refreshCredentials() {
         val session = session ?: return
-        runCatching { (session.credentialStatus().value() as? OperationResult.Credentials)?.status }
+        runCatching { session.credentialStatus() }
             .getOrNull()?.let { credentials = it }
     }
 
@@ -540,7 +527,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * later one. A read that returns after a newer event does not replace it. */
     private suspend fun readSync() {
         val session = session ?: return
-        val snapshot = runCatching { (session.syncSnapshot().value() as? OperationResult.Sync)?.snapshot }
+        val snapshot = runCatching { session.syncSnapshot() }
             .getOrNull() ?: return
         apply(snapshot)
     }
@@ -602,7 +589,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun examShare(action: ExamAction): ExamAnswer {
         val session = session ?: throw sessionClosed()
         val answer = try {
-            (session.examShare(action).value() as OperationResult.ExamShare).answer
+            session.examShare(action)
         } finally {
             // A connect's browser sign-in is over, whichever way it ended.
             if (action is ExamAction.Connect) SignInService.stop(context)
@@ -621,7 +608,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun quarterIcs(term: String, scope: CalendarExportScope): String {
         val session = session ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
         val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(screenNow()))
-        val value = (session.scheduleQuery(listOf(query)).value() as? OperationResult.Schedule)?.snapshot?.values?.firstOrNull()
+        val value = session.scheduleQuery(listOf(query)).values.firstOrNull()
         return (value as? WorkspaceQueryResult.QuarterIcs)?.v1 ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
     }
 
@@ -630,16 +617,14 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * downloaded (or reused) through the signed-in LMS session. */
     suspend fun openMaterial(courseId: String, source: String): Material? {
         val session = session ?: return null
-        val result = runCatching { session.openMaterial(courseId, source, true, false, null).value() }.getOrNull()
-        return (result as? OperationResult.Material)?.material
+        return runCatching { session.openMaterial(courseId, source, true, false, null) }.getOrNull()
     }
 
     /** A picture in the course's text, from the course folder or downloaded
      * within Core's automatic download limit. */
     suspend fun loadPicture(courseId: String, source: String): Material? {
         val session = session ?: return null
-        val result = runCatching { session.loadPicture(courseId, source).value() }.getOrNull()
-        return (result as? OperationResult.Material)?.material
+        return runCatching { session.loadPicture(courseId, source) }.getOrNull()
     }
 
     suspend fun checkForUpdate() {
@@ -653,15 +638,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         session?.let { runCatching { it.setAppUpdateAside(version) } }
     }
 
-    /** The syllabus departments, as the desktop's course finder lists them. */
-    suspend fun departments(): List<FinderDepartment> {
-        val session = session ?: return emptyList()
-        val term = today?.term ?: return emptyList()
-        val year = term.take(4).toUShortOrNull() ?: return emptyList()
-        val request = FinderRequest(year, term, false, emptyList(), "", null, 0u, 0u)
-        val result = runCatching { session.finderQuery(request).value() }.getOrNull()
-        return (result as? OperationResult.Finder)?.page?.context?.departments.orEmpty()
-    }
+    suspend fun departments(): List<DepartmentView> =
+        (answer(WorkspaceQuery.Departments, "departments") as? WorkspaceQueryResult.Departments)?.v1.orEmpty()
 
     /** One schedule query's first value, or null when Core cannot answer.
      * A cancelled caller stays cancelled rather than reading "no answer". */
@@ -705,14 +683,13 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     private suspend fun scheduleSnapshot(session: Session, query: WorkspaceQuery): ScheduleSnapshot? {
-        val result = try {
-            session.scheduleQuery(listOf(query)).value()
+        return try {
+            session.scheduleQuery(listOf(query))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             null
         }
-        return (result as? OperationResult.Schedule)?.snapshot
     }
 
     /** Closes a closable alert on this device; Core keeps it closed. */
@@ -788,10 +765,10 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         editWorkspace(WorkspaceIntent.MarkAllRecentSeen)
     }
 
-    /** Marks one session (`Occurrence.key`) as `exam`, `quiz`, `cancelled` or
-     * `class` (a plain class; Core clears the mark when that is the default).
+    /** Marks one session (`Occurrence.key`); `CLASS` is a plain class, and
+     * Core clears the mark when that is the default.
      * The commit names `calendar`, which re-queries the week. */
-    fun markSession(key: String, mark: String): Job = scope.launch {
+    fun markSession(key: String, mark: SessionMark): Job = scope.launch {
         // Marks commit one at a time, in the order they were tapped. Undo
         // puts back the record exactly as Core found it.
         sessionMarks.withLock {
@@ -811,11 +788,11 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     suspend fun setClassRoom(key: String, room: String, scope: RoomScope): Boolean =
         editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope, null))
 
-    private fun sessionMarkedText(mark: String) = when (mark) {
-        "exam" -> "app.markedExam"
-        "quiz" -> "app.markedQuiz"
-        "cancelled" -> "app.markedCancelled"
-        else -> "app.markedClass"
+    private fun sessionMarkedText(mark: SessionMark) = when (mark) {
+        SessionMark.EXAM -> "app.markedExam"
+        SessionMark.QUIZ -> "app.markedQuiz"
+        SessionMark.CANCELLED -> "app.markedCancelled"
+        SessionMark.CLASS -> "app.markedClass"
     }
 
     /** Commits a change to which lesson a course's classes are
@@ -865,14 +842,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String,
         color: String?, editing: EditedRow?,
     ): Boolean {
-        val draft = JSONObject()
-            .put("title", title)
-            .put("room", room)
-            .put("days", JSONArray(days))
-            .put("startTime", startTime)
-            .put("endTime", endTime)
-        color?.let { draft.put("color", it) }
-        return editWorkspace(WorkspaceIntent.SaveEvent(draft.toString(), termId, editing))
+        val draft = EventFields(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, room, color)
+        return editWorkspace(WorkspaceIntent.SaveEvent(draft, termId, editing))
     }
 
     /** Deletes the stored weekly event its form opened on. */
@@ -882,9 +853,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     private suspend fun commit(intent: WorkspaceIntent) {
         val session = session ?: throw sessionClosed()
         try {
-            if (session.commit(intent).value() !is OperationResult.Committed) {
-                throw sdkFailure(ErrorCode.UNAVAILABLE, "workspace commit")
-            }
+            session.commit(intent)
         } catch (error: Exception) {
             refresh()
             throw error

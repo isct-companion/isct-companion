@@ -2,7 +2,7 @@ import IsctCore
 
 extension AppModel {
     /// Queues this selection for the LMS draft page the person will save.
-    func handIn(_ assignment: String, files: [SharedFile]) async throws -> (id: String, url: String, receipt: UploadReceipt) {
+    func handIn(_ assignment: String, files: [SharedFile]) async throws -> PreparedHandIn {
         guard let session else { throw SdkError.closed }
         let messages = UploadMessages(
             waiting: t("failure.preparingYourLMSUpload"),
@@ -11,10 +11,9 @@ extension AppModel {
             refused: t("failure.handInRefused"),
             tooManyFiles: t("failure.handInTooManyFiles"),
             fileTooLarge: t("failure.handInFileTooLarge"))
-        guard case let .draftUpload(id, url, receipt) = try await session.prepareHandIn(
-            assignmentId: assignment, files: files, messages: messages).value()
-        else { throw SdkError(.unavailable, "hand-in") }
-        return (id, url, receipt)
+        return try await session.answer {
+            try await $0.prepareHandIn(assignmentId: assignment, files: files, messages: messages)
+        }
     }
 
     /// The quarter's current draft targets, for the share extension.

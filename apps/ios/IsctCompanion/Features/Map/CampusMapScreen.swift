@@ -179,7 +179,7 @@ struct CampusMapScreen: View {
         .onChange(of: location.allowed) { _, allowed in
             if allowed && location.asked { locates += 1 }
         }
-        .task(id: "\(scene?.page ?? 0)|\(model.contentRevision)|\(model.syncSource("references")?.lastUpdated ?? "")") {
+        .task(id: "\(scene?.page ?? 0)|\(model.contentRevision)|\(model.syncSource(.references)?.lastUpdated ?? "")") {
             if scene != nil { send(.refresh) }
             else if case .missing = load { await open() }
         }
@@ -541,7 +541,7 @@ struct CampusMapScreen: View {
     /// Why there is no map yet: what its download waits for or failed on, so
     /// a download that does not arrive says so.
     private var missingText: String {
-        let source = model.syncSource("references")
+        let source = model.syncSource(.references)
         if let held = source?.held { return SyncText.held(held) }
         if downloading { return t("common.downloading") }
         if let failure = source?.failure { return SyncText.failure(failure, name: t("campusMap.browse")) }

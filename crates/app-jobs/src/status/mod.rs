@@ -12,6 +12,7 @@ use app_school::session::auth::SchoolAuthProfile;
 use app_school::session::{SchoolSessionState, SignInPresentation};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Refresh scopes that cover the failed keys.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -27,8 +28,19 @@ pub struct RetryPlan {
 #[cfg_attr(feature = "ts", ts(rename = "SyncLabel"))]
 pub struct Label {
     pub key: String,
-    #[cfg_attr(feature = "ts", ts(type = "Record<string, unknown> | null"))]
-    pub args: serde_json::Value,
+    /// An argument without a value is null.
+    pub args: BTreeMap<String, Option<String>>,
+}
+
+/// Where data is read from, one status line each.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "lowercase")]
+pub enum SyncSource {
+    Lms,
+    Kyomu,
+    /// The official data of Isct-Data, the course catalog included.
+    References,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,8 +87,7 @@ pub struct RunView {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SourceView {
-    /// `lms`, `kyomu`, `references`, `catalog`.
-    pub source: String,
+    pub source: SyncSource,
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     pub last_updated: Option<DateTime<Utc>>,
     pub running: bool,
@@ -175,7 +186,7 @@ pub enum SyncWork {
     /// The school works on the site of `source` (`SourceView::source`), and
     /// nothing else asks for a look.
     Maintenance {
-        source: String,
+        source: SyncSource,
     },
 }
 
@@ -197,7 +208,7 @@ pub enum SyncAttentionProblem {
         retry: Option<RetryPlan>,
     },
     SourceFailed {
-        source: String,
+        source: SyncSource,
         failure: SyncFailure,
         retry: Option<RetryPlan>,
     },
@@ -241,6 +252,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         View::decl(cfg),
         Scope::decl(cfg),
         Label::decl(cfg),
+        SyncSource::decl(cfg),
         Held::decl(cfg),
         RetryPlan::decl(cfg),
         AccountWait::decl(cfg),

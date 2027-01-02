@@ -92,7 +92,7 @@ const ENTRIES: &[(Place, Names, Names)] = &[
     (Shell("asks for or shows a notification"), &["request_notification_permission", "notification_permission", "open_notification_settings", "notify"], &[]),
     (Shell("sets up other programs on this computer to reach the app"), &["agent_clients", "install_agent_client", "remove_agent_client"], &[]),
     (Shell("cuts an answer's text for the platform's text view"), &[], &["lms_blocks"]),
-    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "campus_wifi_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "decode_school_web_page", "decode_sync_snapshot", "decode_school_session"]),
+    (Shell("describes the app or the device to its pages"), &["runtime_capabilities", "device_description", "application_error"], &["capabilities", "error_copy_key", "campus_wifi_copy_key", "school_site_name", "school_start_url", "is_school_domain", "attachment_shown_in_place", "credential_password_length"]),
 ];
 
 fn source(path: &str) -> String {
@@ -134,18 +134,22 @@ fn desktop() -> BTreeSet<String> {
     found
 }
 
+/// Every Rust file under `folder`, one after the other.
+fn sources(folder: &std::path::Path) -> String {
+    let entries = std::fs::read_dir(folder).unwrap();
+    entries
+        .map(|entry| entry.unwrap().path())
+        .map(|path| match path.extension() {
+            None => sources(&path),
+            Some(_) => std::fs::read_to_string(&path).unwrap(),
+        })
+        .collect()
+}
+
 fn phones() -> BTreeSet<String> {
     let export = r"#\[uniffi::export[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*";
-    let mut text = String::new();
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../app-ffi/src");
-    let ports = concat!(env!("CARGO_MANIFEST_DIR"), "/../app-ffi/src/ports");
-    let files = [root, ports].map(|folder| std::fs::read_dir(folder).unwrap());
-    for file in files.into_iter().flatten() {
-        let path = file.unwrap().path();
-        if path.extension().is_some_and(|kind| kind == "rs") {
-            text += &std::fs::read_to_string(path).unwrap();
-        }
-    }
+    let text =
+        sources(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../app-ffi/src")));
     let functions = captures(&format!(r"{export}pub (?:async )?fn (\w+)"), &text);
     let session = format!(r"{export}impl Session \{{(?s:(.*?))\n\}}");
     let methods = captures(r"\n    pub (?:async )?fn (\w+)", &captures(&session, &text).concat());

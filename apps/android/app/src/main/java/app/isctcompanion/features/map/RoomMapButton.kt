@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.semantics
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.design.t
+import app.isctcompanion.core.SyncSource
 import app.isctcompanion.core.campusMapHas
 
 /** Browse is always available. A course shortcut appears once Core can place it. */
@@ -25,7 +26,7 @@ fun RoomMapButton(room: String?, modifier: Modifier = Modifier, label: @Composab
     var placed by remember(room) { mutableStateOf(false) }
     // Again once the map's file lands (the reference source's update) or the
     // data changes.
-    LaunchedEffect(room, model.contentRevision, model.syncSource("references")?.lastUpdated) {
+    LaunchedEffect(room, model.contentRevision, model.syncSource(SyncSource.REFERENCES)?.lastUpdated) {
         if (room != null) placed = model.campusMapHas(room)
     }
     if (room == null || placed) {

@@ -36,6 +36,7 @@ if (process.platform === "darwin") {
     join(output, "ModuleCache"),
     join(generated, "IsctCore.swift"),
     "bindings/swift/Sources/IsctCore/Operation+Value.swift",
+    "bindings/swift/Sources/IsctCore/Session+Answer.swift",
     "bindings/swift/Sources/IsctCore/SdkError+Code.swift",
     "-Xcc",
     `-fmodule-map-file=${join(generated, "IsctCoreFFI.modulemap")}`,

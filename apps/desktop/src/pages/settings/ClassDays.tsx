@@ -13,21 +13,21 @@ import {
 import { isNotEmpty, useForm } from '@mantine/form'
 import type { CalendarDayView, CalendarOrigin } from '@app/api/core-query'
 import { confirmAction } from '@app/components/confirm'
-import type { EditedRow } from '@app/generated/persistence'
+import type { CalendarExceptionDraft, EditedRow } from '@app/generated/persistence'
 import { useClock } from '@app/hooks/use-clock'
 import { focusFirstError } from '@app/hooks/use-submission-guard'
 import { t, type MessageKey } from '@app/i18n'
 import { formatDay, formatJst, isCivilDate } from '@app/lib/civil-date'
 import { tokyoToday } from '@app/lib/clock'
 import { editedRow } from '@app/lib/workspace-intents'
-import { calendarActions, type CalendarDayDraft } from '@app/stores/calendar-actions'
+import { calendarActions } from '@app/stores/calendar-actions'
 import { notify } from '@app/stores/notifications'
 import { useSettings, type Settings } from '@app/stores/settings'
 import { InlineEditor, SettingsGroup } from './parts'
 
 type Locale = Settings['locale']
 
-const BLANK: CalendarDayDraft = {
+const BLANK: CalendarExceptionDraft = {
   date: '',
   type: 'no-class',
   replacementDay: undefined,
@@ -44,7 +44,7 @@ const DAY_TYPES: Record<Exclude<CalendarDayView['type'], 'replacement'>, Message
   break: 'settings.academicCalendar.break',
   'no-class': 'settings.academicCalendar.noClasses',
 }
-const TYPE_CHOICES: { value: CalendarDayDraft['type']; label: MessageKey }[] = [
+const TYPE_CHOICES: { value: CalendarExceptionDraft['type']; label: MessageKey }[] = [
   { value: 'no-class', label: 'settings.academicCalendar.noClasses' },
   { value: 'replacement', label: 'settings.academicCalendar.anotherDaysTimetable' },
   { value: 'break', label: 'settings.academicCalendar.break' },
@@ -73,7 +73,7 @@ const describeDay = (day: CalendarDayView, locale: Locale) => {
     .join(' · ')
 }
 
-const draftOf = (day: CalendarDayView): CalendarDayDraft => {
+const draftOf = (day: CalendarDayView): CalendarExceptionDraft => {
   const { type, replacementDay, label } = day.exception ?? day
   return {
     date: day.date,
@@ -185,7 +185,7 @@ function ClassDayEditor({ day, close }: ClassDayEditorProps) {
   const { locale } = useSettings()
   // The row as the editor opened on it: Core refuses one changed since.
   const [row] = useState(() => day?.exception && editedRow(day.exception))
-  const form = useForm<CalendarDayDraft>({
+  const form = useForm<CalendarExceptionDraft>({
     initialValues: day ? draftOf(day) : BLANK,
     validate: {
       // The calendar editor has always rejected years below 0100.
@@ -198,13 +198,13 @@ function ClassDayEditor({ day, close }: ClassDayEditorProps) {
   const draft = form.values
   const revertsChange = day?.origin === 'changed'
 
-  const chooseType = (type: CalendarDayDraft['type']) =>
+  const chooseType = (type: CalendarExceptionDraft['type']) =>
     form.setValues({
       type,
       replacementDay: type === 'replacement' ? draft.replacementDay || 1 : undefined,
     })
 
-  const save = async ({ replacementDay, ...values }: CalendarDayDraft) => {
+  const save = async ({ replacementDay, ...values }: CalendarExceptionDraft) => {
     try {
       await calendarActions.saveDay(
         {
@@ -270,7 +270,7 @@ function ClassDayEditor({ day, close }: ClassDayEditorProps) {
         <Select
           label={t('settings.academicCalendar.whatHappens')}
           {...form.getInputProps('type')}
-          onChange={(type) => chooseType(type as CalendarDayDraft['type'])}
+          onChange={(type) => chooseType(type as CalendarExceptionDraft['type'])}
           data={TYPE_CHOICES.map(({ value, label }) => ({ value, label: t(label) }))}
         />
         {draft.type === 'replacement' && (

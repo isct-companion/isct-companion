@@ -18,10 +18,10 @@ pub struct OtpImportAccount {
 pub fn import_otp(payload: String) -> Result<Vec<OtpImportAccount>, SdkError> {
     Ok(app_core::school::import_otp(&payload)?
         .into_iter()
-        .map(|a| OtpImportAccount {
-            label: a.label,
-            issuer: a.issuer,
-            setup: a.setup,
+        .map(|account| OtpImportAccount {
+            label: account.label,
+            issuer: account.issuer,
+            setup: account.setup,
         })
         .collect())
 }

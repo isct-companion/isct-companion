@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AssignmentState
+import app.isctcompanion.core.CountdownTone
 import app.isctcompanion.core.DeadlineItem
 import app.isctcompanion.core.RoomConflict
 import app.isctcompanion.core.TaskDeadlineView
@@ -125,7 +126,7 @@ fun AssignmentDeadlineTag(
     LaunchedAt(current?.nextChangeAt?.takeIf { visible && !finished }) {
         current?.let { model.deadlineDisplay(it.at) }?.let { current = it }
     }
-    val (ink, soft) = toneColors(if (finished) "done" else current?.countdownTone ?: "normal")
+    val (ink, soft) = toneColors(current?.countdownTone, finished)
     Tag(
         when {
             state == AssignmentState.DONE -> t("common.done")
@@ -138,11 +139,11 @@ fun AssignmentDeadlineTag(
 }
 
 @Composable
-fun toneColors(tone: String): Pair<Color, Color> = with(Theme.colors) {
-    when (tone) {
-        "past", "urgent" -> danger to dangerSoft
-        "soon" -> warn to warnSoft
-        "done" -> ok to okSoft
+fun toneColors(tone: CountdownTone?, finished: Boolean): Pair<Color, Color> = with(Theme.colors) {
+    when {
+        finished -> ok to okSoft
+        tone == CountdownTone.PAST || tone == CountdownTone.URGENT -> danger to dangerSoft
+        tone == CountdownTone.SOON -> warn to warnSoft
         else -> muted to surface2
     }
 }

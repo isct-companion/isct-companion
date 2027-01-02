@@ -590,7 +590,9 @@ fn a_class_marked_running_on_a_replacement_day_stays_after_conversion() {
     mutate(
         &a,
         WorkspaceIntent::SaveCalendarException {
-            draft: json!({"date":date,"type":"replacement","replacementDay":2,"label":"Tuesday classes"}),
+            draft: draft(
+                json!({"date":date,"type":"replacement","replacementDay":2,"label":"Tuesday classes"}),
+            ),
             editing: None,
         },
     );
@@ -819,7 +821,7 @@ fn a_backup_of_the_old_format_restores_changes_this_device_has_converted() {
         &device,
         WorkspaceIntent::MarkSession {
             key: key.clone(),
-            mark: "class".into(),
+            mark: occurrence::SessionMark::Class,
         },
     );
     assert_day(&day(&device.read_back().unwrap(), &key), Class, "Studio 2");
