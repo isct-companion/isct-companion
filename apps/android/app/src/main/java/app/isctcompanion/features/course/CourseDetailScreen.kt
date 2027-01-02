@@ -1,5 +1,6 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.SchoolPageRoute
 import app.isctcompanion.design.name
 import app.isctcompanion.design.ReadFailure
 import app.isctcompanion.core.rememberCoreRead
@@ -89,7 +90,6 @@ import app.isctcompanion.core.LessonItemKind
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SyncScope
 import app.isctcompanion.core.SyncView
-import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.ExamConflictLabel
 import app.isctcompanion.design.Format
@@ -505,10 +505,10 @@ private fun Links(detail: CourseDetail?, title: String, courseId: String) {
     val navigator = LocalNavigator.current
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
         detail.lmsUrl?.let { url ->
-            LinkChip("LMS", Icons.Rounded.Language) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, title)) }
+            LinkChip("LMS", Icons.Rounded.Language) { navigator.open(SchoolPageRoute(SchoolSite.SCIENCE_LMS, url, title)) }
         }
         detail.syllabusUrl?.let { url ->
-            LinkChip(t("common.syllabus"), Icons.Rounded.Description) { navigator.openPage(WebRouter.PushedPage(SchoolSite.SYLLABUS, url, title)) }
+            LinkChip(t("common.syllabus"), Icons.Rounded.Description) { navigator.open(SchoolPageRoute(SchoolSite.SYLLABUS, url, title)) }
         }
         LinkChip(t("examShare.openCourse"), Icons.Rounded.FileCopy) { navigator.openPastExams(courseId) }
     }

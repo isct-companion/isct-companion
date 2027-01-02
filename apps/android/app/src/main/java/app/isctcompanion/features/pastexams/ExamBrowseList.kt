@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.ExamSubjectRoute
 import app.isctcompanion.core.rememberCoreRead
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -71,7 +72,7 @@ internal fun LazyListScope.subjectResults(subjects: List<ExamSubject>) {
     } else {
         cardRows(subjects, { it.code }) { subject ->
             val navigator = LocalNavigator.current
-            ExamRow(subject.name, subject.code, onClick = { navigator.openExamSubject(subject.code) })
+            ExamRow(subject.name, subject.code, onClick = { navigator.open(ExamSubjectRoute(subject.code)) })
         }
     }
 }

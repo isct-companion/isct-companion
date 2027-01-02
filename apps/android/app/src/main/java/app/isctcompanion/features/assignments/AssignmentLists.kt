@@ -1,5 +1,6 @@
 package app.isctcompanion.features.assignments
 
+import app.isctcompanion.RecordRoute
 import app.isctcompanion.design.BackButton
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -270,7 +271,7 @@ fun AssignmentListScreen() {
         onRefresh = { model.sync.refresh() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
-            todayAssignments(model.records.board, now, titled = false, openRecord = navigator::openRecord)
+            todayAssignments(model.records.board, now, titled = false, openRecord = { navigator.open(RecordRoute) })
         }
     }
 }

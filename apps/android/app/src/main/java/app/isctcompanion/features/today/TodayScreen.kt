@@ -1,5 +1,9 @@
 package app.isctcompanion.features.today
 
+import app.isctcompanion.SchoolPageRoute
+import app.isctcompanion.AssignmentRoute
+import app.isctcompanion.RecordRoute
+import app.isctcompanion.PrintGuideRoute
 import app.isctcompanion.design.FailureBanner
 import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.AnnouncementBanners
@@ -83,7 +87,6 @@ import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.TodayClass
 import app.isctcompanion.core.TodayPhase
 import app.isctcompanion.core.TodayView
-import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.CourseSquare
 import app.isctcompanion.design.DeadlineChip
@@ -133,7 +136,7 @@ fun TodayScreen() {
                 Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .clickable(role = Role.Button) { navigator.openPrintGuide() }
+                    .clickable(role = Role.Button) { navigator.open(PrintGuideRoute) }
                     .semantics { contentDescription = printLabel },
                 contentAlignment = Alignment.Center,
             ) {
@@ -179,7 +182,7 @@ fun TodayScreen() {
                     }
                 }
             }
-            if (model.records.today != null) todayAssignments(model.records.board, now) { navigator.openRecord() }
+            if (model.records.today != null) todayAssignments(model.records.board, now) { navigator.open(RecordRoute) }
         }
     }
 }
@@ -553,7 +556,7 @@ private fun TonightHero(item: DeadlineItem, now: Instant) {
     val navigator = LocalNavigator.current
     Hero(
         Modifier.background(Theme.colors.dangerSoft, RoundedCornerShape(Theme.radiusPanel)),
-        onClick = { navigator.openAssignment(item.assignmentId) },
+        onClick = { navigator.open(AssignmentRoute(item.assignmentId)) },
     ) {
         // The chip's own danger-soft fill would vanish into the card.
         HeroLine(t("today.dueTonight"), Theme.colors.danger) { DeadlineChip(item, fill = Theme.colors.surface) }
@@ -566,7 +569,7 @@ private fun TonightHero(item: DeadlineItem, now: Instant) {
         item.sourceUrl?.let { url ->
             ActionButton(
                 t("today.openSubmissionPage"),
-                { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, item.title)) },
+                { navigator.open(SchoolPageRoute(SchoolSite.SCIENCE_LMS, url, item.title)) },
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 danger = true,
             )

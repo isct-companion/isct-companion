@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.ExamDocumentRoute
 import app.isctcompanion.core.ExamSubjectAnswer
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.FoldToggle
@@ -216,7 +217,7 @@ private fun SetRow(set: ExamSet) {
                         modifier = Modifier
                             .background(if (answer) Theme.colors.okSoft else Theme.colors.accentSoft, CircleShape)
                             .border(1.dp, ink.copy(alpha = 0.35f), CircleShape)
-                            .clickable { navigator.openExamDocument(document.id) }
+                            .clickable { navigator.open(ExamDocumentRoute(document.id)) }
                             .padding(horizontal = Theme.space6, vertical = 5.dp),
                     )
                 }

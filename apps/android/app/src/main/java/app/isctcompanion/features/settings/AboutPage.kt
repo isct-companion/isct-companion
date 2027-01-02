@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.SettingsPage
 import app.isctcompanion.design.errorText
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -103,13 +104,13 @@ internal fun AboutPage(open: (SettingsPage) -> Unit) {
         }
         Card(Modifier.padding(top = Theme.space4)) {
             NavRow(t(AboutSubPage.Sources.titleKey), null, Icons.Rounded.Inventory2, Theme.colors.ok) {
-                open(SettingsPage.About(AboutSubPage.Sources))
+                open(SettingsPage.AboutDetail(AboutSubPage.Sources))
             }
             RowDivider(inset = ICON_ROW_INSET)
-            NavRow(t(AboutSubPage.Privacy.titleKey), null, Icons.Rounded.PrivacyTip) { open(SettingsPage.About(AboutSubPage.Privacy)) }
+            NavRow(t(AboutSubPage.Privacy.titleKey), null, Icons.Rounded.PrivacyTip) { open(SettingsPage.AboutDetail(AboutSubPage.Privacy)) }
             RowDivider(inset = ICON_ROW_INSET)
             NavRow(t(AboutSubPage.Licenses.titleKey), null, Icons.Rounded.Gavel, Theme.colors.muted) {
-                open(SettingsPage.About(AboutSubPage.Licenses))
+                open(SettingsPage.AboutDetail(AboutSubPage.Licenses))
             }
         }
         Card(Modifier.padding(top = Theme.space4)) {
@@ -125,7 +126,7 @@ internal fun AboutPage(open: (SettingsPage) -> Unit) {
         }
         Card(Modifier.padding(top = Theme.space4)) {
             NavRow(t(AboutSubPage.Details.titleKey), null, Icons.Rounded.Build, Theme.colors.muted) {
-                open(SettingsPage.About(AboutSubPage.Details))
+                open(SettingsPage.AboutDetail(AboutSubPage.Details))
             }
         }
     }

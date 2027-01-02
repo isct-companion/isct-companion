@@ -1,5 +1,6 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.SchoolPageRoute
 import app.isctcompanion.design.ReadFailure
 import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.design.BackButton
@@ -51,7 +52,6 @@ import app.isctcompanion.design.AssignmentDeadlineTag
 import app.isctcompanion.core.HandInAvailability
 import app.isctcompanion.core.LessonItemKind
 import app.isctcompanion.core.SchoolSite
-import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
 import app.isctcompanion.shared.LaunchedAt
@@ -161,7 +161,7 @@ fun AssignmentBody(assignment: AssignmentDetail, showsState: Boolean = true) {
         assignment.sourceUrl?.takeIf { assignment.handInAvailability != HandInAvailability.UNAVAILABLE }?.let { url ->
             ActionButton(
                 t(if (assignment.handInAvailability == HandInAvailability.OPEN_LMS) "common.openInLMS" else "common.submitInLMS"),
-                { navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, assignment.title)) },
+                { navigator.open(SchoolPageRoute(SchoolSite.SCIENCE_LMS, url, assignment.title)) },
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
             )
         }

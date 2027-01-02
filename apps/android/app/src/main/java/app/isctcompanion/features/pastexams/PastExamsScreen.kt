@@ -1,5 +1,7 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.ExamRequestRoute
+import app.isctcompanion.ExamDocumentRoute
 import app.isctcompanion.core.ExamAccount
 import app.isctcompanion.core.PastExams
 import app.isctcompanion.design.errorText
@@ -236,7 +238,7 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
                                     calls.run {
                                         val document = recoverUpload()
                                         model.notices.show(t("examShare.upload.uploaded"))
-                                        document?.let(navigator::openExamDocument)
+                                        document?.let { navigator.open(ExamDocumentRoute(it)) }
                                     }
                                 }
                             }) { Text(t("examShare.upload.recover")) }
@@ -482,7 +484,7 @@ private fun RequestList(calls: ExamCalls, pulls: Int) {
                 ExamRow(
                     item.subject.name,
                     listOf(requestFacts(item), item.description).filter { it.isNotBlank() }.joinToString(" · "),
-                    onClick = { navigator.openExamRequest(item.id, mine) },
+                    onClick = { navigator.open(ExamRequestRoute(item.id, mine)) },
                     trailing = if (item.status != "open") ({ StatusTag(item.status) }) else null,
                 )
             }
@@ -537,7 +539,7 @@ private fun LibraryList(calls: ExamCalls, pulls: Int) {
                             ExamLabels.role(document.role, document.roleText),
                             ExamLabels.teachers(document.teachers, document.allTeachers),
                         ).joinToString(" · "),
-                        onClick = { navigator.openExamDocument(document.id) },
+                        onClick = { navigator.open(ExamDocumentRoute(document.id)) },
                         trailing = removal?.let { key ->
                             {
                                 // A download is removed from this device; a submission is deleted from the service.

@@ -1,5 +1,7 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.SchoolPageRoute
+import app.isctcompanion.AssignmentRoute
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -79,7 +81,6 @@ import app.isctcompanion.core.TaskDeadlineView
 import app.isctcompanion.core.ExamConflict
 import app.isctcompanion.core.MaterialItem
 import app.isctcompanion.core.SchoolSite
-import app.isctcompanion.core.WebRouter
 import java.time.Instant
 import app.isctcompanion.shared.LaunchedAt
 import kotlinx.coroutines.launch
@@ -284,7 +285,7 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
     var menu by remember { mutableStateOf(false) }
     Box(
         Modifier.combinedClickable(
-            onClick = { navigator.openAssignment(item.assignmentId) },
+            onClick = { navigator.open(AssignmentRoute(item.assignmentId)) },
             onLongClick = { menu = true },
         ),
     ) {
@@ -306,7 +307,7 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
             item.sourceUrl?.let { url ->
                 MenuItem(t("common.submitInLMS"), Icons.AutoMirrored.Rounded.OpenInNew) {
                     menu = false
-                    navigator.openPage(WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, item.title))
+                    navigator.open(SchoolPageRoute(SchoolSite.SCIENCE_LMS, url, item.title))
                 }
             }
             if (hidden) {

@@ -1,5 +1,6 @@
 package app.isctcompanion.features.web
 
+import app.isctcompanion.SchoolPageRoute
 import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.BackButton
@@ -595,7 +596,7 @@ private fun SiteTitle() {
  * the bottom bar. System back walks the page history first. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WebPageScreen(page: WebRouter.PushedPage) {
+fun WebPageScreen(page: SchoolPageRoute) {
     val web = LocalModel.current.web
     val navigator = LocalNavigator.current
     // This screen's own surface for as long as its back-stack entry lives.

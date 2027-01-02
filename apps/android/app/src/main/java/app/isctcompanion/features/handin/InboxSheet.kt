@@ -71,7 +71,7 @@ internal fun InboxSheet() {
         error = null
         scope.launch {
             try {
-                SharedInbox.give(selection, target, model)?.let(navigator::openPage)
+                SharedInbox.give(selection, target, model)?.let { navigator.open(it) }
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {

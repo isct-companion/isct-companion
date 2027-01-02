@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.ExamDocumentRoute
 import app.isctcompanion.core.ExamRequestPage
 import app.isctcompanion.design.BackButton
 import androidx.compose.foundation.layout.Arrangement
@@ -78,7 +79,7 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
             ) {
                 RequestDetail(item)
                 item.answerExamId?.let { answer ->
-                    Button(onClick = { navigator.openExamDocument(answer) }, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = { navigator.open(ExamDocumentRoute(answer)) }, modifier = Modifier.fillMaxWidth()) {
                         Text(t("examShare.viewAnswer"))
                     }
                 }

@@ -1,5 +1,8 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.CourseArchiveRoute
+import app.isctcompanion.CourseFileRoute
+import app.isctcompanion.SchoolPageRoute
 import kotlinx.coroutines.CancellationException
 import app.isctcompanion.core.openInAnotherApp
 import app.isctcompanion.core.showsInApp
@@ -50,7 +53,6 @@ import app.isctcompanion.core.LmsBlock
 import app.isctcompanion.core.Material
 import app.isctcompanion.core.MaterialFailure
 import app.isctcompanion.core.SchoolWebTarget
-import app.isctcompanion.core.WebRouter
 import app.isctcompanion.core.lmsBlocks
 import java.io.File
 import kotlinx.coroutines.launch
@@ -161,8 +163,8 @@ fun rememberMaterialOpening(): MaterialOpening {
     var retry by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     /** The LMS page Core named for the item last opened. */
-    var fallback by remember { mutableStateOf<WebRouter.PushedPage?>(null) }
-    fun show(page: SchoolWebTarget, title: String) = navigator.openPage(WebRouter.PushedPage(page.site, page.url, title))
+    var fallback by remember { mutableStateOf<SchoolPageRoute?>(null) }
+    fun show(page: SchoolWebTarget, title: String) = navigator.open(SchoolPageRoute(page.site, page.url, title))
     lateinit var open: (String, String, String) -> Unit
     open = { courseId, source, title ->
         scope.launch {
@@ -171,7 +173,7 @@ fun rememberMaterialOpening(): MaterialOpening {
             notice = null
             fallback = null
             fun offer(page: SchoolWebTarget?) {
-                fallback = page?.let { WebRouter.PushedPage(it.site, it.url, title) }
+                fallback = page?.let { SchoolPageRoute(it.site, it.url, title) }
             }
             try {
                 when (val material = model.courses.openMaterial(courseId, source)) {
@@ -179,12 +181,12 @@ fun rememberMaterialOpening(): MaterialOpening {
                     // own viewer, or in the app that opens its type.
                     is Material.Ready -> {
                         val file = material.file
-                        if (showsInApp(file.viewer)) navigator.openCourseFile(file.path, title, file.viewer)
+                        if (showsInApp(file.viewer)) navigator.open(CourseFileRoute(file.path, title, file.viewer))
                         else if (!openInAnotherApp(context, File(file.path))) show(material.page, title)
                     }
                     // A ZIP Core lists opens as a folder of its files.
-                    is Material.Archive -> navigator.openCourseArchive(courseId, source, title)
-                    is Material.Page -> navigator.openPage(WebRouter.PushedPage(material.site, material.url, title))
+                    is Material.Archive -> navigator.open(CourseArchiveRoute(courseId, source, title))
+                    is Material.Page -> navigator.open(SchoolPageRoute(material.site, material.url, title))
                     is Material.External ->
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, material.url.toUri())) }
                     is Material.TooLarge -> {
@@ -229,7 +231,7 @@ fun rememberMaterialOpening(): MaterialOpening {
                         TextButton(onClick = {
                             notice = null
                             retry = null
-                            navigator.openPage(page)
+                            navigator.open(page)
                         }) { Text(t("common.openInLMS")) }
                     }
                     TextButton(onClick = { notice = null; retry = null }) { Text(t("common.close")) }

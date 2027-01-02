@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.SettingsPage
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Choices
 import app.isctcompanion.design.TabPage
@@ -21,7 +22,6 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +57,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,7 +69,6 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.SchoolAuthProfile
 import app.isctcompanion.core.SchoolBrowserHost
-import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.SyncSource
 import app.isctcompanion.core.SyncState
 import app.isctcompanion.core.WebRouter
@@ -83,66 +81,6 @@ import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import java.time.Instant
 
-/** 設定's pages below its root. Each is a destination of the tab's graph
- * ([SETTINGS_PAGE_ROUTE], App.kt), so system back and predictive back leave
- * it as they leave any page, and a tab switch keeps it. */
-internal sealed interface SettingsPage {
-    data class Account(val profile: SchoolAuthProfile) : SettingsPage
-    data object Notifications : SettingsPage
-    data object AssignmentLeads : SettingsPage
-    data object StudyProfile : SettingsPage
-    data object DataUpdates : SettingsPage
-    data object Backup : SettingsPage
-    data object CloudBackups : SettingsPage
-    data object SiteStyles : SettingsPage
-    /** One school site of [SiteStyles]. */
-    data class SiteStyle(val site: SchoolSite) : SettingsPage
-    /** このアプリについて, or one of its pages ([AboutSubPage]). */
-    data class About(val page: AboutSubPage? = null) : SettingsPage
-    data class Reset(val kind: ResetKind) : SettingsPage
-
-    /** The route argument naming the page. */
-    val key: String
-        get() = when (this) {
-            Notifications -> "notifications"
-            AssignmentLeads -> "assignment-leads"
-            StudyProfile -> "study-profile"
-            DataUpdates -> "data-updates"
-            Backup -> "backup"
-            CloudBackups -> "cloud-backups"
-            SiteStyles -> "site-styles"
-            is SiteStyle -> "site-style:${site.name}"
-            is About -> page?.let { "about:${it.name}" } ?: "about"
-            is Reset -> "reset:${kind.name}"
-            is Account -> "account:${profile.name}"
-        }
-
-    companion object {
-        fun parse(raw: String): SettingsPage? {
-            val parts = raw.split(":", limit = 2)
-            return when (parts[0]) {
-                "notifications" -> Notifications
-                "assignment-leads" -> AssignmentLeads
-                "study-profile" -> StudyProfile
-                "data-updates" -> DataUpdates
-                "backup" -> Backup
-                "cloud-backups" -> CloudBackups
-                "site-styles" -> SiteStyles
-                "site-style" -> runCatching { SiteStyle(SchoolSite.valueOf(parts[1])) }.getOrNull()
-                "about" -> if (parts.size < 2) About() else runCatching { About(AboutSubPage.valueOf(parts[1])) }.getOrNull()
-                "reset" -> runCatching { Reset(ResetKind.valueOf(parts[1])) }.getOrNull()
-                "account" -> runCatching { Account(SchoolAuthProfile.valueOf(parts[1])) }.getOrNull()
-                else -> null
-            }
-        }
-    }
-}
-
-/** The destination holding every [SettingsPage], registered in 設定's graph. */
-internal const val SETTINGS_PAGE_ROUTE = "settings/{page}"
-
-internal fun settingsPageRoute(page: SettingsPage) = "settings/${Uri.encode(page.key)}"
-
 /** 設定, the last tab: the desktop settings sections that apply on a phone —
  * school accounts, reminders, study profile, data updates, language and
  * reset. A group with more than two controls gets a page. Planning,
@@ -151,36 +89,34 @@ internal fun settingsPageRoute(page: SettingsPage) = "settings/${Uri.encode(page
 fun SettingsScreen() {
     val navigator = LocalNavigator.current
     SettingsFrame(t("common.settings"), back = null) {
-        RootPage { navigator.openSettingsPage(it) }
+        RootPage { navigator.open(it) }
     }
 }
 
-/** One page below 設定's root, by its route argument. */
+/** One page below 設定's root. */
 @Composable
-internal fun SettingsPageScreen(key: String) {
+internal fun SettingsPageScreen(page: SettingsPage) {
     val navigator = LocalNavigator.current
     val back: () -> Unit = { navigator.back() }
-    when (val page = SettingsPage.parse(key)) {
+    when (page) {
         is SettingsPage.Account -> SettingsFrame(accountName(page.profile), back) { AccountPage(page.profile, back) }
         SettingsPage.Notifications -> SettingsFrame(t("common.notifications"), back) {
-            NotificationsPage { navigator.openSettingsPage(SettingsPage.AssignmentLeads) }
+            NotificationsPage { navigator.open(SettingsPage.AssignmentLeads) }
         }
         SettingsPage.AssignmentLeads ->
             SettingsFrame(t("settings.notification.assignmentReminderTimes"), back) { AssignmentLeadsPage() }
         SettingsPage.StudyProfile -> SettingsFrame(t("settings.main.studyProfile"), back) { StudyProfilePage() }
         SettingsPage.DataUpdates -> SettingsFrame(t("settings.main.dataUpdates"), back) { DataUpdatesPage() }
         SettingsPage.Backup -> SettingsFrame(t("settings.main.backup"), back) {
-            BackupPage { navigator.openSettingsPage(SettingsPage.CloudBackups) }
+            BackupPage { navigator.open(SettingsPage.CloudBackups) }
         }
         SettingsPage.CloudBackups -> SettingsFrame(t("settings.backup.cloudBackups"), back) { CloudBackupsPage() }
         SettingsPage.SiteStyles -> SettingsFrame(t("settings.siteStyles.title"), back) {
-            SiteStylesPage { navigator.openSettingsPage(SettingsPage.SiteStyle(it)) }
+            SiteStylesPage { navigator.open(SettingsPage.SiteStyle(it)) }
         }
         is SettingsPage.SiteStyle -> SettingsFrame(WebRouter.name(page.site), back) { SiteStylePage(page.site) }
-        is SettingsPage.About -> when (val sub = page.page) {
-            null -> SettingsFrame(t("settings.main.about"), back) { AboutPage { navigator.openSettingsPage(it) } }
-            else -> SettingsFrame(t(sub.titleKey), back) { AboutSubPageContent(sub) }
-        }
+        SettingsPage.About -> SettingsFrame(t("settings.main.about"), back) { AboutPage { navigator.open(it) } }
+        is SettingsPage.AboutDetail -> SettingsFrame(t(page.page.titleKey), back) { AboutSubPageContent(page.page) }
         is SettingsPage.Reset -> {
             // A running reset holds the page, as on iOS: leaving would look
             // like it stopped while Core carries on.
@@ -192,7 +128,6 @@ internal fun SettingsPageScreen(key: String) {
                 ResetPage(page.kind, onBusy = { busy = it; navigator.resetBusy = it }, done = back)
             }
         }
-        null -> LaunchedEffect(Unit) { navigator.back() }
     }
 }
 
@@ -265,7 +200,7 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         Spacer(Modifier.height(Theme.space4))
         SectionLabel(t("settings.main.about"))
         Card {
-            NavRow("IsctCompanion", appVersion(context), Icons.Rounded.Info, Theme.colors.muted) { open(SettingsPage.About()) }
+            NavRow("IsctCompanion", appVersion(context), Icons.Rounded.Info, Theme.colors.muted) { open(SettingsPage.About) }
         }
         ResetCard(open)
     }

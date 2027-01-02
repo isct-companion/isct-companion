@@ -1,5 +1,6 @@
 package app.isctcompanion.core
 
+import app.isctcompanion.SchoolPageRoute
 import app.isctcompanion.design.errorText
 import android.content.Context
 import android.net.Uri
@@ -74,7 +75,7 @@ object SharedInbox {
         item.folder.deleteRecursively()
     }
 
-    suspend fun give(item: Selection, target: Target, model: AppModel): WebRouter.PushedPage? {
+    suspend fun give(item: Selection, target: Target, model: AppModel): SchoolPageRoute? {
         if (working || selection != item) return null
         working = true
         try {
@@ -91,7 +92,7 @@ object SharedInbox {
             }
             upload = Upload(id, item, receipt)
             selection = null
-            return WebRouter.PushedPage(SchoolSite.SCIENCE_LMS, url, target.title, id)
+            return SchoolPageRoute(SchoolSite.SCIENCE_LMS, url, target.title, id)
         } finally {
             working = false
         }

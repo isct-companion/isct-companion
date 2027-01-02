@@ -1,5 +1,7 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.AppTab
+import app.isctcompanion.SettingsPage
 import app.isctcompanion.design.signInText
 import app.isctcompanion.design.signInReasonText
 import app.isctcompanion.design.errorText
@@ -214,7 +216,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
             }
         }
         // Before the fields, so nobody types what sync would have brought.
-        if (summary != null && !saved) SyncPrompt(saved = false) { navigator.openSettingsPage(SettingsPage.Backup) }
+        if (summary != null && !saved) SyncPrompt(saved = false) { navigator.open(SettingsPage.Backup) }
         OutlinedTextField(
             username, { username = it }, label = { Text(t("settings.schoolAccounts.id")) }, singleLine = true,
             keyboardOptions = KeyboardOptions(
@@ -239,7 +241,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                     setup = otpSecret,
                     openSetup = {
                         model.web.openOtpSetup(username)
-                        navigator.openTab("tab/web")
+                        navigator.openTab(AppTab.Web)
                     },
                 ) { otpSecret = it }
             } else {
@@ -280,7 +282,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
         ) {
             if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(t("settings.main.saveAndConnect"))
         }
-        if (saved) SyncPrompt(saved = true) { navigator.openSettingsPage(SettingsPage.Backup) }
+        if (saved) SyncPrompt(saved = true) { navigator.open(SettingsPage.Backup) }
         if (saved || finishingSignOut) {
             // Core stops the account's reads and clears the web sign-in
             // before this returns, which can take a moment.
@@ -365,12 +367,12 @@ internal fun SchoolPageRecovery(profile: SchoolAuthProfile, presentation: SignIn
     val navigator = LocalNavigator.current
     val show: (SchoolSite) -> Unit = { site ->
         web.showTab(site)
-        navigator.openTab("tab/web")
+        navigator.openTab(AppTab.Web)
     }
     if (SignInRecovery.SET_UP_OTP_ON_PORTAL in presentation.recovery) {
         OutlinedButton(onClick = {
             web.openUnsigned(SchoolSite.SCIENCE_PORTAL)
-            navigator.openTab("tab/web")
+            navigator.openTab(AppTab.Web)
         }, modifier = modifier) {
             Text(t("schoolSession.openPortal"))
         }

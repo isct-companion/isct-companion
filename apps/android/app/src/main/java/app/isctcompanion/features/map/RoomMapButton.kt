@@ -1,5 +1,6 @@
 package app.isctcompanion.features.map
 
+import app.isctcompanion.MapRoute
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -32,7 +33,7 @@ fun RoomMapButton(room: String?, modifier: Modifier = Modifier, label: @Composab
         val spoken = if (room == null) t("campusMap.browse") else t("campusMap.open")
         Box(
             modifier
-                .clickable(role = Role.Button) { navigator.openMap(room) }
+                .clickable(role = Role.Button) { navigator.open(MapRoute(room)) }
                 .semantics { contentDescription = spoken },
         ) { label() }
     }
