@@ -427,8 +427,10 @@ impl Planner<'_> {
             // Without a reference it is a finder's catalog of a year other
             // than the one viewed (`catalog_keys`): due by its dataset's TTL.
             Dataset::Reference if reference.is_none() && !is_catalog(key) => return None,
-            Dataset::KyomuPage | Dataset::Reference => Some(key.key.clone()),
-            Dataset::LmsHistory
+            // Their keys are identifiers, not names a person knows.
+            Dataset::KyomuPage
+            | Dataset::Reference
+            | Dataset::LmsHistory
             | Dataset::LmsEnrolment
             | Dataset::LmsDeadlines
             | Dataset::Announcements => None,

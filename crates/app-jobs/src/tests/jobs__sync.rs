@@ -875,7 +875,9 @@ async fn runs_count_real_keys_and_a_refresh_joins_the_lease_in_flight() {
     }
     assert_eq!(first.run, run.run);
     let current = engine.snapshot();
-    assert!(reference_runs(&current)[0].current.is_some());
+    // A reference file has no name a person knows: its key (`calendar/2026`)
+    // never stands in for one.
+    assert_eq!(reference_runs(&current)[0].current, None);
     assert!(current.sources[2].running);
 
     // A refresh press while the key is read joins it: not planned again.
