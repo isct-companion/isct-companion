@@ -49,6 +49,8 @@ pub(crate) struct Inner {
     pub tasks: RuntimeTasks,
     pub handle: Handle,
     gate: Mutex<bool>,
+    /// End of the last lifecycle command, reserved on the caller's thread.
+    pub(crate) lifecycle_tail: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     pub(crate) next_operation: AtomicU64,
     operations: Mutex<HashMap<u64, Weak<Operation>>>,
     shutdown: tokio::sync::Mutex<bool>,

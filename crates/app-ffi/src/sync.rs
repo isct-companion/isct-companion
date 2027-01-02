@@ -14,9 +14,11 @@ impl Session {
     /// A lifecycle fact, network change, opened view or refresh button. Core
     /// decides what is due; this never waits for a read.
     pub fn sync_hint(&self, hint: Hint) -> Result<(), SdkError> {
-        self.inner.check_open()?;
-        self.inner.core.sync_hint(project_input(hint)?);
-        Ok(())
+        let hint = project_input(hint)?;
+        self.queue_lifecycle(move |inner| async move {
+            inner.core.sync_hint(hint);
+            Ok(())
+        })
     }
 
     /// The planner's current runs and sources; the same value every
@@ -30,7 +32,7 @@ impl Session {
     /// The OS is about to suspend the process: Core stops leasing new keys
     /// and ends a sign-in under way.
     pub fn suspend(&self) -> Result<(), SdkError> {
-        self.hand_over(|inner| async move {
+        self.queue_lifecycle(|inner| async move {
             inner.core.suspend().await;
             Ok(())
         })
@@ -38,10 +40,15 @@ impl Session {
 
     /// The app is in front again.
     pub fn resume(&self) -> Result<(), SdkError> {
-        self.hand_over(|inner| async move {
+        self.queue_lifecycle(|inner| async move {
             inner.core.runtime.resume().await;
             if let Ok((sync, services)) = inner.cloud() {
-                sync.resume(services.clone()).await?;
+                // A request to the cloud must not hold up the next suspend.
+                let sync = sync.clone();
+                let services = services.clone();
+                inner.tasks.spawn_on(&inner.handle, async move {
+                    let _ = sync.resume(services).await.map_err(SdkError::from);
+                });
             }
             Ok(())
         })

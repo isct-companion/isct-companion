@@ -193,6 +193,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
         web.refreshPages()
         accounts.refresh()
         sync.read()
+        backup.refresh()
         // Only once the past-exams page read it; events carry it after.
         if (exams.account != null) scope.launch { core.peek { exams.readAccount() } }
     }

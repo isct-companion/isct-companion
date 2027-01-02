@@ -167,6 +167,7 @@ async fn initialize(
         tasks: RuntimeTasks::default(),
         handle: Handle::current(),
         gate: Mutex::new(false),
+        lifecycle_tail: Mutex::new(None),
         next_operation: AtomicU64::new(1),
         operations: Mutex::new(HashMap::new()),
         shutdown: tokio::sync::Mutex::new(false),
