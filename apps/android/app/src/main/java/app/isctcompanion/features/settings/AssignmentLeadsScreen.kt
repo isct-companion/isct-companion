@@ -10,7 +10,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
@@ -24,7 +23,6 @@ import app.isctcompanion.design.t
 @Composable
 internal fun AssignmentLeadsPage() {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     val options = model.records.preferences?.reminderLeadOptions?.assignments ?: return
     val chosen = model.records.preferences?.notifications?.assignmentLeadMinutes.orEmpty().map(UInt::toInt)
     Page {

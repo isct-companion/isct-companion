@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.resultOf
 import app.isctcompanion.design.errorText
 import android.Manifest
 import android.content.Context
@@ -82,7 +83,6 @@ import app.isctcompanion.design.t
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 /** The outline Core fitted on an analysed frame, and that frame's size. */
 private class Shown(val width: Int, val height: Int, val outline: List<MatrixPoint>)
@@ -148,9 +148,9 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
     }
     LaunchedEffect(session, granted) {
         if (granted) {
-            runCatching { session.completion() }
-                .onSuccess { if (isActive && !camera.stopped) { state = it; finish(it.cells) } }
-                .onFailure { if (isActive && !camera.stopped) fail(errorText(it)) }
+            resultOf { session.completion() }
+                .onSuccess { if (!camera.stopped) { state = it; finish(it.cells) } }
+                .onFailure { if (!camera.stopped) fail(errorText(it)) }
         }
     }
     // The focus square fades as the system camera's does.

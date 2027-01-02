@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.SchoolSite
@@ -20,7 +19,6 @@ import app.isctcompanion.design.t
 internal fun SiteStylesPage(open: (SchoolSite) -> Unit) {
     val model = LocalModel.current
     val styles = model.records.preferences?.siteStyles.orEmpty()
-    val scope = rememberCoroutineScope()
     Page {
         Card {
             SwitchRow(t("settings.siteStyles.all"), styles.isNotEmpty() && styles.all { it.on }) { on ->
@@ -45,7 +43,6 @@ internal fun SiteStylesPage(open: (SchoolSite) -> Unit) {
 internal fun SiteStylePage(site: SchoolSite) {
     val model = LocalModel.current
     val style = model.records.preferences?.siteStyles?.firstOrNull { it.site == site } ?: return
-    val scope = rememberCoroutineScope()
     Page {
         Card {
             SwitchRow(t("settings.siteStyles.title"), style.on) { on ->

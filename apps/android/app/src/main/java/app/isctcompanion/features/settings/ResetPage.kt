@@ -1,5 +1,7 @@
 package app.isctcompanion.features.settings
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.isctcompanion.core.resultOf
 import app.isctcompanion.design.errorText
 import app.isctcompanion.core.rememberCoreRead
 import android.text.format.Formatter
@@ -63,16 +65,16 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
     // restore must not be cancelled halfway.
     val scope = ProcessLifecycleOwner.get().lifecycleScope
     val everything = kind == ResetKind.Everything
-    var signOutWeb by remember { mutableStateOf(false) }
-    var deleteDownloads by remember { mutableStateOf(false) }
-    var acknowledged by remember { mutableStateOf(false) }
+    var signOutWeb by rememberSaveable { mutableStateOf(false) }
+    var deleteDownloads by rememberSaveable { mutableStateOf(false) }
+    var acknowledged by rememberSaveable { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var resetting by remember { mutableStateOf(false) }
     LaunchedEffect(resetting) { onBusy(resetting) }
     DisposableEffect(Unit) { onDispose { onBusy(false) } }
     // Read before the reset, which stops cloud sync.
     val cloudOn = model.backup.state?.providers.orEmpty().filter { it.enabled }.map { it.provider }
-    var restore by remember { mutableStateOf(true) }
+    var restore by rememberSaveable { mutableStateOf(true) }
     // Signing out frees no space, so only the downloads option re-estimates.
     val estimate = rememberCoreRead(deleteDownloads) {
         it.resetPreview(if (everything) ResetRequest.Everything else ResetRequest.SchoolCaches(false, deleteDownloads))
@@ -99,7 +101,7 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
         resetting = true
         val message = try {
             model.reset(if (everything) ResetRequest.Everything else ResetRequest.SchoolCaches(signOutWeb, deleteDownloads))
-            if (restoring.isEmpty() || runCatching { model.backup.restoreAfterReset(restoring) }.isSuccess) {
+            if (restoring.isEmpty() || resultOf { model.backup.restoreAfterReset(restoring) }.isSuccess) {
                 t(if (everything) "settings.reset.full.done" else "settings.reset.caches.done")
             } else {
                 t("settings.reset.full.restoreFailed")

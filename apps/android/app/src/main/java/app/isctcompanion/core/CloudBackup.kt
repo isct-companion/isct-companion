@@ -37,7 +37,7 @@ class CloudBackup internal constructor(private val core: CoreClient, private val
 
     /** Restores a cloud version or a local recovery file, on every connected device. */
     suspend fun restore(id: String) {
-        core.call { it.restoreCloud(id) }
+        core.carryOut { it.restoreCloud(id) }
         refresh()
     }
 
@@ -49,7 +49,7 @@ class CloudBackup internal constructor(private val core: CoreClient, private val
     /** Imports a backup file; Core saves a recovery file first and publishes
      * the import like any restore. Core rejects anything that is not a backup. */
     suspend fun importBackup(text: String) {
-        core.call { it.importBackup(text) }
+        core.carryOut { it.importBackup(text) }
         refresh()
     }
 
@@ -60,27 +60,27 @@ class CloudBackup internal constructor(private val core: CoreClient, private val
      * this device's logins under it. Throws Core's reason (a wrong password, a
      * short new one). */
     suspend fun enableCredentialBackup(password: String) {
-        core.call { it.enableCredentialBackup(password) }
+        core.carryOut { it.enableCredentialBackup(password) }
     }
 
     /** Encrypts the Drive copy again under [new], once [current] opened it. */
     suspend fun changeCredentialBackupPassword(current: String, new: String) {
-        core.call { it.changeCredentialBackupPassword(current, new) }
+        core.carryOut { it.changeCredentialBackupPassword(current, new) }
     }
 
     /** Deletes the Drive copy, which turns the sync off on every device. */
     suspend fun deleteCredentialBackup() {
-        core.call { it.deleteCredentialBackup() }
+        core.carryOut { it.deleteCredentialBackup() }
     }
 
     /** Forgets this device's password; the Drive file stays for other devices. */
     suspend fun disableCredentialBackup() {
-        core.call { it.disableCredentialBackup() }
+        core.carryOut { it.disableCredentialBackup() }
     }
 
     private suspend fun cloudOperation(change: suspend (Session) -> SyncState) {
         try {
-            apply(core.call(change))
+            apply(core.carryOut(change))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -93,7 +93,7 @@ class CloudBackup internal constructor(private val core: CoreClient, private val
     /** After a full reset, as the desktop's: the providers that were on are
      * turned on again, then their copy is pulled. Throws when either fails. */
     suspend fun restoreAfterReset(providers: List<CloudProvider>) {
-        core.call { session ->
+        core.carryOut { session ->
             for (provider in providers) session.setCloudEnabled(provider, true)
             session.syncCloud(Direction.PULL)
         }

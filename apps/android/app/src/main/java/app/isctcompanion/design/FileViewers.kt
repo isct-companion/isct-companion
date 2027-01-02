@@ -1,5 +1,6 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.resultOf
 import app.isct.design.IsctTokens
 import app.isctcompanion.core.openInAnotherApp
 import android.content.Context
@@ -150,7 +151,7 @@ suspend fun readPicture(file: File, longestSide: Int): Bitmap = withContext(Disp
 @Composable
 fun ImageReader(file: File, fallback: @Composable () -> Unit) {
     val bitmap by produceState<Result<Bitmap>?>(null, file) {
-        value = runCatching { readPicture(file, 3000) }
+        value = resultOf { readPicture(file, 3000) }
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -210,7 +211,7 @@ fun PdfReader(file: File, fallback: @Composable () -> Unit) {
         return PdfPassword(wrong = password != null) { password = it }
     }
     val pdf = pages.getOrNull() ?: return fallback()
-    val ratios by produceState<Result<List<Float>>?>(null, pdf) { value = runCatching { pdf.ratios() } }
+    val ratios by produceState<Result<List<Float>>?>(null, pdf) { value = resultOf { pdf.ratios() } }
     val measured = ratios ?: return Spinner()
     val pageRatios = measured.getOrNull() ?: return fallback()
     var zoom by remember(file) { mutableFloatStateOf(1f) }
@@ -279,7 +280,7 @@ private fun PdfPassword(wrong: Boolean, open: (String) -> Unit) {
 @Composable
 private fun PdfPage(pdf: PdfPages, index: Int, ratio: Float, pixels: Int) {
     val bitmap by produceState<Bitmap?>(null, pdf, index, pixels) {
-        value = runCatching { pdf.render(index, pixels) }.getOrNull()
+        value = resultOf { pdf.render(index, pixels) }.getOrNull()
     }
     Box(Modifier.fillMaxWidth().aspectRatio(ratio).background(IsctTokens.colorPaper)) {
         bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }

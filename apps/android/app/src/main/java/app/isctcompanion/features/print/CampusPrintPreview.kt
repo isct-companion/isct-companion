@@ -1,5 +1,6 @@
 package app.isctcompanion.features.print
 
+import app.isctcompanion.core.resultOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -97,7 +98,7 @@ internal fun PageStrip(document: PrintDocument, chosen: Set<Int>?, onToggle: (In
         items(document.pages) { index ->
             val number = index + 1
             val picture by produceState<ImageBitmap?>(null, pdf, index, widthPx) {
-                value = runCatching { pdf?.render(index, widthPx)?.asImageBitmap() }.getOrNull()
+                value = resultOf { pdf?.render(index, widthPx)?.asImageBitmap() }.getOrNull()
             }
             val on = chosen == null || number in chosen
             val marked = chosen != null && number in chosen

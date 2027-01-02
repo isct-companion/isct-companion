@@ -1,5 +1,6 @@
 package app.isctcompanion.features.print
 
+import app.isctcompanion.core.resultOf
 import app.isctcompanion.R
 import app.isctcompanion.LocalModel
 import app.isctcompanion.MainActivity
@@ -81,7 +82,8 @@ internal object CampusPrintRun {
         refresh(app.model)
         scope.launch {
             try {
-                runCatching { op.value() }
+                // Its progress says how it ended, a failure included.
+                resultOf { op.value() }
                 refresh(app.model)
                 val ended = current.value as? CampusPrintProgress.Ended
                 // In front, the print screen or CampusPrintResultDialog says so.

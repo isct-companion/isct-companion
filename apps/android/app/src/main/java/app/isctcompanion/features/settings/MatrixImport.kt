@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import kotlinx.coroutines.CancellationException
 import app.isctcompanion.design.errorText
 import app.isctcompanion.shared.StillCameraResult
 import app.isctcompanion.shared.rememberStillCamera
@@ -122,6 +123,8 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
                 editing = true
                 note = t("settings.credentialImport.checkTheColouredCellsAgainst")
             }
+        } catch (left: CancellationException) {
+            throw left
         } catch (failure: Exception) {
             error = errorText(failure)
         }

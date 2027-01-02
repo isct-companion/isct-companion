@@ -68,7 +68,6 @@ import app.isctcompanion.design.t
  * opens one in place, as a page of its own. */
 @Composable
 fun AssignmentScreen(assignmentId: String) {
-    val model = LocalModel.current
     val navigator = LocalNavigator.current
     val reading = rememberCoreRead(assignmentId) { it.assignments.detail(assignmentId) }
     val assignment = reading.value

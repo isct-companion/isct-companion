@@ -1,5 +1,6 @@
 package app.isctcompanion.features.web
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.t
 import app.isctcompanion.design.Format
@@ -196,7 +197,7 @@ internal fun SignInCover(site: SchoolSite) {
 internal fun SignInDialog(host: SchoolBrowserHost) {
     val request = host.signIn ?: return
     key(request) {
-        var user by remember { mutableStateOf("") }
+        var user by rememberSaveable { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
         val reveal = rememberSecretReveal()
         DisposableEffect(Unit) { onDispose { request.answer(null, null) } }

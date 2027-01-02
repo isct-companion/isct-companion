@@ -85,7 +85,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
      * streaming, so whichever of the two is newer wins. */
     private suspend fun readPage(site: SchoolSite) {
         val session = session ?: return
-        runCatching { session.schoolWebPage(site) }.onSuccess(::adopt)
+        resultOf { session.schoolWebPage(site) }.onSuccess(::adopt)
     }
 
     /** Keeps `page`, which Core sent or answered, unless a newer one of its

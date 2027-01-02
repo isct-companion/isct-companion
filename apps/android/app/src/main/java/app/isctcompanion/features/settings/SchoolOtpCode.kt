@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.resultOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,9 +39,7 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.copySecret
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 
 /** The current code in the settings form, always in view: the digits and the
@@ -69,12 +68,7 @@ internal fun SchoolOtpCodeRow() {
             if ((current?.remainingMillis() ?: 0) <= 0) {
                 current = null
                 copied = false
-                val next = try {
-                    model.accounts.otpCode()
-                } catch (_: Exception) {
-                    null
-                }
-                currentCoroutineContext().ensureActive()
+                val next = resultOf { model.accounts.otpCode() }.getOrNull()
                 if (next == null) {
                     unavailable = true
                     return@LaunchedEffect

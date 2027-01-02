@@ -1,5 +1,7 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.sdkCode
+import app.isctcompanion.core.ErrorCode
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,14 +66,17 @@ class AppNotices {
     fun show(text: String) { feedback = Feedback(text) }
 
     /** Runs what the person asked for; a failure shows its reason as a
-     * snackbar. Whether it succeeded. */
-    suspend fun attempt(work: suspend () -> Unit): Boolean = try {
+     * snackbar, in the words of [failureKey] when the reason alone does not say
+     * what failed. Closing a system prompt is the person's own answer, not a
+     * failure. Whether it succeeded. */
+    suspend fun attempt(failureKey: String? = null, work: suspend () -> Unit): Boolean = try {
         work()
         true
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        show(errorText(error))
+        val reason = errorText(error)
+        if (error.sdkCode != ErrorCode.CANCELLED) show(failureKey?.let { t(it, "reason" to reason) } ?: reason)
         false
     }
     fun expire(id: UUID) { if (feedback?.id == id) feedback = null }

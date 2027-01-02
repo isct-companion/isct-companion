@@ -84,7 +84,7 @@ private fun SyncExplanationPanel(problem: SyncProblem) {
                 SchoolPageRecovery(profile, presentation)
                 if (SignInRecovery.RETRY in presentation.recovery) {
                     val wait = retryWaitText(presentation)
-                    OutlinedButton(onClick = { scope.launch { runCatching { model.accounts.retry(profile) } } }, enabled = wait == null) {
+                    OutlinedButton(onClick = { scope.launch { model.notices.attempt { model.accounts.retry(profile) } } }, enabled = wait == null) {
                         Text(wait ?: t("common.retry"))
                     }
                 }

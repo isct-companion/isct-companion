@@ -54,11 +54,11 @@ internal fun BackupPage(openBackups: () -> Unit) {
     val locked = busy || state?.syncing == true
     // A failed action shows as a toast: the button may be a scroll away from
     // the top of the page. What stays wrong shows in the provider's row.
-    fun run(work: suspend () -> Unit) {
+    fun run(failureKey: String? = null, work: suspend () -> Unit) {
         scope.launch {
             busy = true
             try {
-                model.notices.attempt(work)
+                model.notices.attempt(failureKey, work)
             } finally {
                 busy = false
             }
@@ -68,28 +68,24 @@ internal fun BackupPage(openBackups: () -> Unit) {
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        run {
+        run("settings.main.exportFailedReason") {
             val text = model.backup.export() ?: return@run
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
-                    stream.use { it.write(text.toByteArray()) }
-                }
-            }.onFailure { model.notices.show(t("settings.main.exportFailedReason", "reason" to errorText(it))) }
+            withContext(Dispatchers.IO) {
+                val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
+                stream.use { it.write(text.toByteArray()) }
+            }
         }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         model.notices.confirm(t("settings.backup.restoreThisFileOnAll"), t("common.restore"), destructive = true) {
-            run {
-                runCatching {
-                    val text = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) }
-                            ?: throw IOException("No input stream")
-                    }
-                    model.backup.importBackup(text)
-                }.onSuccess { model.notices.show(t("settings.backup.backupRestored")) }
-                    .onFailure { model.notices.show(t("settings.backup.importFailedReason", "reason" to errorText(it))) }
+            run("settings.backup.importFailedReason") {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) }
+                        ?: throw IOException("No input stream")
+                }
+                model.backup.importBackup(text)
+                model.notices.show(t("settings.backup.backupRestored"))
             }
         }
     }

@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.Material
 import app.isctcompanion.core.Viewer
@@ -77,7 +76,6 @@ fun CourseFileScreen(path: String, title: String, viewer: Viewer) {
 @Composable
 fun CourseArchiveScreen(courseId: String, source: String, title: String) {
     val navigator = LocalNavigator.current
-    val model = LocalModel.current
     val context = LocalContext.current
     val opening = rememberMaterialOpening()
     // The archive is on disk by now; opening it again reads its listing.

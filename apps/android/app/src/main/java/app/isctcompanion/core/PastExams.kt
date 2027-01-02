@@ -44,10 +44,10 @@ class PastExams internal constructor(private val core: CoreClient, private val c
     }
 
     suspend fun cancelConnect() { ask<ExamAnswer>(ExamAction.CancelConnect) }
-    suspend fun acceptTerms(): ExamAccount = changeAccount(ExamAction.AcceptTerms)
-    suspend fun declineTerms(): ExamAccount = changeAccount(ExamAction.Decline)
-    suspend fun disconnect(): ExamAccount = changeAccount(ExamAction.Disconnect)
-    suspend fun deleteAccount(): ExamAccount = changeAccount(ExamAction.DeleteAccount)
+    suspend fun acceptTerms(): ExamAccount = carryOut<ExamAnswer.Account>(ExamAction.AcceptTerms).v1
+    suspend fun declineTerms(): ExamAccount = carryOut<ExamAnswer.Account>(ExamAction.Decline).v1
+    suspend fun disconnect(): ExamAccount = carryOut<ExamAnswer.Account>(ExamAction.Disconnect).v1
+    suspend fun deleteAccount(): ExamAccount = carryOut<ExamAnswer.Account>(ExamAction.DeleteAccount).v1
 
     /** The website's pages, read without the network. */
     suspend fun site(): ExamSitePages = ask<ExamAnswer.Site>(ExamAction.Site).v1
@@ -65,24 +65,24 @@ class PastExams internal constructor(private val core: CoreClient, private val c
     suspend fun open(id: String, download: Boolean = false): ExamLocalDocument =
         ask<ExamAnswer.Document>(ExamAction.Open(id, download)).v1
     /** Whether the document is saved now. */
-    suspend fun setSaved(id: String, saved: Boolean): Boolean = ask<ExamAnswer.Saved>(ExamAction.Save(id, saved)).v1
+    suspend fun setSaved(id: String, saved: Boolean): Boolean = carryOut<ExamAnswer.Saved>(ExamAction.Save(id, saved)).v1
     suspend fun report(id: String, reason: ExamReportReason, detail: String) {
-        ask<ExamAnswer>(ExamAction.Report(id, reason, detail))
+        carryOut<ExamAnswer>(ExamAction.Report(id, reason, detail))
     }
 
     suspend fun library(): ExamLibrary = ask<ExamAnswer.Library>(ExamAction.Library).v1
     // Both answer the library as it is now.
-    suspend fun removeDownload(id: String): ExamLibrary = ask<ExamAnswer.Library>(ExamAction.RemoveDownload(id)).v1
-    suspend fun deleteSubmission(id: String): ExamLibrary = ask<ExamAnswer.Library>(ExamAction.DeleteSubmission(id)).v1
+    suspend fun removeDownload(id: String): ExamLibrary = carryOut<ExamAnswer.Library>(ExamAction.RemoveDownload(id)).v1
+    suspend fun deleteSubmission(id: String): ExamLibrary = carryOut<ExamAnswer.Library>(ExamAction.DeleteSubmission(id)).v1
 
     suspend fun requests(mine: Boolean, cursor: ExamRequestCursor? = null): ExamRequestPage =
         ask<ExamAnswer.Requests>(ExamAction.Requests(mine, cursor)).v1
-    suspend fun createRequest(draft: ExamRequestDraft) { ask<ExamAnswer>(ExamAction.CreateRequest(draft)) }
+    suspend fun createRequest(draft: ExamRequestDraft) { carryOut<ExamAnswer>(ExamAction.CreateRequest(draft)) }
     // Both answer the first page of the board on screen (`mine`).
     suspend fun setRequestOpen(id: String, open: Boolean, mine: Boolean): ExamRequestPage =
-        ask<ExamAnswer.Requests>(ExamAction.SetRequestOpen(id, open, mine)).v1
+        carryOut<ExamAnswer.Requests>(ExamAction.SetRequestOpen(id, open, mine)).v1
     suspend fun deleteRequest(id: String, mine: Boolean): ExamRequestPage =
-        ask<ExamAnswer.Requests>(ExamAction.DeleteRequest(id, mine)).v1
+        carryOut<ExamAnswer.Requests>(ExamAction.DeleteRequest(id, mine)).v1
 
     suspend fun startUpload(start: ExamUploadStart): ExamUploadForm = ask<ExamAnswer.UploadForm>(ExamAction.UploadForm(start)).v1
     /** Core applies an edit that follows a rule and answers the whole form. */
@@ -105,8 +105,15 @@ class PastExams internal constructor(private val core: CoreClient, private val c
         else -> throw unexpected()
     }
 
-    private suspend inline fun <reified A : ExamAnswer> ask(action: ExamAction): A {
-        val answer = core.call { it.examShare(action) }
+    /** Asks for what only reads, or what the page stops itself. */
+    private suspend inline fun <reified A : ExamAnswer> ask(action: ExamAction): A =
+        answer(core.call { it.examShare(action) })
+
+    /** Asks for a change, which goes on when the page is left. */
+    private suspend inline fun <reified A : ExamAnswer> carryOut(action: ExamAction): A =
+        answer(core.carryOut { it.examShare(action) })
+
+    private inline fun <reified A : ExamAnswer> answer(answer: ExamAnswer): A {
         if (answer is ExamAnswer.Account) account = answer.v1
         return answer as? A ?: throw unexpected()
     }

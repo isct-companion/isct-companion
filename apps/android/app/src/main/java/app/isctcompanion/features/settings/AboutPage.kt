@@ -1,7 +1,6 @@
 package app.isctcompanion.features.settings
 
 import app.isctcompanion.SettingsPage
-import app.isctcompanion.design.errorText
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -243,12 +242,12 @@ private fun LogsRow() {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching {
+            notices.attempt("settings.main.exportFailedReason") {
                 withContext(Dispatchers.IO) {
                     val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
                     stream.use { it.write(logText(context).toByteArray()) }
                 }
-            }.onFailure { notices.show(t("settings.main.exportFailedReason", "reason" to errorText(it))) }
+            }
         }
     }
     // One row for both log actions, as a menu (iOS's Application logs row).

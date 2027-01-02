@@ -54,7 +54,7 @@ class CampusMap internal constructor(private val core: CoreClient) {
 
     /** Sends one floor photo to the maintainers' inbox. */
     suspend fun uploadPhoto(buildingId: String, jpeg: ByteArray) {
-        core.call { it.campusMapUploadPhoto(buildingId, jpeg) }
+        core.carryOut { it.campusMapUploadPhoto(buildingId, jpeg) }
     }
 
     /** Drops the page, and its open if it is still loading. */

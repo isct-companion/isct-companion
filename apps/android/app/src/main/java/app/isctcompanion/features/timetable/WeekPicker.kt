@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +63,6 @@ fun weekLabel(week: TimetableWeek, year: TimetableYear): String? {
 @Composable
 fun WeekPicker(year: TimetableYear?, monday: LocalDate, dismiss: () -> Unit, pick: (LocalDate) -> Unit) {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
     val stepped = rememberCoreRead(Unit, follows = chosen, enabled = chosen != null) { it.timetable.year(chosen!!) }
     val shown = stepped.value ?: year

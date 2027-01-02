@@ -17,7 +17,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +40,9 @@ internal object ReminderLeads {
         else -> t("settings.notification.minutesBefore", "minutes" to minutes)
     }
 
+    fun remindsOfAnything(choices: NotificationChoices?): Boolean =
+        choices != null && (choices.classes || choices.exams || choices.assignments)
+
     /** What reminds, by name. Core resolves every choice's default
      * (`notification_preferences`). */
     fun summary(choices: NotificationChoices?): String {
@@ -60,7 +62,6 @@ internal object ReminderLeads {
 internal fun NotificationsPage(openLeads: () -> Unit) {
     val model = LocalModel.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var denied by remember { mutableStateOf(NotificationScheduler.denied(context)) }
     var tested by remember { mutableStateOf(false) }
     // The answer can change in the system settings while this page is away,

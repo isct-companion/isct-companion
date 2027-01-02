@@ -1,5 +1,9 @@
 package app.isctcompanion.features.settings
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.isctcompanion.core.NotificationScheduler
 import androidx.compose.material.icons.rounded.Translate
 import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.SettingsPage
@@ -71,14 +75,31 @@ private fun DataCard(open: (SettingsPage) -> Unit) {
             open(SettingsPage.StudyProfile)
         }
         RowDivider(inset = ICON_ROW_INSET)
-        NavRow(t("common.notifications"), icon = Icons.Rounded.Notifications, value = ReminderLeads.summary(preferences?.notifications)) {
-            open(SettingsPage.Notifications)
-        }
+        NotificationsRow { open(SettingsPage.Notifications) }
         RowDivider(inset = ICON_ROW_INSET)
         NavRow(t("settings.main.dataUpdates"), icon = Icons.Rounded.Sync, value = dataSummary(preferences)) { open(SettingsPage.DataUpdates) }
         RowDivider(inset = ICON_ROW_INSET)
         NavRow(t("settings.main.backup"), icon = Icons.Rounded.Cloud, value = backupSummary(model.backup.state)) { open(SettingsPage.Backup) }
     }
+}
+
+/** Which reminders are on, or that the system keeps them from showing. */
+@Composable
+private fun NotificationsRow(open: () -> Unit) {
+    val context = LocalContext.current
+    val choices = LocalModel.current.records.preferences?.notifications
+    var allowed by remember { mutableStateOf(NotificationScheduler.allowed(context)) }
+    // The answer can change in the system settings while this page is away.
+    LifecycleResumeEffect(Unit) {
+        allowed = NotificationScheduler.allowed(context)
+        onPauseOrDispose {}
+    }
+    val blocked = !allowed && ReminderLeads.remindsOfAnything(choices)
+    NavRow(
+        t("common.notifications"), icon = Icons.Rounded.Notifications,
+        value = if (blocked) t("settings.notification.notAllowed") else ReminderLeads.summary(choices),
+        alert = blocked, onClick = open,
+    )
 }
 
 /** How the app looks and reads. */
@@ -124,12 +145,12 @@ internal fun ResetChoicesPage(open: (SettingsPage) -> Unit) {
     }
 }
 
-/** Off, not syncing on its own, or when the cloud copy last synced; every
+/** Not backed up, not syncing on its own, or when the cloud copy last synced; every
  * connected provider counts, so a Drive-only phone reads the same as an
  * iCloud one. */
 private fun backupSummary(cloud: SyncState?): String {
     val enabled = cloud?.providers.orEmpty().filter { it.enabled }
-    if (enabled.isEmpty()) return t("settings.main.off")
+    if (enabled.isEmpty()) return t("settings.backup.notBackedUp")
     if (cloud?.automatic != true) return t("settings.backup.notAutomatic")
     val synced = enabled.mapNotNull { it.lastSyncedAt }.maxByOrNull { Format.date(it) ?: Instant.EPOCH }
     return synced?.let { t("settings.backup.syncedDate", "date" to Format.due(it)) } ?: enabled.joinToString(" · ") { providerName(it.provider) }

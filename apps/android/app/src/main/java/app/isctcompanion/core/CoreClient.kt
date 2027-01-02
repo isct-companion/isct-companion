@@ -113,16 +113,24 @@ internal class CoreClient(
 
     /** What a form saves: it goes on when the form is left, and a failure is
      * the form's to show. */
-    suspend fun save(intent: WorkspaceIntent, undoing: UndoAction? = null) {
-        val saving = scope.async {
-            commit(intent)
-            if (undoing != null) undo = undoing
-        }
+    suspend fun save(intent: WorkspaceIntent, undoing: UndoAction? = null) = finish {
+        commit(intent)
+        if (undoing != null) undo = undoing
+    }
+
+    /** A change Core makes outside the workspace's intents (a sign-in, a cloud
+     * copy, the past-exam service): it goes on like a form's. */
+    suspend fun <T> carryOut(work: suspend (Session) -> T): T = finish { call(work) }
+
+    /** Runs [work] to its end though the page that asked for it is left:
+     * stopping Core halfway would leave the change half made. */
+    private suspend fun <T> finish(work: suspend () -> T): T {
+        val running = scope.async { work() }
         try {
-            saving.await()
+            return running.await()
         } catch (left: CancellationException) {
             // Nobody is there to show a failure any more.
-            scope.launch { notices.attempt { saving.await() } }
+            scope.launch { notices.attempt { running.await() } }
             throw left
         }
     }

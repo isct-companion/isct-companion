@@ -1,5 +1,6 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.resultOf
 import app.isctcompanion.core.SchoolAuthProfile
 import kotlinx.coroutines.CancellationException
 import app.isctcompanion.core.LocalFile
@@ -33,8 +34,6 @@ import app.isctcompanion.core.LmsBlock
 import app.isctcompanion.core.Material
 import app.isctcompanion.core.SchoolSessionState
 import java.io.File
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 /** A picture in LMS text, loaded by Core like any course file and within its
  * automatic download limit. It is as wide as the text has room for, never
@@ -52,8 +51,7 @@ fun LmsPicture(picture: LmsBlock.Picture, courseId: String) {
         lost = false
         val file = loadPicture(model, courseId, picture.source)
         // Wider than the widest text on a tablet, in its pixels.
-        val loaded = file?.let { runCatching { readPicture(File(it.path), 2400) }.getOrNull() }
-        currentCoroutineContext().ensureActive()
+        val loaded = file?.let { resultOf { readPicture(File(it.path), 2400) }.getOrNull() }
         bitmap = loaded
         lost = loaded == null
     }

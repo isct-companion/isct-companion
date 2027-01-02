@@ -101,9 +101,9 @@ internal val ICON_ROW_INSET = Theme.rowX + SETTINGS_ICON + Theme.rowGap
 
 /** A row's current value, at its end, in the room its title leaves. */
 @Composable
-internal fun RowScope.RowValue(text: String) {
+internal fun RowScope.RowValue(text: String, color: Color = Theme.colors.muted) {
     Text(
-        text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, textAlign = TextAlign.End,
+        text, style = MaterialTheme.typography.bodyMedium, color = color, textAlign = TextAlign.End,
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
     )
 }
@@ -116,6 +116,8 @@ internal fun NavRow(
     detail: String? = null,
     icon: ImageVector? = null,
     value: String? = null,
+    /** The value is a problem to see to. */
+    alert: Boolean = false,
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -129,7 +131,7 @@ internal fun NavRow(
             Text(title, color = if (danger) Theme.colors.danger else Theme.colors.ink)
             detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted) }
         }
-        value?.let { RowValue(it) }
+        value?.let { RowValue(it, if (alert) Theme.colors.danger else Theme.colors.muted) }
         RowChevron()
     }
 }

@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.resultOf
 import app.isctcompanion.design.errorText
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -167,7 +168,7 @@ fun OtpImportField(
                 SourceChip(t("settings.credentialImport.addToAuthenticator"), Icons.Rounded.Key) {
                     scope.launch {
                         error = null
-                        runCatching { model.accounts.readSecret(SavedSecret.OTP_LINK) }
+                        resultOf { model.accounts.readSecret(SavedSecret.OTP_LINK) }
                             .onSuccess { link ->
                                 try {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))

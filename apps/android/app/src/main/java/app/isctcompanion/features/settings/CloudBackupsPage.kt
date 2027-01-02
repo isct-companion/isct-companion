@@ -44,7 +44,7 @@ internal fun CloudBackupsPage() {
         scope.launch {
             busy = true
             try {
-                model.notices.attempt(work)
+                model.notices.attempt(work = work)
             } finally {
                 busy = false
                 comparing = null

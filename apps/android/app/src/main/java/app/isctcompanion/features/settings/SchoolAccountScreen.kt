@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import kotlinx.coroutines.CancellationException
 import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.AppTab
 import app.isctcompanion.SettingsPage
@@ -95,6 +96,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                     error = null
                     try {
                         model.accounts.retry(profile)
+                    } catch (left: CancellationException) {
+                        throw left
                     } catch (failure: Exception) {
                         error = errorText(failure)
                     }
@@ -157,6 +160,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                             // Signed in: back to Settings, where the account shows connected.
                             done()
                         }
+                    } catch (left: CancellationException) {
+                        throw left
                     } catch (failure: Exception) {
                         error = errorText(failure)
                     }
@@ -180,6 +185,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                     try {
                         model.accounts.forget(profile)
                         done()
+                    } catch (left: CancellationException) {
+                        throw left
                     } catch (failure: Exception) {
                         error = errorText(failure)
                     }
@@ -214,7 +221,6 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
  * they can follow to the next one, until that is set up. */
 @Composable
 private fun SyncPrompt(saved: Boolean, open: () -> Unit) {
-    val model = LocalModel.current
     val backup = rememberCoreRead { it.backup.credentialBackupState() }
     val unsynced = !backup.loading && backup.value != CredentialBackupState.ON
     if (saved && !unsynced) return

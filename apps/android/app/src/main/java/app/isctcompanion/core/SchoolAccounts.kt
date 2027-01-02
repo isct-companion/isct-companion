@@ -31,7 +31,7 @@ class SchoolAccounts internal constructor(private val core: CoreClient) {
      * when the school accepted them (`Connected`); every other outcome saved
      * nothing. */
     suspend fun connect(profile: SchoolAuthProfile, credentials: SchoolCredentials): SchoolConnectOutcome {
-        val outcome = core.call { it.connectSchool(profile, credentials) }
+        val outcome = core.carryOut { it.connectSchool(profile, credentials) }
         refresh()
         return outcome
     }
@@ -39,7 +39,7 @@ class SchoolAccounts internal constructor(private val core: CoreClient) {
     /** Retry on an account Core holds (`refused`, `needs-web`) or waits on
      * (`unavailable`): Core reads the synced credentials again and signs in
      * once in front; the credentials stay as they are. */
-    suspend fun retry(profile: SchoolAuthProfile) = show(core.call { it.retrySchool(profile) })
+    suspend fun retry(profile: SchoolAuthProfile) = show(core.carryOut { it.retrySchool(profile) })
 
     /** Forgets an account. Returns once Core's account barrier passed: its
      * reads stopped, and its credentials, cookies and LMS token are gone, with
@@ -47,7 +47,7 @@ class SchoolAccounts internal constructor(private val core: CoreClient) {
      * again). */
     suspend fun forget(profile: SchoolAuthProfile) {
         try {
-            core.call { it.deleteCredentials(profile) }
+            core.carryOut { it.deleteCredentials(profile) }
         } finally {
             refresh()
         }
