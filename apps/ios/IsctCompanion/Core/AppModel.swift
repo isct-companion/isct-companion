@@ -190,9 +190,9 @@ final class AppModel {
             // A background refresh can launch the app without a scene in front.
             let foreground = UIApplication.shared.applicationState != .background
             syncHint(foreground ? .foreground : .background)
-            if let directive = try? session.wakeDirective() { apply(directive) }
             if foreground && !inFront { try? session.resume() }
             if !foreground && inFront { try? session.suspend() }
+            if let directive = try? session.wakeDirective() { apply(directive) }
             session.startAppUpdates()
         } catch {
             status = .failed(Self.describe(error))
@@ -305,34 +305,37 @@ final class AppModel {
     /// iCloud, within the budget iOS gives a refresh. The school web views
     /// stay closed. Cancelling the task ends it early.
     func backgroundRefresh() async {
-        await opportunity(budget: 25, network: true)
+        _ = await opportunity(budget: 25, network: true)
     }
 
-    /// One processing task: Core's local work only. iOS's expiration ends it.
+    /// Expiration can arrive while the session is still opening. Cancel the
+    /// task that owns the opportunity, even before it has an operation.
     func backgroundMaintenance(_ task: BGProcessingTask) {
-        Task {
-            let id = UUID().uuidString
-            task.expirationHandler = { [weak self] in
-                Task { @MainActor in _ = try? self?.session?.endBackgroundOpportunity(id: id) }
-            }
-            await opportunity(budget: 60, network: false, id: id)
-            task.setTaskCompleted(success: true)
+        let work = Task {
+            let finished = await opportunity(budget: 60, network: false)
+            task.setTaskCompleted(success: finished && !Task.isCancelled)
         }
+        task.expirationHandler = { work.cancel() }
     }
 
-    private func opportunity(budget: UInt32, network: Bool, id: String = UUID().uuidString) async {
+    private func opportunity(budget: UInt32, network: Bool) async -> Bool {
+        guard !Task.isCancelled else { return false }
         await start()
-        guard let session,
-            let operation = try? session.beginBackgroundOpportunity(id: id, budgetSeconds: budget, network: network)
-        else { return }
-        await withTaskCancellationHandler {
-            _ = try? await operation.awaitResult()
+        guard !Task.isCancelled, let session,
+            let operation = try? session.beginBackgroundOpportunity(
+                id: UUID().uuidString, budgetSeconds: budget, network: network)
+        else { return false }
+        let result = await withTaskCancellationHandler {
+            try? await operation.awaitResult()
         } onCancel: {
             _ = try? operation.cancel()
         }
+        guard !Task.isCancelled else { return false }
         await refresh()
         if let directive = try? session.wakeDirective() { apply(directive) }
         scheduleBackgroundWork()
+        guard case let .backgroundOpportunity(finished)? = result else { return false }
+        return finished
     }
 
     private func watchNetwork() {
