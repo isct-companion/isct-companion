@@ -125,6 +125,8 @@ caller is a finding too; inline it back.
     order inside?
 13. Does Rust follow §8: methods with their type, a table as its struct, unknown
     fields left alone?
+14. Do the phones follow §9: three states for every read, named actions whose
+    failure shows where it was asked for, and both shells changed alike?
 
 A finding names the place, the rule above it breaks and the owner it should
 move to.
@@ -338,3 +340,63 @@ impl CourseEditor<'_> {
     }
 }
 ```
+
+## 9. Swift and Kotlin: the phones
+
+iOS and Android do the same things, each in its platform's own way. Compare what
+a page does, never line by line: controls, gestures and navigation are the
+platform's. A feature has the same folder name on both, split along the same
+parts.
+
+### Data
+
+- **Every read of Core has three states: loading, a value, failed.** A screen
+  reads through the one helper (`CoreRead`), which
+  - keeps the last value while it reads again, and after a read that failed;
+  - drops an answer that comes after the screen asked for something else;
+  - reads again when Core says that what was read changed.
+- **A failed read shows as failed, with Retry.** It is never an empty list, a
+  skeleton that stays, or "not found". A model's read method throws; it does not
+  answer `nil`/`null` for a failure. `nil` is Core's own answer that there is no
+  such record.
+- **Writes are named actions of the model** (`model.assignments.hide(item)`),
+  one object per subject. A view builds no `WorkspaceIntent`, `Preference` or
+  `ExamAction`, and never touches the session.
+- **A write's failure shows where it was asked for**: a form keeps what was
+  entered and says why under it; anything else shows it as the app's feedback
+  over whichever page is open. A conflict is a failure like any other.
+- **A write runs in the model's scope,** with everything that follows it, such as
+  its Undo. Leaving the page stops neither.
+- **Data passes down one level at most.** What is needed deeper is read where it
+  is used: `@Environment` in SwiftUI, a `CompositionLocal` in Compose.
+- **States that change together have one holder**: an `@Observable` class, or a
+  `@Stable` class from `rememberX()`. One or two stay in the view.
+- **A form is one value of Core's.** The view holds the form and sends each
+  change to Core, which answers the next form and whether it can be saved.
+
+### Views
+
+- **The tree only places named values.** Filter, join and choose the words
+  before it.
+- **A part with a name is a view of its own** (`CourseHeader`, `LessonChips`),
+  not a stretch of a long body or a computed property that returns a view with
+  logic in it.
+- **Compare the SDK's enum cases, not strings.** Where Core still sends a
+  string, one extension beside the type gives it its meaning.
+- **An effect's key names everything it reads** (`.task(id:)`,
+  `LaunchedEffect(…)`). A catch around a suspension lets a cancellation through.
+
+### Swift
+
+- A read belongs to the view's `.task(id:)`, a write to a `Task` the model
+  starts.
+- `AppModel` owns the session. A subject is an `@Observable` class of its own in
+  `Core/`, reached through it.
+
+### Kotlin
+
+- Routes are `@Serializable` types. No route string, no argument read by name.
+- `modifier` is a composable's first optional argument, and goes to its
+  outermost element.
+- What the person typed or chose is `rememberSaveable`. A secret never is.
+- No `runCatching` around a suspending call: it swallows the cancellation.
