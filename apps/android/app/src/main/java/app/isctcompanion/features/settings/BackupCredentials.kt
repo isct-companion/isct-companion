@@ -1,5 +1,7 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.rememberCoreRead
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,8 +47,8 @@ internal fun BackupCredentials() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val length = remember { credentialPasswordLength() }
-    // Null while Drive is being checked, or when it could not be reached.
-    var state by remember { mutableStateOf<CredentialBackupState?>(null) }
+    val reading = rememberCoreRead { it.backup.credentialBackupState() }
+    val state = reading.value
     // Password fields show only while setting up, changing or restoring.
     var editing by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf("") }
@@ -54,7 +56,6 @@ internal fun BackupCredentials() {
     var confirmPassword by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val saved = rememberSavedSecret(SavedSecret.BACKUP_PASSWORD)
-    LaunchedEffect(Unit) { state = model.backup.credentialBackupState() }
     val restoring = state == CredentialBackupState.LOCKED
     val changing = editing && state == CredentialBackupState.ON
     val showFields = editing || restoring
@@ -74,6 +75,7 @@ internal fun BackupCredentials() {
         confirmPassword = ""
         editing = false
     }
+    LaunchedEffect(state) { reset() }
     // Another device may have changed the password or deleted the copy, so the
     // state is read back after a failure too.
     fun run(done: String, work: suspend () -> Unit) {
@@ -84,10 +86,7 @@ internal fun BackupCredentials() {
                     reset()
                     model.notices.show(t(done))
                 }
-                model.backup.credentialBackupState()?.let { next ->
-                    if (next != state) reset()
-                    state = next
-                }
+                reading.readAgain()
             } finally {
                 busy = false
             }
@@ -108,13 +107,14 @@ internal fun BackupCredentials() {
 
     val title = if (restoring) t("settings.backup.restoreLoginCredentials") else t("settings.backup.loginCredentialSync")
     val hint = when (state) {
-        null -> t("settings.backup.checkingGoogleDrive")
+        null -> if (reading.loading) t("settings.backup.checkingGoogleDrive") else ""
         CredentialBackupState.LOCKED -> t("settings.backup.enterThePasswordSetOn")
         CredentialBackupState.ON -> if (editing) t("settings.backup.chooseANewPassword", *range) else t("settings.extensions.on")
         CredentialBackupState.OFF -> if (editing) t("settings.backup.chooseAPassword", *range) else t("settings.main.off")
     }
 
     SectionLabel(t("settings.backup.loginCredentials"))
+    ReadFailure(reading)
     Card {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY),

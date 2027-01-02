@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.AppTab
 import app.isctcompanion.SettingsPage
 import app.isctcompanion.design.signInText
@@ -16,7 +17,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -215,9 +215,8 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
 @Composable
 private fun SyncPrompt(saved: Boolean, open: () -> Unit) {
     val model = LocalModel.current
-    var unsynced by remember { mutableStateOf(false) }
-    // Without Drive there is no state to read, and no way to the next device either.
-    LaunchedEffect(Unit) { unsynced = model.backup.credentialBackupState() != CredentialBackupState.ON }
+    val backup = rememberCoreRead { it.backup.credentialBackupState() }
+    val unsynced = !backup.loading && backup.value != CredentialBackupState.ON
     if (saved && !unsynced) return
     Card(Modifier.padding(top = Theme.space4)) {
         if (saved) NavRow(t("syncPrompt.useElsewhere"), t("syncPrompt.noRetyping"), onClick = open)
