@@ -1,5 +1,6 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.core.isQuiz
 import app.isctcompanion.SchoolPageRoute
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,7 +56,7 @@ internal fun examLine(exam: ExamView): String {
     val start = exam.startTime
     val end = exam.endTime
     if (periods != null) time += " $periods" else if (start != null && end != null) time += " $start–$end"
-    return (listOf(if (exam.kind == "quiz") t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.roomLabel.ifEmpty { null })).joinToString(" · ")
+    return (listOf(if (exam.isQuiz) t("common.quiz") else t("common.exam"), time) + listOfNotNull(exam.roomLabel.ifEmpty { null })).joinToString(" · ")
 }
 
 @Composable

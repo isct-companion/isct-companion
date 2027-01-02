@@ -1,5 +1,6 @@
 package app.isctcompanion.features.today
 
+import app.isctcompanion.core.isQuiz
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,7 @@ private fun ExamTile(exam: ExamView, now: Instant) {
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(
-            listOfNotNull(day?.let { "${it.monthValue}/${it.dayOfMonth}" }, time, t("common.quiz").takeIf { exam.kind == "quiz" })
+            listOfNotNull(day?.let { "${it.monthValue}/${it.dayOfMonth}" }, time, t("common.quiz").takeIf { exam.isQuiz })
                 .filter { it.isNotEmpty() }.joinToString(" "),
             style = MaterialTheme.typography.labelMedium.tabular(), color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )

@@ -87,6 +87,13 @@ import androidx.compose.material3.RadioButtonDefaults
 import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.ButtonLevel
 
+/** The app sets the sign-in code up at school, or takes a setup that exists. */
+private enum class OtpBranch { Enroll, Import }
+
+/** Where an existing setup comes from: an authenticator's export QR, or a
+ * pasted secret. */
+private enum class OtpSource { Authenticator, Pasted }
+
 /** The OTP setup, as the desktop's chooser: once saved, one line that says
  * codes fill themselves in; otherwise a choice between an authenticator's
  * export QR (Google's code scanner, or a screenshot on this phone) and a
@@ -105,10 +112,8 @@ fun OtpImportField(
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     var changing by remember { mutableStateOf(false) }
-    // The app sets OTP up at school ("help"), or an existing setup is
-    // imported ("import") from an export QR or a pasted secret (`path`).
-    var branch by remember { mutableStateOf("help") }
-    var path by remember { mutableStateOf("export") }
+    var branch by remember { mutableStateOf(OtpBranch.Enroll) }
+    var source by remember { mutableStateOf(OtpSource.Authenticator) }
     // The link is the second factor itself, so it is copied like a password.
     val savedSetup = rememberSavedSecret(SavedSecret.OTP_LINK)
     var choices by remember { mutableStateOf<List<OtpImportAccount>>(emptyList()) }
@@ -125,8 +130,8 @@ fun OtpImportField(
         choices = emptyList()
         label = name(account)
         // What was read shows in the paste field when Change opens it again.
-        branch = "import"
-        path = "paste"
+        branch = OtpBranch.Import
+        source = OtpSource.Pasted
         changing = !fold
     }
 
@@ -203,19 +208,19 @@ fun OtpImportField(
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        OtpBranchCard(branch == "help", t("otpEnrollment.help"), t("otpEnrollment.helpHint"), { branch = "help" }) {
+        OtpBranchCard(branch == OtpBranch.Enroll, t("otpEnrollment.help"), t("otpEnrollment.helpHint"), { branch = OtpBranch.Enroll }) {
             ActionButton(t("otpEnrollment.start"), {
                 model.notices.confirm(t("otpEnrollment.help"), t("otpEnrollment.start"),
                     t("otpEnrollment.confirm"), destructive = true, run = openSetup)
             }, level = ButtonLevel.Secondary)
         }
-        OtpBranchCard(branch == "import", t("otpEnrollment.import"), t("otpEnrollment.importHint"), { branch = "import" }) {
+        OtpBranchCard(branch == OtpBranch.Import, t("otpEnrollment.import"), t("otpEnrollment.importHint"), { branch = OtpBranch.Import }) {
             // Side by side while both labels fit whole, else one per line as
             // wide as the card: a segmented row halves the width and wraps
             // the longer label into a taller segment than its neighbour.
             RowOrStack(Modifier.selectableGroup()) {
-                listOf("export" to t("settings.credentialImport.sourceAuthenticator"), "paste" to t("settings.credentialImport.sourceTitechApp")).forEach { (value, title) ->
-                    val selected = path == value
+                listOf(OtpSource.Authenticator to t("settings.credentialImport.sourceAuthenticator"), OtpSource.Pasted to t("settings.credentialImport.sourceTitechApp")).forEach { (value, title) ->
+                    val selected = source == value
                     // The card is accent-soft once chosen, which is also
                     // Material's selected-chip fill, and a selected chip
                     // drops its border: fill the chosen one with the accent
@@ -225,7 +230,7 @@ fun OtpImportField(
                     // A radio circle, as on the two ways in above, says that
                     // exactly one of the two applies.
                     FilterChip(
-                        selected = selected, onClick = { path = value },
+                        selected = selected, onClick = { source = value },
                         modifier = Modifier.height(LocalMinimumInteractiveComponentSize.current),
                         shape = RoundedCornerShape(Theme.radiusControl),
                         label = { Text(title) },
@@ -247,7 +252,7 @@ fun OtpImportField(
                     )
                 }
             }
-            if (path == "export") {
+            if (source == OtpSource.Authenticator) {
                 ChipRow {
                     SourceChip(t("settings.credentialImport.scanQR"), Icons.Rounded.QrCodeScanner) {
                         scope.launch {

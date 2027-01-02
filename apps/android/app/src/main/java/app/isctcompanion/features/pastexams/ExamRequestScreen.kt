@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.core.isOpen
 import app.isctcompanion.ExamDocumentRoute
 import app.isctcompanion.core.ExamRequestPage
 import app.isctcompanion.design.BackButton
@@ -83,7 +84,7 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
                         Text(t("examShare.viewAnswer"))
                     }
                 }
-                if (!item.mine && item.status == "open") {
+                if (!item.mine && item.isOpen) {
                     Button(enabled = !calls.busy, onClick = {
                         scope.launch {
                             val choices = calls.run { choices() } ?: return@launch
@@ -104,7 +105,7 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(t(if (item.status == "open") "examShare.closeRequest" else "examShare.reopenRequest")) }
+                    ) { Text(t(if (item.isOpen) "examShare.closeRequest" else "examShare.reopenRequest")) }
                     TextButton(enabled = !calls.busy, onClick = {
                         model.notices.confirm(t("examShare.deleteRequest"), t("common.delete"), destructive = true) {
                             scope.launch {

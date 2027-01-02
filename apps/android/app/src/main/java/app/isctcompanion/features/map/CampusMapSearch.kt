@@ -1,5 +1,6 @@
 package app.isctcompanion.features.map
 
+import app.isctcompanion.design.errorText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -97,7 +98,7 @@ internal fun SearchBar(
 internal fun Results(query: String, answer: Result<CampusMapSearch>?, pick: (CampusMapSearchResult) -> Unit) {
     val found = answer?.getOrNull()
     when {
-        answer != null && found == null -> Notice(t("campusMap.failed"), answer.exceptionOrNull()?.message.orEmpty())
+        answer != null && found == null -> Notice(t("campusMap.failed"), answer.exceptionOrNull()?.let(::errorText).orEmpty())
         found == null || found.query != query -> Unit
         found.results.isEmpty() -> Text(
             t("campusMap.noResults"),

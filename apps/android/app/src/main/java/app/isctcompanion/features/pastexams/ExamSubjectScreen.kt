@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.core.isAnswer
 import app.isctcompanion.ExamDocumentRoute
 import app.isctcompanion.core.ExamSubjectAnswer
 import app.isctcompanion.design.BackButton
@@ -202,7 +203,7 @@ private fun SetRow(set: ExamSet) {
         trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(Theme.space3)) {
                 set.documents.forEach { document ->
-                    val answer = document.role == "answer"
+                    val answer = document.isAnswer
                     val ink = if (answer) Theme.colors.ok else Theme.colors.accent
                     Text(
                         // Core numbers several documents of one role in a sitting.

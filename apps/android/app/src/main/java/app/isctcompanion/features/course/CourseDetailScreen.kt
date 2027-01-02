@@ -1,5 +1,6 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.core.isCancelled
 import app.isctcompanion.design.ReadFailure
 import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.design.BackButton
@@ -117,7 +118,7 @@ fun CourseDetailScreen(courseId: String) {
                     Text(
                         examLine(exam), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                         color = Theme.colors.warn,
-                        textDecoration = if (exam.status == "cancelled") TextDecoration.LineThrough else null,
+                        textDecoration = if (exam.isCancelled) TextDecoration.LineThrough else null,
                     )
                     exam.conflict?.let { ExamConflictLabel(it) }
                 }
