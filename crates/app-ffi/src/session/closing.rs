@@ -3,7 +3,7 @@
 use super::{Inner, RuntimeOwner, Session};
 use crate::{types::ErrorCode, SdkError};
 use app_core::process::RuntimeTaskError;
-use std::{sync::Weak, time::Duration};
+use std::time::Duration;
 
 impl Inner {
     fn native_close_result(&self) -> Result<(), SdkError> {
@@ -26,13 +26,6 @@ impl Inner {
         self.closed.cancel();
         #[cfg(not(feature = "demo"))]
         self.core.cancel_exam_share();
-        if let Ok(operations) = self.operations.lock() {
-            for operation in operations.values().filter_map(Weak::upgrade) {
-                if operation.cancellable {
-                    operation.cancellation.cancel()
-                }
-            }
-        }
         self.core.shutdown().await;
         self.tasks.wait().await;
         self.events.close();

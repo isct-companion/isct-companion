@@ -92,6 +92,7 @@ impl Session {
     }
 
     pub fn cancel_hand_in(&self, id: String) -> Result<(), SdkError> {
+        self.inner.check_open()?;
         self.inner.core.school_browser()?.cancel_submission(&id);
         Ok(())
     }

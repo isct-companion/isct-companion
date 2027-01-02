@@ -3,22 +3,40 @@
 use crate::{
     json::{project, project_input},
     operation::{Operation, OperationResult},
-    types::{Hint, SyncSnapshot, WakeDirective},
-    SdkError, Session,
+    session::Inner,
+    types::{ErrorCode, Hint, SyncSnapshot, WakeDirective},
+    CoreFailure, SdkError, Session,
 };
 use app_core::sync::OpportunityEnd;
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+/// Keep the name reserved until Core has stopped using it, even on unwind.
+struct Opportunity<'a> {
+    inner: &'a Inner,
+    id: &'a str,
+}
+
+impl Drop for Opportunity<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.inner.opportunities.lock() {
+            active.remove(self.id);
+        }
+    }
+}
 
 #[uniffi::export]
 impl Session {
     /// A lifecycle fact, network change, opened view or refresh button. Core
     /// decides what is due; this never waits for a read.
     pub fn sync_hint(&self, hint: Hint) -> Result<(), SdkError> {
+        // Install the fact before a following timer callback or snapshot read.
         let hint = project_input(hint)?;
-        self.queue_lifecycle(move |inner| async move {
-            inner.core.sync_hint(hint);
-            Ok(())
-        })
+        let _open = self.inner.hold_open()?;
+        self.inner.core.sync_hint(hint);
+        Ok(())
     }
 
     /// The planner's current runs and sources; the same value every
@@ -32,26 +50,31 @@ impl Session {
     /// The OS is about to suspend the process: Core stops leasing new keys
     /// and ends a sign-in under way.
     pub fn suspend(&self) -> Result<(), SdkError> {
-        self.queue_lifecycle(|inner| async move {
-            inner.core.suspend().await;
-            Ok(())
-        })
+        let _open = self.inner.hold_open()?;
+        self.inner.core.suspend();
+        Ok(())
     }
 
     /// The app is in front again.
     pub fn resume(&self) -> Result<(), SdkError> {
-        self.queue_lifecycle(|inner| async move {
-            inner.core.runtime.resume().await;
-            if let Ok((sync, services)) = inner.cloud() {
-                // A request to the cloud must not hold up the next suspend.
-                let sync = sync.clone();
-                let services = services.clone();
-                inner.tasks.spawn_on(&inner.handle, async move {
-                    let _ = sync.resume(services).await.map_err(SdkError::from);
-                });
+        let inner = &self.inner;
+        let _open = inner.hold_open()?;
+        inner.core.runtime.resume();
+        // Only the cloud pass runs later. It can take the network and a
+        // failure here has no caller waiting for an SDK error.
+        if let Ok((sync, services)) = inner.cloud() {
+            let sync = sync.clone();
+            let services = services.clone();
+            let pass = async move {
+                if let Err(error) = sync.resume(services).await {
+                    CoreFailure::report(&error);
+                }
+            };
+            if !inner.tasks.spawn_on(&inner.handle, pass) {
+                return Err(SdkError::closed());
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 
     /// When Core next has work: keep one timer for `at` and call
@@ -66,7 +89,7 @@ impl Session {
 
     /// The shell's timer for directive `revision` fired. Never waits.
     pub fn deadline_reached(&self, revision: u64) -> Result<(), SdkError> {
-        self.inner.check_open()?;
+        let _open = self.inner.hold_open()?;
         self.inner.core.deadline_reached(revision);
         Ok(())
     }
@@ -84,8 +107,28 @@ impl Session {
         budget_seconds: u32,
         network: bool,
     ) -> Result<Arc<Operation>, SdkError> {
-        self.start(true, move |inner, _, cancel| async move {
-            let budget = Duration::from_secs(u64::from(budget_seconds));
+        self.inner.check_open()?;
+        let started = Instant::now();
+        let mut active = self
+            .inner
+            .opportunities
+            .lock()
+            .map_err(|_| SdkError::closed())?;
+        if active.contains_key(&id) {
+            return Err(SdkError::new(
+                ErrorCode::InvalidInput,
+                "Background opportunity already active",
+            ));
+        }
+
+        let name = id.clone();
+        let operation = self.start(true, move |inner, _, cancel| async move {
+            let _reservation = Opportunity { inner: &inner, id: &id };
+            let budget =
+                Duration::from_secs(u64::from(budget_seconds)).saturating_sub(started.elapsed());
+            if budget.is_zero() {
+                return Ok(OperationResult::BackgroundOpportunity { finished: false });
+            }
             let core = &inner.core;
             let finished = tokio::select! {
                 biased;
@@ -96,14 +139,25 @@ impl Session {
                 quiet = core.background_opportunity(id.clone(), budget, network) => quiet,
             };
             Ok(OperationResult::BackgroundOpportunity { finished })
-        })
+        })?;
+        active.insert(name, operation.cancellation.clone());
+        Ok(operation)
     }
 
     /// The OS took opportunity `id`'s time back (its expiration handler).
     pub fn end_background_opportunity(&self, id: String) -> Result<(), SdkError> {
-        self.inner
-            .core
-            .end_background_opportunity(&id, OpportunityEnd::Expired);
+        self.inner.check_open()?;
+        let active = self
+            .inner
+            .opportunities
+            .lock()
+            .map_err(|_| SdkError::closed())?;
+        if let Some(cancel) = active.get(&id) {
+            cancel.cancel();
+            self.inner
+                .core
+                .end_background_opportunity(&id, OpportunityEnd::Expired);
+        }
         Ok(())
     }
 }

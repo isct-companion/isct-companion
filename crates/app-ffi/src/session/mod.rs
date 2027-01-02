@@ -7,7 +7,6 @@ pub use opening::SessionConfig;
 
 use crate::{
     events::{Events, Subscription},
-    operation::Operation,
     ports::{DriveAuth, Vault},
     types::ErrorCode,
     SdkError,
@@ -21,7 +20,7 @@ use app_core::{
 };
 use std::{
     collections::HashMap,
-    sync::{atomic::AtomicU64, Arc, Mutex, MutexGuard, Weak},
+    sync::{atomic::AtomicU64, Arc, Mutex, MutexGuard},
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
@@ -39,7 +38,7 @@ pub struct Session {
     pub(crate) inner: Arc<Inner>,
     runtime: Mutex<RuntimeOwner>,
     #[cfg(any(target_os = "ios", target_os = "android"))]
-    pub(crate) campus_job: Mutex<Option<(String, Arc<Operation>)>>,
+    pub(crate) campus_job: Mutex<Option<(String, Arc<crate::operation::Operation>)>>,
 }
 
 pub(crate) struct Inner {
@@ -49,10 +48,9 @@ pub(crate) struct Inner {
     pub tasks: RuntimeTasks,
     pub handle: Handle,
     gate: Mutex<bool>,
-    /// End of the last lifecycle command, reserved on the caller's thread.
-    pub(crate) lifecycle_tail: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
     pub(crate) next_operation: AtomicU64,
-    operations: Mutex<HashMap<u64, Weak<Operation>>>,
+    /// OS expiration can arrive before the worker first polls its operation.
+    pub(crate) opportunities: Mutex<HashMap<String, CancellationToken>>,
     shutdown: tokio::sync::Mutex<bool>,
     pub(crate) closed: CancellationToken,
     pub backup: BackupService,
@@ -94,14 +92,6 @@ impl Inner {
             return Err(SdkError::closed());
         }
         Ok(closed)
-    }
-
-    /// Keeps `operation` known, so that closing the session can cancel it.
-    pub(crate) fn keep_operation(&self, operation: &Arc<Operation>) -> Result<(), SdkError> {
-        let mut operations = self.operations.lock().map_err(|_| SdkError::closed())?;
-        operations.retain(|_, held| held.strong_count() > 0);
-        operations.insert(operation.id, Arc::downgrade(operation));
-        Ok(())
     }
 
     /// The journal and its providers, when the shell installed a cloud store.
