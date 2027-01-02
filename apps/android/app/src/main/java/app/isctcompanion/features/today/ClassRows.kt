@@ -86,17 +86,22 @@ private fun ClassRow(item: TodayClass, now: Instant, zoom: String) {
             Modifier.padding(vertical = Theme.rowY).width(4.dp).fillMaxHeight().clip(CircleShape)
                 .background(courseColor(block.color)),
         )
-        Text(
-            block.title, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.ink,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = Theme.rowY),
-        )
+        // A class can name two long rooms, so the room has a line of its own.
+        Column(Modifier.weight(1f).padding(vertical = Theme.rowY)) {
+            Text(
+                block.title, style = MaterialTheme.typography.bodyLarge, color = Theme.colors.ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (block.roomLabel.isNotEmpty()) {
+                Text(
+                    block.roomLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                    color = Theme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (block.kind == OccurrenceKind.EXAM) {
             Tag(t(if (block.quiz == true) "common.quiz" else "common.exam"), color = Theme.colors.warn, soft = Theme.colors.warnSoft)
         }
-        Text(
-            block.roomLabel, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp),
-        )
         // The room keeps its place beside a room the map does not know.
         Box(Modifier.size(44.dp), Alignment.Center) { RoomMap(block.room) }
     }

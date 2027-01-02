@@ -90,7 +90,6 @@ fun LmsPicture(picture: LmsBlock.Picture, courseId: String) {
         )
         else -> Box(Modifier.fillMaxWidth().height(100.dp).clip(shape).background(Theme.colors.surface2).then(tap))
     }
-    opening.Banner()
 }
 
 /** The picture's file, or null for one that cannot be had now: its place in

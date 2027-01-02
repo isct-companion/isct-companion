@@ -75,7 +75,6 @@ fun MaterialRow(item: MaterialItem) {
             Tag(t("common.addedToday"))
         }
     }
-    opening.Banner()
 }
 
 /** An empty list or page: a muted system icon, one line, and at most one

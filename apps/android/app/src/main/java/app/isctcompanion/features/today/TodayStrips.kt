@@ -1,5 +1,13 @@
 package app.isctcompanion.features.today
 
+import app.isctcompanion.LocalModel
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
+import app.isctcompanion.design.RowDivider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,13 +45,12 @@ import androidx.compose.ui.unit.dp
 import app.isctcompanion.core.AnnouncementSeverity
 import app.isctcompanion.core.AnnouncementView
 import app.isctcompanion.core.RecentItem
-import app.isctcompanion.design.AnnouncementBanners
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 
-/** One line that says what there is and how much of it; the rest folds out
- * under it. */
+/** One line that says what there is and how much of it. Opened, the same card
+ * goes on below it with the rest, so the two read as one. */
 @Composable
 private fun Strip(
     icon: ImageVector,
@@ -53,33 +60,39 @@ private fun Strip(
     tint: Color,
     fill: Color,
     startsOpen: Boolean = false,
+    /** Beside the name while it is open, in place of the count. */
+    action: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(startsOpen) }
     val toggle = { open = !open }
-    Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Theme.radiusSurface)).background(Theme.colors.surface)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Theme.space4),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(Theme.radiusSurface))
                 .background(fill)
                 .clickable(onClick = toggle)
                 .semantics { if (open) collapse { toggle(); true } else expand { toggle(); true } }
-                .padding(horizontal = Theme.rowX, vertical = Theme.space5),
+                .heightIn(min = 44.dp)
+                .padding(horizontal = Theme.rowX),
         ) {
             Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp))
+            // Opened, the rows say it themselves; the line names them.
             Text(
-                first, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink,
+                if (open) label else first, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (open) FontWeight.SemiBold else null, color = Theme.colors.ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            if (count > 1) {
+            if (open && action != null) {
+                action()
+            } else if (count > 1) {
                 Text("$count", style = MaterialTheme.typography.labelLarge.tabular(), fontWeight = FontWeight.SemiBold, color = tint)
             }
             Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Theme.colors.muted, modifier = Modifier.size(20.dp))
         }
-        AnimatedVisibility(open) { Column(verticalArrangement = Arrangement.spacedBy(Theme.space4)) { content() } }
+        AnimatedVisibility(open) { Column { content() } }
     }
 }
 
@@ -88,22 +101,59 @@ private fun Strip(
 @Composable
 internal fun AnnouncementStrip(items: List<AnnouncementView>, dismiss: (String) -> Unit) {
     val first = items.firstOrNull() ?: return
-    val colors = Theme.colors
     val gravest = items.maxOf { it.severity }
-    val (tint, fill) = when (gravest) {
-        AnnouncementSeverity.INFO -> colors.accent to colors.accentSoft
-        AnnouncementSeverity.WARNING -> colors.warn to colors.warnSoft
-        AnnouncementSeverity.CRITICAL -> colors.danger to colors.dangerSoft
-    }
+    val (tint, fill) = severityColors(gravest)
     Strip(
         Icons.Rounded.Campaign, t("lms.announcement"), first.title, items.size, tint, fill,
         startsOpen = gravest == AnnouncementSeverity.CRITICAL,
-    ) { AnnouncementBanners(items, dismiss) }
+    ) {
+        items.forEachIndexed { index, item ->
+            if (index > 0) RowDivider(inset = Theme.rowX)
+            AnnouncementRow(item, dismiss)
+        }
+    }
+}
+
+@Composable
+private fun severityColors(severity: AnnouncementSeverity): Pair<Color, Color> = with(Theme.colors) {
+    when (severity) {
+        AnnouncementSeverity.INFO -> accent to accentSoft
+        AnnouncementSeverity.WARNING -> warn to warnSoft
+        AnnouncementSeverity.CRITICAL -> danger to dangerSoft
+    }
+}
+
+/** One announcement whole: its title in its severity's colour, its text and
+ * link, and the close button when Core says it may be closed. */
+@Composable
+private fun AnnouncementRow(item: AnnouncementView, dismiss: (String) -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Row(Modifier.padding(start = Theme.rowX, end = Theme.space2, top = Theme.space5, bottom = Theme.space5)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
+            Text(
+                item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                color = severityColors(item.severity).first,
+            )
+            Text(item.body, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink)
+            item.action?.let { link ->
+                Text(
+                    link.label, style = MaterialTheme.typography.labelLarge, color = Theme.colors.accent,
+                    modifier = Modifier.clickable(role = Role.Button) { uriHandler.openUri(link.url) }.padding(vertical = Theme.space4),
+                )
+            }
+        }
+        if (item.closable) {
+            IconButton(onClick = { dismiss(item.id) }) {
+                Icon(Icons.Rounded.Close, t("common.close"), tint = Theme.colors.muted)
+            }
+        }
+    }
 }
 
 /** New grades and materials on one line, the newest first. */
 @Composable
 internal fun RecentStrip(recent: List<RecentItem>, more: List<RecentItem>) {
+    val model = LocalModel.current
     val first = recent.firstOrNull() ?: return
     val title = when (first) {
         is RecentItem.Grade -> listOfNotNull(first.v1.title, first.v1.grade).joinToString(" · ")
@@ -111,8 +161,6 @@ internal fun RecentStrip(recent: List<RecentItem>, more: List<RecentItem>) {
     }
     Strip(
         Icons.Rounded.FiberNew, t("today.new"), title, recent.size + more.size, Theme.colors.accent, Theme.colors.surface,
-    ) {
-        RecentLabel()
-        RecentFeed(recent, more)
-    }
+        action = { TextButton(onClick = { model.courses.markAllRecentSeen() }) { Text(t("today.markAllAsRead")) } },
+    ) { RecentFeed(recent + more) }
 }

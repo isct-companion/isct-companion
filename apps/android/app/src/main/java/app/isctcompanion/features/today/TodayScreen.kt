@@ -1,5 +1,6 @@
 package app.isctcompanion.features.today
 
+import androidx.compose.foundation.layout.heightIn
 import app.isctcompanion.features.schoolstatus.SyncStatusButton
 import app.isctcompanion.features.tools.rememberToolBar
 import app.isctcompanion.features.tools.ToolPanel
@@ -63,25 +64,27 @@ fun TodayScreen() {
     val board = model.records.board
     LaunchedEffect(Unit) { model.sync.open(SyncView.Today) }
     TabPage(t("common.today"), actions = { ToolButtons(bar) }, onRefresh = { model.sync.refresh() }) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10),
-        ) {
-            item(key = "today") {
-                Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
-                    ToolPanel(bar)
-                    DayLine(today)
-                    TodayNotices()
-                    if (today != null) TodayClasses(today, now) else TodayPlaceholder()
+        Box {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10),
+            ) {
+                item(key = "today") {
+                    Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
+                        DayLine(today)
+                        TodayNotices()
+                        if (today != null) TodayClasses(today, now) else TodayPlaceholder()
+                    }
+                }
+                if (today != null) {
+                    // Without classes the exams are what the day is about.
+                    val examsFirst = today.phase == TodayPhase.NO_CLASSES
+                    if (examsFirst) item(key = "exams") { Exams(today, now) }
+                    if (board != null) todayWork(board) { navigator.open(RecordRoute) }
+                    if (!examsFirst) item(key = "exams") { Exams(today, now) }
                 }
             }
-            if (today != null) {
-                // Without classes the exams are what the day is about.
-                val examsFirst = today.phase == TodayPhase.NO_CLASSES
-                if (examsFirst) item(key = "exams") { Exams(today, now) }
-                if (board != null) todayWork(board) { navigator.open(RecordRoute) }
-                if (!examsFirst) item(key = "exams") { Exams(today, now) }
-            }
+            ToolPanel(bar)
         }
     }
 }
@@ -94,7 +97,8 @@ private fun Exams(today: TodayView, now: Instant) {
 /** The date and the quarter's week, with how the school's data stands. */
 @Composable
 private fun DayLine(today: TodayView?) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // As tall before the connection is known, so nothing below moves.
+    Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { PageSubtitle(subtitle(today)) }
         SyncStatusButton()
     }
@@ -109,9 +113,12 @@ private fun TodayNotices() {
     val failure = model.records.failure
     val problem = snapshot?.problem
     AnnouncementStrip(model.records.announcements?.items.orEmpty()) { model.settings.dismissAnnouncement(it) }
+    // The card introduces the app to who has nothing in it yet; anyone else
+    // with no account here gets the one line the sync problem takes.
+    val introduces = model.accounts.none && model.records.today?.hasAcademicRecords != true
     if (failure != null) FailureBanner(failure, retry = model.records::retry)
+    else if (introduces) ConnectCard { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
     else if (problem != null) SyncProblemBanner(problem)
-    if (model.accounts.none) ConnectCard { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
     if (snapshot?.showsLoading == true && model.records.today?.hasAcademicRecords != true) FirstLoadCard(snapshot)
 }
 

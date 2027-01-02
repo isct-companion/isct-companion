@@ -101,7 +101,7 @@ private fun ClassInProgress(item: TodayClass, now: Instant) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         block.roomLabel, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                        color = Theme.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
                     RoomMap(block.room)
                 }

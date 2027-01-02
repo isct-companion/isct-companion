@@ -87,6 +87,13 @@ class AppNotices {
             primary = Action(action, run), secondary = listOf(Action(cancelLabel) {}), destructive = destructive)
     }
 
+    /** What to do about something that did not work: the first action is the
+     * likeliest, and closing does nothing. */
+    fun choose(title: String, body: String?, actions: List<Action>) {
+        val choices = actions + Action(t("common.close")) {}
+        requests += Message(UUID.randomUUID().toString(), title, body, primary = choices.first(), secondary = choices.drop(1))
+    }
+
     fun takeRequest(): Message? = requests.removeFirstOrNull()
 }
 

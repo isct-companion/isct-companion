@@ -1,10 +1,13 @@
 package app.isctcompanion.features.schoolstatus
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material.icons.rounded.CloudDone
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import androidx.compose.foundation.background
@@ -95,8 +98,9 @@ fun SyncIndicatorView(indicator: SyncIndicator) {
     }
 }
 
-/** How the school's data stands, always in view: the work under way or what
- * waits, else a check. Opens the connection sheet. */
+/** How the school connection stands, always in view: the school's mark inside
+ * the work under way, or with a dot that says it is well, waits or failed.
+ * Opens the connection sheet. Not a cloud, which reads as the app's own sync. */
 @Composable
 fun SyncStatusButton(modifier: Modifier = Modifier) {
     val snapshot = LocalModel.current.sync.snapshot ?: return
@@ -110,11 +114,33 @@ fun SyncStatusButton(modifier: Modifier = Modifier) {
             .semantics { contentDescription = line },
         contentAlignment = Alignment.Center,
     ) {
-        val indicator = snapshot.indicator
-        if (indicator != null) SyncIndicatorView(indicator)
-        else Icon(Icons.Rounded.CloudDone, null, tint = Theme.colors.muted, modifier = Modifier.size(20.dp))
+        Icon(Icons.Rounded.School, null, tint = Theme.colors.muted, modifier = Modifier.size(20.dp))
+        ConnectionMark(snapshot.indicator)
     }
     if (open) ConnectionSheet { open = false }
+}
+
+@Composable
+private fun BoxScope.ConnectionMark(indicator: SyncIndicator?) {
+    val ring = Modifier.size(34.dp)
+    when (indicator) {
+        is SyncIndicator.Progress -> CircularProgressIndicator(
+            progress = { maxOf(0.03f, indicator.fraction) }, ring, Theme.colors.accent, 2.dp, Theme.colors.line,
+        )
+        is SyncIndicator.Spinner -> CircularProgressIndicator(ring, Theme.colors.accent, 2.dp)
+        null -> StateDot(Theme.colors.ok)
+        SyncIndicator.Held -> StateDot(Theme.colors.muted)
+        SyncIndicator.Maintenance -> StateDot(Theme.colors.warn)
+        SyncIndicator.Failed -> StateDot(Theme.colors.danger)
+    }
+}
+
+@Composable
+private fun BoxScope.StateDot(color: Color) {
+    Box(
+        Modifier.align(Alignment.Center).offset(x = 9.dp, y = 8.dp).size(10.dp)
+            .clip(CircleShape).background(Theme.colors.bg).padding(2.dp).clip(CircleShape).background(color),
+    )
 }
 
 /** Each school source with its last update, then what runs now. */

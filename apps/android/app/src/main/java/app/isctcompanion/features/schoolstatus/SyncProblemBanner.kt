@@ -1,5 +1,7 @@
 package app.isctcompanion.features.schoolstatus
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import app.isctcompanion.design.signInReasonText
 import app.isctcompanion.design.retryWaitText
 import app.isctcompanion.design.Theme
@@ -48,11 +50,11 @@ fun SyncProblemBanner(problem: SyncProblem) {
             .clip(RoundedCornerShape(Theme.radiusSurface))
             .background(Theme.colors.dangerSoft)
             .clickable(enabled = problem.explains, onClickLabel = t("syncStatus.showExplanation")) { expanded = !expanded }
-            .padding(start = Theme.space7, end = Theme.space2, top = Theme.space2, bottom = Theme.space2),
+            .padding(start = Theme.rowX, end = Theme.space2),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space5)) {
-            Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger)
-            Text(problem.text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.weight(1f).padding(vertical = Theme.space5))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+            Icon(Icons.Rounded.ErrorOutline, null, tint = Theme.colors.danger, modifier = Modifier.size(20.dp))
+            Text(problem.text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.weight(1f).padding(vertical = Theme.space4))
             val profile = problem.signIn
             val retry = problem.retry
             if (profile != null) {

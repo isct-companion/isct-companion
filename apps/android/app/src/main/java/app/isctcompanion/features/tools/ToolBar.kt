@@ -1,5 +1,16 @@
 package app.isctcompanion.features.tools
 
+import app.isctcompanion.design.Motion
+import app.isctcompanion.design.LocalReducedMotion
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -40,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.MapRoute
 import app.isctcompanion.PrintGuideRoute
-import app.isctcompanion.design.Card
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.features.settings.SchoolOtpCodeRow
@@ -68,6 +78,8 @@ internal class ToolBarState(private val navigate: (Any) -> Unit, private val sho
     fun isBusy(tool: Tool) = tool == Tool.Wifi && wifi?.busy == true
 
     fun use(tool: Tool) {
+        // The sign-in's steps show on its tile; anything else covers the page.
+        if (open && tool != Tool.Wifi) toggleOpen()
         when (tool) {
             Tool.Map -> navigate(MapRoute())
             Tool.Print -> navigate(PrintGuideRoute)
@@ -107,12 +119,32 @@ internal fun ToolButtons(bar: ToolBarState) {
     }
 }
 
-/** Every tool by name, and which of them the bar keeps. */
+/** Every tool by name, and which of them the bar keeps. Floats over the page,
+ * which stays where it is; a tap beside it or Back closes it. */
 @Composable
-internal fun ToolPanel(bar: ToolBarState, modifier: Modifier = Modifier) {
-    AnimatedVisibility(bar.open, modifier) {
-        Card {
-            Column(Modifier.padding(start = Theme.space6, end = Theme.space6, top = Theme.space6, bottom = Theme.space2), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
+internal fun ToolPanel(bar: ToolBarState) {
+    BackHandler(bar.open) { bar.toggleOpen() }
+    if (bar.open) {
+        Box(Modifier.fillMaxSize().pointerInput(bar) { detectTapGestures { bar.toggleOpen() } })
+    }
+    val reduced = LocalReducedMotion.current
+    val corner = TransformOrigin(1f, 0f)
+    AnimatedVisibility(
+        bar.open,
+        enter = if (reduced) fadeIn(Motion.fast()) else scaleIn(Motion.baseSpring(), 0.9f, corner) + fadeIn(Motion.fast()),
+        exit = if (reduced) fadeOut(Motion.fast()) else scaleOut(Motion.baseSpring(), 0.9f, corner) + fadeOut(Motion.fast()),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(Theme.radiusSurface),
+            color = Theme.colors.surface,
+            shadowElevation = 12.dp,
+            // Room for its shadow, which the animation's bounds would cut.
+            modifier = Modifier.fillMaxWidth().padding(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10),
+        ) {
+            Column(
+                Modifier.padding(start = Theme.space6, end = Theme.space6, top = Theme.space6, bottom = Theme.space2),
+                verticalArrangement = Arrangement.spacedBy(Theme.space4),
+            ) {
                 for (row in Tool.entries.chunked(COLUMNS)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
                         for (tool in row) ToolTile(tool, bar, Modifier.weight(1f))

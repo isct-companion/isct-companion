@@ -100,7 +100,6 @@ fun HtmlText(html: String, courseId: String, modifier: Modifier = Modifier, orig
                 }
             }
         }
-        opening.Banner()
     }
 }
 
@@ -128,7 +127,6 @@ fun MaterialButton(title: String, kind: LessonItemKind, source: String?, courseI
         Text(title, color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (opening.busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
     }
-    opening.Banner()
 }
 
 fun materialIcon(kind: LessonItemKind): ImageVector = when (kind) {
@@ -143,13 +141,12 @@ fun materialIcon(kind: LessonItemKind): ImageVector = when (kind) {
 class MaterialOpening(
     val busy: Boolean,
     val open: (courseId: String, source: String, title: String) -> Unit,
-    val Banner: @Composable () -> Unit,
 )
 
 /** Opens an item or link as Core decides (`open_material`): a file Core
  * fetches with the signed-in LMS session (or from the course folder) shows
  * as its viewer says, a ZIP as a folder of its files, a school page opens in its in-app view, any other page
- * in the browser. When the file is not shown, the banner offers the LMS page
+ * in the browser. When the file is not shown, a dialog offers the LMS page
  * Core names for it. A download that only failed this time asks instead of
  * showing the LMS page: silently doing so made Share hand out a link where it
  * had handed out the file. */
@@ -160,21 +157,21 @@ fun rememberMaterialOpening(): MaterialOpening {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var retry by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    /** The LMS page Core named for the item last opened. */
-    var fallback by remember { mutableStateOf<SchoolPageRoute?>(null) }
     fun show(page: SchoolWebTarget, title: String) = navigator.open(SchoolPageRoute(page.site, page.url, title))
+    /** Says why the item is not shown, with what can be done about it. */
+    fun explain(title: String, reason: String, page: SchoolWebTarget? = null, retry: (() -> Unit)? = null) {
+        val actions = listOfNotNull(
+            retry?.let { AppNotices.Action(t("common.tryAgain"), it) },
+            page?.let { AppNotices.Action(t("common.openInLMS")) { show(it, title) } },
+        )
+        // A link inside a text has no title of its own.
+        if (title.isEmpty()) model.notices.choose(reason, null, actions)
+        else model.notices.choose(title, reason, actions)
+    }
     lateinit var open: (String, String, String) -> Unit
     open = { courseId, source, title ->
         scope.launch {
             busy = true
-            retry = null
-            notice = null
-            fallback = null
-            fun offer(page: SchoolWebTarget?) {
-                fallback = page?.let { SchoolPageRoute(it.site, it.url, title) }
-            }
             try {
                 when (val material = model.courses.openMaterial(courseId, source)) {
                     // How a file shows is Core's (`file_preview`): in the app's
@@ -190,20 +187,15 @@ fun rememberMaterialOpening(): MaterialOpening {
                     is Material.External ->
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, material.url.toUri())) }
                     is Material.TooLarge -> {
-                        offer(material.page)
-                        notice = t("lmsFile.thisFileIsTooLarge", "size" to Formatter.formatShortFileSize(context, material.bytes.toLong()))
+                        val size = Formatter.formatShortFileSize(context, material.bytes.toLong())
+                        explain(title, t("lmsFile.thisFileIsTooLarge", "size" to size), material.page)
                     }
                     is Material.Failed -> when (material.reason) {
-                        MaterialFailure.LOGIN -> {
-                            offer(material.page)
-                            notice = t("lmsFile.signInToTheLMS")
-                        }
-                        MaterialFailure.NETWORK, MaterialFailure.TIMEOUT, MaterialFailure.CANCELLED -> {
-                            offer(material.page)
-                            retry = Triple(courseId, source, title)
-                        }
+                        MaterialFailure.LOGIN -> explain(title, t("lmsFile.signInToTheLMS"), material.page)
+                        MaterialFailure.NETWORK, MaterialFailure.TIMEOUT, MaterialFailure.CANCELLED ->
+                            explain(title, t("lmsFile.theFileCouldNotBe"), material.page) { open(courseId, source, title) }
                         // What Core could not read (it logged why) still opens on its LMS page.
-                        else -> material.page?.let { show(it, title) } ?: run { notice = t("lmsFile.thisCantBeShownHere") }
+                        else -> material.page?.let { show(it, title) } ?: explain(title, t("lmsFile.thisCantBeShownHere"))
                     }
                     // A folder's files are listed on its LMS page.
                     is Material.Folder -> show(material.page, title)
@@ -212,31 +204,11 @@ fun rememberMaterialOpening(): MaterialOpening {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                notice = errorText(error)
+                explain(title, errorText(error))
             } finally {
                 busy = false
             }
         }
     }
-    return MaterialOpening(busy, open) {
-        val message = notice ?: retry?.let { t("lmsFile.theFileCouldNotBe") }
-        if (message != null) {
-            NoticeBanner(Theme.colors.dangerSoft) {
-                Text(message, color = Theme.colors.ink)
-                Row {
-                    retry?.let { (courseId, source, title) ->
-                        TextButton(onClick = { open(courseId, source, title) }) { Text(t("common.tryAgain")) }
-                    }
-                    fallback?.let { page ->
-                        TextButton(onClick = {
-                            notice = null
-                            retry = null
-                            navigator.open(page)
-                        }) { Text(t("common.openInLMS")) }
-                    }
-                    TextButton(onClick = { notice = null; retry = null }) { Text(t("common.close")) }
-                }
-            }
-        }
-    }
+    return MaterialOpening(busy, open)
 }
