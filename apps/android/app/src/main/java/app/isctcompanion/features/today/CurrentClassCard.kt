@@ -8,14 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,10 +82,7 @@ internal fun CurrentClassCard(
 private fun ClassInProgress(item: TodayClass, now: Instant) {
     val block = item.occurrence
     val tint = courseColor(block.color)
-    val starts = Format.date(item.startsAt) ?: now
     val ends = Format.date(item.endsAt) ?: now
-    val length = (ends.toEpochMilli() - starts.toEpochMilli()).coerceAtLeast(1L)
-    val progress = ((now.toEpochMilli() - starts.toEpochMilli()).toFloat() / length).coerceIn(0f, 1f)
     val status = when {
         block.kind != OccurrenceKind.EXAM -> t("today.inClass")
         block.quiz == true -> t("today.quizInProgress")
@@ -118,10 +113,6 @@ private fun ClassInProgress(item: TodayClass, now: Instant) {
             )
             MinutesLeft(left, Modifier.alignByBaseline().clearAndSetSemantics { contentDescription = spoken })
         }
-        LinearProgressIndicator(
-            progress = { progress }, color = tint, trackColor = tint.copy(alpha = 0.2f), drawStopIndicator = {},
-            modifier = Modifier.fillMaxWidth().padding(end = Theme.space6, top = Theme.space2).height(3.dp),
-        )
     }
 }
 
