@@ -1,9 +1,7 @@
 import IsctCore
 
-/// A course's page as of now, read together: what it is, what its lessons
-/// hold and the assignments set in them.
-struct CoursePage: Sendable {
-    let detail: CourseDetail
+/// What a course's lessons hold as of now, with the assignments set in them.
+struct CourseLessons: Sendable {
     let content: CourseContent
     let assignments: [AssignmentDetail]
 }
@@ -12,14 +10,13 @@ struct CoursePage: Sendable {
 // with Undo (slotledger `3eb157`).
 extension AppModel {
     /// Nil once the course is gone.
-    func coursePage(_ id: String) async throws -> CoursePage? {
+    func courseLessons(_ id: String) async throws -> CourseLessons? {
         guard let content = try await courseContent(id) else { return nil }
-        let detail = try await courseDetail(id)
         var assignments: [AssignmentDetail] = []
-        for id in detail.assignmentIds {
+        for id in try await courseDetail(id).assignmentIds {
             if let assignment = try await assignmentDetail(id) { assignments.append(assignment) }
         }
-        return CoursePage(detail: detail, content: content, assignments: assignments)
+        return CourseLessons(content: content, assignments: assignments)
     }
 
     /// `lesson` is the lesson of the class at `occurrence`. Whether Core took it.

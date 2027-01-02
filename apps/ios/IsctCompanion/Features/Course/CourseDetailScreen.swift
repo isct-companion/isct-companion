@@ -11,8 +11,11 @@ import TipKit
 struct CourseDetailScreen: View {
     let courseId: String
     @Environment(AppModel.self) private var model
+    /// Apart from its lessons, so the course still says what it is while
+    /// those are read or cannot be.
+    @State private var course = CoreRead<CourseDetail>()
     /// Core's answer is nil once the course is gone.
-    @State private var page = CoreRead<CoursePage?>()
+    @State private var page = CoreRead<CourseLessons?>()
     /// The lesson the person turned to; Core's choice until then.
     @State private var chosen: Int?
     /// The way the last page turn went, which sets the pages' transition.
@@ -34,10 +37,9 @@ struct CourseDetailScreen: View {
         let found: CourseSearch
     }
 
-    private var shownPage: CoursePage? { page.value ?? nil }
-    private var detail: CourseDetail? { shownPage?.detail }
-    private var content: CourseContent? { shownPage?.content }
-    private var assignments: [AssignmentDetail] { shownPage?.assignments ?? [] }
+    private var detail: CourseDetail? { course.value }
+    private var content: CourseContent? { (page.value ?? nil)?.content }
+    private var assignments: [AssignmentDetail] { (page.value ?? nil)?.assignments ?? [] }
 
     /// The lesson shown: the one turned to, else where Core opens (the marked
     /// lesson, else the last one with material).
@@ -65,6 +67,7 @@ struct CourseDetailScreen: View {
                     links(title: title)
                     roomLinks
                 }
+                ReadFailure(course)
                 ReadFailure(page)
                 if page.loading {
                     SkeletonRows(rows: 4)
@@ -127,8 +130,9 @@ struct CourseDetailScreen: View {
                 }
             }
         }
+        .reading(course, of: courseId) { try await $0.courseDetail(courseId) }
         .reading(page, of: courseId) { model in
-            let page = try await model.coursePage(courseId)
+            let page = try await model.courseLessons(courseId)
             // The opening page has its height before it shows.
             if let content = page?.content { warm(content.lessons, around: shownLesson(content)) }
             return page

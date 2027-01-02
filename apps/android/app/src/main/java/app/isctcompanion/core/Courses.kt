@@ -8,9 +8,8 @@ import app.isctcompanion.shared.screenNow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 
-/** A course's page as of now, read together: what it is, what its lessons
- * hold and the assignments set in them. */
-class CoursePage(val detail: CourseDetail, val content: CourseContent, val assignments: List<AssignmentDetail>)
+/** What a course's lessons hold as of now, with the assignments set in them. */
+class CourseLessons(val content: CourseContent, val assignments: List<AssignmentDetail>)
 
 /** The courses: their pages and files, and which lesson each class is. */
 class Courses internal constructor(private val core: CoreClient, private val assignments: Assignments) {
@@ -18,15 +17,16 @@ class Courses internal constructor(private val core: CoreClient, private val ass
     suspend fun list(term: String): LectureList =
         core.held<WorkspaceQueryResult.LectureList>("lectureList/$term", WorkspaceQuery.LectureList(term, now())).v1
 
-    /** Null once the course is gone. Exams already over are left out. */
-    suspend fun page(id: String): CoursePage? {
+    /** What a course is: its times, rooms, links and exams not over yet. */
+    suspend fun detail(id: String): CourseDetail =
+        core.held<WorkspaceQueryResult.CourseDetail>("courseDetail/$id", WorkspaceQuery.CourseDetail(id, now())).v1
+
+    /** Null once the course is gone. */
+    suspend fun lessons(id: String): CourseLessons? {
         val content = core.held<WorkspaceQueryResult.CourseContent>(
             "courseContent/$id", WorkspaceQuery.CourseContent(id, now()),
         ).v1 ?: return null
-        val detail = core.held<WorkspaceQueryResult.CourseDetail>(
-            "courseDetail/$id", WorkspaceQuery.CourseDetail(id, now()),
-        ).v1
-        return CoursePage(detail, content, detail.assignmentIds.mapNotNull { assignments.detail(it) })
+        return CourseLessons(content, detail(id).assignmentIds.mapNotNull { assignments.detail(it) })
     }
 
     /** What a search inside the course finds. Asked fresh each time: an

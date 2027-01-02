@@ -116,8 +116,11 @@ import kotlinx.coroutines.launch
 fun CourseDetailScreen(courseId: String) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val page = rememberCoreRead(courseId) { it.courses.page(courseId) }
-    val detail = page.value?.detail
+    // Apart, so the course still says what it is while its content is read
+    // or cannot be.
+    val course = rememberCoreRead(courseId) { it.courses.detail(courseId) }
+    val page = rememberCoreRead(courseId) { it.courses.lessons(courseId) }
+    val detail = course.value
     val content = page.value?.content
     val assignments = page.value?.assignments.orEmpty()
     var query by rememberSaveable { mutableStateOf("") }
@@ -171,7 +174,7 @@ fun CourseDetailScreen(courseId: String) {
                 RoomPlaces(detail)
                 RoomLinks(detail)
             }
-            ReadFailure(page)
+            ReadFailure(course, page)
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
                 SearchField(query) { query = it }
