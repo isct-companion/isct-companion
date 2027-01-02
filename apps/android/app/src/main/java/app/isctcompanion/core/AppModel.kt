@@ -16,6 +16,8 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -95,9 +97,9 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             // WorkManager can start the process with no activity in front.
             val foreground = inFront()
             sync.hint(if (foreground) Hint.Foreground else Hint.Background)
-            wake.read()
             if (foreground && !openedInFront) runCatching { session.resume() }
             if (!foreground && openedInFront) runCatching { session.suspend() }
+            wake.read()
             session.startAppUpdates()
         } catch (error: CancellationException) {
             throw error
@@ -239,6 +241,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
             runCatching { session.refreshWidgets() }
             resyncNotifications()
         }
+        currentCoroutineContext().ensureActive()
         val id = UUID.randomUUID().toString()
         val operation = runCatching { session.beginBackgroundOpportunity(id, budgetSeconds, network) }
             .getOrNull() ?: return
