@@ -1245,7 +1245,7 @@ checks:
       - crates/app-jobs/src/cloud/credentials.rs
       - crates/app-ffi/src/credential_backup.rs
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupCredentials.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/CloudBackup.kt
       - apps/ios/IsctCompanion/Features/Settings/BackupCredentials.swift
       - apps/ios/IsctCompanion/Core/AppModelCloud.swift
     verified: null
@@ -1417,7 +1417,7 @@ checks:
       - apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/MatrixCamera.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/MatrixScan.kt
       - apps/android/app/src/main/AndroidManifest.xml
       - apps/desktop/src-tauri/src/commands/platform.rs
       - crates/tool-matrix/**
@@ -1523,7 +1523,7 @@ checks:
       - apps/ios/IsctCompanion/Features/Map/FloorPhotoCamera.swift
       - apps/ios/IsctCompanion/Core/AppModelCampusMap.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/map/FloorPhotoCamera.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelCampusMap.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/CampusMap.kt
       - .github/workflows/ios-build.yml
       - .github/workflows/ios-release.yml
       - .github/workflows/android-build.yml
@@ -5284,7 +5284,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/core/WebCookieSeed.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/SchoolAccounts.kt
       - apps/ios/IsctCompanion/Core/WebCookieSeed.swift
     verified: null
 
@@ -5450,7 +5450,7 @@ checks:
       - apps/ios/IsctCompanion/Features/Settings/CredentialImport.swift
       - apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/SchoolAccounts.kt
       - crates/app-ffi/src/credential_import.rs
       - crates/app-ffi/src/school_account.rs
     verified: null
@@ -6238,7 +6238,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/core/SharedInbox.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/handin/InboxSheet.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/handin/HandInCard.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelHandIn.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/Assignments.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/web/WebScreens.kt
       - apps/android/app/src/main/AndroidManifest.xml
       - crates/app-ffi/src/hand_in.rs
@@ -6412,11 +6412,11 @@ checks:
       page selection and the LPD and PJL bytes are tested in
       crates/tool-printer/src/tests.
     covers:
-      - apps/android/app/src/main/java/app/isctcompanion/PrintDocument.kt
-      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintRun.kt
+      - apps/android/app/src/main/java/app/isctcompanion/features/print/PrintDocument.kt
+      - apps/android/app/src/main/java/app/isctcompanion/features/print/CampusPrintRun.kt
       - apps/android/app/src/main/java/app/isctcompanion/design/PdfPages.kt
-      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintScreen.kt
-      - apps/android/app/src/main/java/app/isctcompanion/CampusPrintActivity.kt
+      - apps/android/app/src/main/java/app/isctcompanion/features/print/CampusPrintScreen.kt
+      - apps/android/app/src/main/java/app/isctcompanion/features/print/CampusPrintActivity.kt
       - apps/ios/IsctCompanion/Features/Print/CampusPrintScreen.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrintPresentation.swift
       - apps/ios/IsctCompanion/Features/Print/CampusPrintRun.swift
@@ -6682,7 +6682,7 @@ checks:
       loads. Recognition accuracy is Core's, covered by its tests and replay.
     covers:
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/CredentialImport.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/MatrixScan.kt
       - apps/android/app/src/main/res/xml/file_paths.xml
       - apps/android/app/src/main/AndroidManifest.xml
       - apps/android/app/build.gradle.kts
@@ -7160,14 +7160,14 @@ checks:
     covers:
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/SchoolAccounts.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/NotificationSettings.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/AssignmentLeadsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/StudyProfileScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/DataUpdatesScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsRows.kt
       - apps/android/app/src/main/java/app/isctcompanion/core/AppModel.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/CloudBackup.kt
     verified: null
 
   - id: ANDROID-WEB-PREFERENCES
@@ -8231,7 +8231,7 @@ checks:
     covers:
       - apps/android/app/src/main/java/app/isctcompanion/core/DriveTokens.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/BackupPage.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelCloud.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/CloudBackup.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/ResetPage.kt
       - crates/app-ffi/src/ports/cloud_storage.rs
       - crates/app-ffi/src/ports/google_drive.rs
@@ -9617,7 +9617,7 @@ checks:
       - apps/ios/IsctCompanion/Core/AppModelSchoolAccount.swift
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/SchoolAccounts.kt
     verified: null
 
   - id: SCHOOL-APP-OTP-ENTRY
@@ -9763,7 +9763,7 @@ checks:
       - apps/android/app/src/main/java/app/isctcompanion/features/schoolstatus/SyncStatus.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SettingsScreen.kt
       - apps/android/app/src/main/java/app/isctcompanion/features/settings/SchoolAccountScreen.kt
-      - apps/android/app/src/main/java/app/isctcompanion/core/AppModelSchoolAccount.kt
+      - apps/android/app/src/main/java/app/isctcompanion/core/SchoolAccounts.kt
     verified: null
 
   - id: SCHOOL-REFUSAL-UNSAVED-COPY
