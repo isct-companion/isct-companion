@@ -1,5 +1,6 @@
 package app.isctcompanion
 
+import app.isctcompanion.features.print.preparePrintShareDirectory
 import app.isctcompanion.design.reducedMotion
 import app.isctcompanion.design.LocalReducedMotion
 import android.app.Application

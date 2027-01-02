@@ -35,7 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.isctcompanion.CampusPrintActivity
+import app.isctcompanion.features.print.CampusPrintActivity
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Theme

@@ -1,9 +1,8 @@
-package app.isctcompanion
+package app.isctcompanion.features.print
 
+import app.isctcompanion.IsctApplication
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,23 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,17 +48,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -72,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.core.CampusPrintColor
-import app.isctcompanion.core.CampusPrintImageLayout
 import app.isctcompanion.core.CampusPrinterCapabilities
 import app.isctcompanion.core.CampusPrinterState
 import app.isctcompanion.core.CampusPrintMessage
@@ -92,7 +78,6 @@ import app.isctcompanion.design.Choices
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Tag
 import app.isctcompanion.design.Theme
-import app.isctcompanion.design.rememberPdfPages
 import app.isctcompanion.design.t
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -388,172 +373,8 @@ private fun StatusLine(check: CampusPrinterState?, onCheckAgain: () -> Unit) {
     }
 }
 
-/** The image's page as it will print: the paper the way it lies, the
- * printer's margin, the image fitted inside; and a button to turn it. */
 @Composable
-private fun ImagePage(document: PrintDocument, layout: CampusPrintImageLayout, turns: Int, onTurn: () -> Unit) {
-    val picture by produceState<ImageBitmap?>(null, document.file, turns) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { decodeUpright(document.file, PREVIEW_SIDE, turns * 90)?.asImageBitmap() }.getOrNull()
-        }
-    }
-    val pageWidth = layout.pageWidth
-    val pageHeight = layout.pageHeight
-    val boxHeight = if (pageWidth > pageHeight) 150.dp else 210.dp
-    val boxWidth = boxHeight * (pageWidth.toFloat() / pageHeight)
-    val point = boxHeight / pageHeight.toFloat()
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Theme.space8, Alignment.CenterHorizontally),
-    ) {
-        Box(
-            Modifier
-                .size(boxWidth, boxHeight)
-                .clip(RoundedCornerShape(Theme.radiusBlock))
-                .background(Color.White)
-                .border(1.dp, Theme.colors.line, RoundedCornerShape(Theme.radiusBlock))
-                .padding(horizontal = point * layout.insetX.toFloat(), vertical = point * layout.insetY.toFloat()),
-            contentAlignment = Alignment.Center,
-        ) {
-            picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Theme.space2)) {
-            IconButton(onClick = onTurn) {
-                Icon(Icons.Rounded.RotateRight, t("campusPrint.screen.rotate"))
-            }
-            Text(t("campusPrint.screen.rotate"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted)
-        }
-    }
-}
-
-/** The pages in small, tapped to choose; [chosen] is null when there is nothing to choose. */
-@Composable
-private fun PageStrip(document: PrintDocument, chosen: Set<Int>?, onToggle: (Int) -> Unit) {
-    val pdf = rememberPdfPages(document.file)?.getOrNull()
-    val widthPx = with(LocalDensity.current) { THUMB_WIDTH.roundToPx() }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-        items(document.pages) { index ->
-            val number = index + 1
-            val picture by produceState<ImageBitmap?>(null, pdf, index, widthPx) {
-                value = runCatching { pdf?.render(index, widthPx)?.asImageBitmap() }.getOrNull()
-            }
-            val on = chosen == null || number in chosen
-            val marked = chosen != null && number in chosen
-            val label = t("campusPrint.screen.page", "number" to number)
-            Column(
-                Modifier
-                    .alpha(if (on) 1f else 0.45f)
-                    .toggleable(value = marked, enabled = chosen != null, role = Role.Checkbox) { onToggle(number) }
-                    .semantics { contentDescription = label }
-                    .padding(vertical = Theme.space2),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Theme.space2),
-            ) {
-                // The page sits low and left in a box a badge's half larger,
-                // so the check mark on its corner is drawn whole.
-                Box(Modifier.size(THUMB_WIDTH + BADGE / 2, THUMB_HEIGHT + BADGE / 2)) {
-                    val shape = RoundedCornerShape(Theme.radiusBlock)
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .size(THUMB_WIDTH, THUMB_HEIGHT)
-                            .clip(shape)
-                            .background(Color.White)
-                            .border(if (marked) 2.dp else 1.dp, if (marked) Theme.colors.accent else Theme.colors.line, shape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        picture?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(Theme.space1)) }
-                    }
-                    if (marked) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .size(BADGE)
-                                .clip(CircleShape)
-                                .background(Theme.colors.accent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = Theme.colors.accentInk, modifier = Modifier.size(12.dp))
-                        }
-                    }
-                }
-                Text(
-                    "$number",
-                    modifier = Modifier.align(Alignment.Start).width(THUMB_WIDTH),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (marked) FontWeight.Bold else FontWeight.Normal,
-                    color = if (marked) Theme.colors.accent else Theme.colors.muted,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.SendingView(title: String, onClose: () -> Unit) {
-    Column(
-        Modifier
-            .weight(1f)
-            .padding(horizontal = Theme.gutter),
-        verticalArrangement = Arrangement.spacedBy(Theme.space6),
-    ) {
-        PrintCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space6)) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp, color = Theme.colors.accent)
-                Text(t("campusPrint.window.sending"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Theme.colors.ink)
-            }
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Text(
-            t("campusPrint.screen.leaveNote"),
-            modifier = Modifier.padding(horizontal = Theme.space2),
-            style = MaterialTheme.typography.bodySmall,
-            color = Theme.colors.muted,
-        )
-    }
-    BottomBar(summary = "") {
-        ActionButton(t("campusPrint.screen.inBackground"), onClose, Modifier.fillMaxWidth(), ButtonLevel.Secondary)
-    }
-}
-
-@Composable
-private fun ColumnScope.EndedView(ended: CampusPrintProgress.Ended, onClose: () -> Unit, onAgain: (() -> Unit)?) {
-    Column(
-        Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Theme.space10, vertical = Theme.space11),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Theme.space8),
-    ) {
-        Box(
-            Modifier
-                .size(88.dp)
-                .clip(CircleShape)
-                .background(if (ended.report.printed) Theme.colors.okSoft else Theme.colors.warnSoft),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (ended.report.printed) Icons.Rounded.Check else Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                tint = if (ended.report.printed) Theme.colors.ok else Theme.colors.warn,
-                modifier = Modifier.size(44.dp),
-            )
-        }
-        Text(text(ended.report.message), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Theme.colors.ink, textAlign = TextAlign.Center)
-        Text(ended.title, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-    BottomBar(summary = "", plain = true) {
-        ActionButton(t("common.done"), onClose, Modifier.fillMaxWidth())
-        onAgain?.let { ActionButton(t("campusPrint.screen.printAgain"), it, Modifier.fillMaxWidth(), ButtonLevel.Secondary) }
-    }
-}
-
-@Composable
-private fun PrintCard(verticalPadding: Dp = Theme.cardPadding, content: @Composable ColumnScope.() -> Unit) {
+internal fun PrintCard(verticalPadding: Dp = Theme.cardPadding, content: @Composable ColumnScope.() -> Unit) {
     Card {
         Column(
             Modifier.padding(horizontal = Theme.cardPadding, vertical = verticalPadding),
@@ -614,7 +435,7 @@ private fun CopiesStepper(value: Int, maximum: Int, choose: (Int) -> Unit) {
 }
 
 @Composable
-private fun BottomBar(summary: String, plain: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+internal fun BottomBar(summary: String, plain: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -628,8 +449,3 @@ private fun BottomBar(summary: String, plain: Boolean = false, content: @Composa
         content()
     }
 }
-
-private val THUMB_WIDTH = 52.dp
-private val THUMB_HEIGHT = 72.dp
-private val BADGE = 18.dp
-private const val PREVIEW_SIDE = 800

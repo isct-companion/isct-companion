@@ -73,7 +73,7 @@
         <!-- Turning the phone keeps the screen as it is rather than reading the
              shared file again. -->
         <activity
-            android:name=".CampusPrintActivity"
+            android:name=".features.print.CampusPrintActivity"
             android:exported="true"
             android:label="@string/campus_print_share"
             android:icon="@mipmap/ic_launcher"
@@ -121,7 +121,7 @@
             android:exported="false"
             android:foregroundServiceType="shortService" />
         <service
-            android:name=".CampusPrintSending"
+            android:name=".features.print.CampusPrintSending"
             android:exported="false"
             android:foregroundServiceType="shortService" />
         <provider

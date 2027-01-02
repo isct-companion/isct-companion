@@ -1,5 +1,6 @@
-package app.isctcompanion
+package app.isctcompanion.features.print
 
+import app.isctcompanion.IsctApplication
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix

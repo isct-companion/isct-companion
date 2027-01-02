@@ -9,7 +9,7 @@ import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.rememberMaterialOpening
 import app.isctcompanion.design.t
-import app.isctcompanion.CampusPrintActivity
+import app.isctcompanion.features.print.CampusPrintActivity
 import app.isctcompanion.core.openInAnotherApp
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable

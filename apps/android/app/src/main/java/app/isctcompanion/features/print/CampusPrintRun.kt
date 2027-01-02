@@ -1,5 +1,9 @@
-package app.isctcompanion
+package app.isctcompanion.features.print
 
+import app.isctcompanion.R
+import app.isctcompanion.LocalModel
+import app.isctcompanion.MainActivity
+import app.isctcompanion.IsctApplication
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton

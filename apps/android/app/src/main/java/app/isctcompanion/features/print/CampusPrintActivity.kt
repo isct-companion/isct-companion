@@ -1,5 +1,6 @@
-package app.isctcompanion
+package app.isctcompanion.features.print
 
+import app.isctcompanion.IsctApplication
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager

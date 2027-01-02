@@ -1,5 +1,6 @@
-package app.isctcompanion
+package app.isctcompanion.features.print
 
+import app.isctcompanion.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
