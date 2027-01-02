@@ -1,5 +1,7 @@
 package app.isctcompanion.features.today
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,8 +95,8 @@ private fun ClassInProgress(item: TodayClass, now: Instant) {
     }
     Column(
         // The map button's own margin brings it in line with those below.
-        Modifier.padding(start = Theme.rowX, end = Theme.space2, top = Theme.space6, bottom = Theme.space7),
-        verticalArrangement = Arrangement.spacedBy(Theme.space4),
+        Modifier.padding(start = Theme.rowX, end = Theme.space2, top = Theme.space6, bottom = Theme.space6),
+        verticalArrangement = Arrangement.spacedBy(Theme.space2),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
@@ -103,25 +105,22 @@ private fun ClassInProgress(item: TodayClass, now: Instant) {
                     block.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                if (block.roomLabel.isNotEmpty()) {
-                    Text(
-                        block.roomLabel, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                        color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
             RoomMap(block.room)
         }
-        Row {
-            MinutesLeft(Format.minutes(ends, now).coerceAtLeast(0), Modifier.weight(1f).alignByBaseline())
+        // When it ends stands on the day's line above; only spoken here.
+        val left = Format.minutes(ends, now).coerceAtLeast(0)
+        val spoken = t("today.countMinLeft", "count" to left) + " " + t("today.untilTime", "time" to block.endTime)
+        Row(Modifier.padding(end = Theme.space6), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
             Text(
-                t("today.untilTime", "time" to block.endTime), style = MaterialTheme.typography.bodyMedium.tabular(),
-                fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.padding(end = Theme.space6).alignByBaseline(),
+                block.roomLabel, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alignByBaseline(),
             )
+            MinutesLeft(left, Modifier.alignByBaseline().clearAndSetSemantics { contentDescription = spoken })
         }
         LinearProgressIndicator(
             progress = { progress }, color = tint, trackColor = tint.copy(alpha = 0.2f), drawStopIndicator = {},
-            modifier = Modifier.fillMaxWidth().padding(end = Theme.space6).height(4.dp),
+            modifier = Modifier.fillMaxWidth().padding(end = Theme.space6, top = Theme.space2).height(3.dp),
         )
     }
 }
@@ -131,13 +130,13 @@ private fun ClassInProgress(item: TodayClass, now: Instant) {
 @Composable
 private fun MinutesLeft(minutes: Int, modifier: Modifier) {
     val (before, after) = t("today.countMinLeft").split("{{count}}").map { it.trim() }.let { it.first() to it.getOrElse(1) { "" } }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
-        if (before.isNotEmpty()) Text(before, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.alignByBaseline())
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Theme.space1)) {
+        if (before.isNotEmpty()) Text(before, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted, modifier = Modifier.alignByBaseline())
         CountingText(
             "$minutes", fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.titleLarge.tabular(), color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
+            style = MaterialTheme.typography.titleMedium.tabular(), color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
         )
-        if (after.isNotEmpty()) Text(after, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.alignByBaseline())
+        if (after.isNotEmpty()) Text(after, style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted, modifier = Modifier.alignByBaseline())
     }
 }
 
