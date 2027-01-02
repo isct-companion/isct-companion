@@ -34,7 +34,7 @@ use crate::views::preferences::{NotificationChoices, Preference, Preferences, St
 use crate::views::query::{WorkspaceQuery, WorkspaceQueryResult};
 use crate::views::search::{CourseSearch, LectureSearch};
 use crate::views::timetable::{DatedAgenda, TimetablePage};
-use crate::views::today::{RecentKind, TodayClass, TodayPhase, TodayView};
+use crate::views::today::{RecentKind, TodayClass, TodayDay, TodayPhase, TodayView};
 use crate::views::today_agenda::TodayAgenda;
 use crate::views::{
     assignment_board, course_content, course_detail, exam_courses, lecture_list, lms_html,
@@ -143,6 +143,7 @@ pub fn declarations(cfg: &ts_rs::Config) -> Vec<String> {
         TaskView::decl(cfg),
         TodayPhase::decl(cfg),
         TodayClass::decl(cfg),
+        TodayDay::decl(cfg),
         today::DeadlineItem::decl(cfg),
         today::MaterialItem::decl(cfg),
         today::RecentItem::decl(cfg),

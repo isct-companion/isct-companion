@@ -1699,6 +1699,12 @@ export type TodayClass = { occurrence: Occurrence,
  */
 periods: [number, number] | null, startsAt: string, endsAt: string, };
 
+export type TodayDay = { startsAt: string, endsAt: string, 
+/**
+ * In the order they start.
+ */
+classes: Array<TodayClass>, };
+
 export type DeadlineItem = { assignmentId: string, courseId: string | null, courseTitle: string | null, color: string | null, title: string, dueAt: string | null, deadline: TaskDeadlineView | null, pinned: boolean, 
 /**
  * Whether a swipe or menu may pin or unpin it: pinning it would show it
@@ -1752,6 +1758,10 @@ hasAcademicRecords: boolean,
  * Week of the quarter, counted from its first day.
  */
 teachingWeek: number | null, noClasses: boolean, calendarNotice: string | null, phase: TodayPhase, 
+/**
+ * The whole of today on one line, classes already over included.
+ */
+day: TodayDay, 
 /**
  * The class in progress.
  */

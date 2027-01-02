@@ -66,6 +66,20 @@ pub struct TodayClass {
     pub ends_at: DateTime<FixedOffset>,
 }
 
+/// A day as a line to draw its classes on: from its first teaching period to
+/// its last, further where a class starts earlier or ends later.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts", derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TodayDay {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub starts_at: DateTime<FixedOffset>,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub ends_at: DateTime<FixedOffset>,
+    /// In the order they start.
+    pub classes: Vec<TodayClass>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "ts", derive(TS))]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +144,8 @@ pub struct TodayView {
     pub no_classes: bool,
     pub calendar_notice: Option<String>,
     pub phase: TodayPhase,
+    /// The whole of today on one line, classes already over included.
+    pub day: TodayDay,
     /// The class in progress.
     pub hero: Option<TodayClass>,
     /// The next classes after now and after the hero, today first and then
@@ -192,6 +208,32 @@ fn open_deadlines(
             .then_with(|| a.due_at.cmp(&b.due_at))
     });
     Ok(rows)
+}
+
+/// `classes` of `date` on the line its teaching periods span.
+fn day_line(
+    date: &str,
+    periods: &[TeachingPeriod],
+    classes: &[TodayClass],
+) -> Result<TodayDay, RuleError> {
+    let midnight = start_of_next_day(date)?;
+    let first = periods.iter().map(|row| at(date, &row.start_time));
+    let last = periods.iter().map(|row| at(date, &row.end_time));
+    let starts = first.collect::<Result<Vec<_>, _>>()?;
+    let ends = last.collect::<Result<Vec<_>, _>>()?;
+    let starts_at = starts
+        .into_iter()
+        .chain(classes.iter().map(|class| class.starts_at))
+        .min();
+    let ends_at = ends
+        .into_iter()
+        .chain(classes.iter().map(|class| class.ends_at))
+        .max();
+    Ok(TodayDay {
+        starts_at: starts_at.unwrap_or(midnight - Duration::days(1)),
+        ends_at: ends_at.unwrap_or(midnight),
+        classes: classes.to_vec(),
+    })
 }
 
 /// The course part of Today, also used by the widget timeline.
@@ -345,6 +387,7 @@ pub(crate) fn today_view(
         no_classes: days.first().is_some_and(|day| day.no_classes),
         calendar_notice: days.first().and_then(|day| day.calendar_notice.clone()),
         phase: moment.phase,
+        day: day_line(&date, &periods, today)?,
         class_materials,
         class_assignments,
         deadline_hero: deadline_hero.cloned(),

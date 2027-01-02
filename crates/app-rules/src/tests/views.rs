@@ -1763,6 +1763,15 @@ fn today_moves_through_the_day_and_board_resolves_the_task_timeline() {
     // After classes: tonight's deadline leads, then the next class day.
     let evening = today("2026-04-13T21:10:00+09:00");
     assert_eq!(evening.phase, TodayPhase::AfterClasses);
+    // The day's line keeps the classes already over, from the first period to
+    // the last.
+    let on_line = evening.day.classes.iter();
+    let on_line: Vec<_> = on_line
+        .map(|class| class.occurrence.course_id.as_deref().unwrap_or_default())
+        .collect();
+    assert_eq!(on_line, ["course", "afternoon"]);
+    assert_eq!(evening.day.starts_at.to_rfc3339(), "2026-04-13T08:50:00+09:00");
+    assert_eq!(evening.day.ends_at.to_rfc3339(), "2026-04-13T20:45:00+09:00");
     // The deadline shown leaves at its due time, before midnight's boundary.
     assert_eq!(evening.next_boundary.as_deref(), Some("2026-04-13T23:59:00+09:00"));
     assert_eq!(evening.deadline_hero.unwrap().assignment_id, "tonight");
