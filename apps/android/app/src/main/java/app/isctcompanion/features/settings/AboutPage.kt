@@ -103,13 +103,13 @@ internal fun AboutPage(open: (SettingsPage) -> Unit) {
             ActionRow(t("settings.main.showWelcomeAndTipsAgain"), Icons.Rounded.Lightbulb) { Guide.reset() }
         }
         Card(Modifier.padding(top = Theme.space4)) {
-            NavRow(t(AboutSubPage.Sources.titleKey), null, Icons.Rounded.Inventory2, Theme.colors.ok) {
+            NavRow(t(AboutSubPage.Sources.titleKey), null, Icons.Rounded.Inventory2) {
                 open(SettingsPage.AboutDetail(AboutSubPage.Sources))
             }
             RowDivider(inset = ICON_ROW_INSET)
             NavRow(t(AboutSubPage.Privacy.titleKey), null, Icons.Rounded.PrivacyTip) { open(SettingsPage.AboutDetail(AboutSubPage.Privacy)) }
             RowDivider(inset = ICON_ROW_INSET)
-            NavRow(t(AboutSubPage.Licenses.titleKey), null, Icons.Rounded.Gavel, Theme.colors.muted) {
+            NavRow(t(AboutSubPage.Licenses.titleKey), null, Icons.Rounded.Gavel) {
                 open(SettingsPage.AboutDetail(AboutSubPage.Licenses))
             }
         }
@@ -125,7 +125,7 @@ internal fun AboutPage(open: (SettingsPage) -> Unit) {
             ActionRow(t("about.sponsor"), Icons.Rounded.Favorite) { openUrl(context, projectLinkUrl(ProjectLink.SPONSOR)) }
         }
         Card(Modifier.padding(top = Theme.space4)) {
-            NavRow(t(AboutSubPage.Details.titleKey), null, Icons.Rounded.Build, Theme.colors.muted) {
+            NavRow(t(AboutSubPage.Details.titleKey), null, Icons.Rounded.Build) {
                 open(SettingsPage.AboutDetail(AboutSubPage.Details))
             }
         }

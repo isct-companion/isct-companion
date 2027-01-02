@@ -21,10 +21,10 @@ import androidx.compose.ui.graphics.Color
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.design.Theme
 
-/** 設定, the last tab: the desktop settings sections that apply on a phone —
- * school accounts, reminders, study profile, data updates, language and
- * reset. A group with more than two controls gets a page. Planning,
- * calendars, folders and developer settings stay on desktop. */
+/** 設定, the last tab: the desktop settings that apply on a phone, a row each
+ * with its value, on about one screen; what takes more than one choice opens
+ * a page. Planning, calendars, folders and developer settings stay on desktop,
+ * and what one does rather than sets is a tool of Today. */
 @Composable
 fun SettingsScreen() {
     val navigator = LocalNavigator.current
@@ -50,7 +50,7 @@ internal fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolea
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
         modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = Theme.rowX, vertical = Theme.rowY),
     ) {
-        icon?.let { SettingsIcon(it, Theme.colors.muted) }
+        icon?.let { SettingsIcon(it) }
         Text(
             title,
             color = when {
@@ -58,17 +58,17 @@ internal fun ActionRow(title: String, icon: ImageVector? = null, enabled: Boolea
                 icon != null -> Theme.colors.ink
                 else -> Theme.colors.accent
             },
-            modifier = Modifier.weight(1f),
+            modifier = if (detail == null) Modifier.weight(1f) else Modifier,
         )
-        detail?.let { Text(it, color = Theme.colors.muted) }
+        detail?.let { RowValue(it) }
     }
 }
 
 /** A heading inside a card, with its settings icon. */
 @Composable
-internal fun IconHeading(title: String, icon: ImageVector, tint: Color, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.space6)) {
-        SettingsIcon(icon, tint)
+internal fun IconHeading(title: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Theme.rowGap)) {
+        SettingsIcon(icon)
         Text(title, color = Theme.colors.ink)
     }
 }

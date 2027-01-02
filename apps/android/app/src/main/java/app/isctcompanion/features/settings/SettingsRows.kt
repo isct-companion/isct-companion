@@ -1,10 +1,9 @@
 package app.isctcompanion.features.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.RowScope
+import app.isctcompanion.design.RowChevron
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.clickable
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,16 +59,17 @@ internal fun SwitchRow(
 
 /** A labelled choice that opens a menu of `options`, the Form picker row. */
 @Composable
-internal fun <T> PickerRow(title: String, selected: T, options: List<Pair<T, String>>, choose: (T) -> Unit) {
+internal fun <T> PickerRow(title: String, selected: T, options: List<Pair<T, String>>, icon: ImageVector? = null, choose: (T) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Theme.space4),
+            horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
             modifier = Modifier.fillMaxWidth().clickable { menu = true }.padding(horizontal = Theme.rowX, vertical = Theme.rowY),
         ) {
-            Text(title, color = Theme.colors.ink, modifier = Modifier.weight(1f))
-            Text(options.firstOrNull { it.first == selected }?.second.orEmpty(), color = Theme.colors.muted)
+            icon?.let { SettingsIcon(it) }
+            Text(title, color = Theme.colors.ink)
+            RowValue(options.firstOrNull { it.first == selected }?.second.orEmpty())
             Icon(Icons.Rounded.UnfoldMore, null, tint = Theme.colors.muted, modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.align(Alignment.TopEnd)) {
@@ -88,36 +87,49 @@ internal fun <T> PickerRow(title: String, selected: T, options: List<Pair<T, Str
     }
 }
 
-/** The system settings' row icon, as iOS draws it: a white symbol on a
- * rounded square in a token role (accent for preferences, ok, warn, danger),
- * never a rainbow of colours. */
+/** A settings row's icon: one quiet colour for all, so the words and values
+ * lead; only what deletes takes another. */
 @Composable
-internal fun SettingsIcon(icon: ImageVector, tint: Color) {
-    Box(
-        Modifier.size(SETTINGS_ICON).clip(RoundedCornerShape(7.dp))
-            .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.82f).compositeOver(Color.White), tint))),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+internal fun SettingsIcon(icon: ImageVector, tint: Color = Theme.colors.muted) {
+    Icon(icon, null, tint = tint, modifier = Modifier.size(SETTINGS_ICON))
 }
 
-internal val SETTINGS_ICON = 29.dp
+private val SETTINGS_ICON = 22.dp
 
 /** Where a divider starts under a row with a settings icon: at its text. */
 internal val ICON_ROW_INSET = Theme.rowX + SETTINGS_ICON + Theme.rowGap
 
-/** A row that opens a page: title, its current value, a chevron. */
+/** A row's current value, at its end, in the room its title leaves. */
 @Composable
-internal fun NavRow(title: String, detail: String?, icon: ImageVector? = null, tint: Color = Theme.colors.accent, onClick: () -> Unit) {
+internal fun RowScope.RowValue(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, textAlign = TextAlign.End,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+    )
+}
+
+/** A row that opens a page: title, its current value, a chevron. A [detail]
+ * is a sentence and stands under the title. */
+@Composable
+internal fun NavRow(
+    title: String,
+    detail: String? = null,
+    icon: ImageVector? = null,
+    value: String? = null,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Theme.rowX, vertical = Theme.rowY),
     ) {
-        icon?.let { SettingsIcon(it, tint) }
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Theme.colors.ink)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted, maxLines = 2) }
+        icon?.let { SettingsIcon(it, if (danger) Theme.colors.danger else Theme.colors.muted) }
+        Column(if (value == null) Modifier.weight(1f) else Modifier) {
+            Text(title, color = if (danger) Theme.colors.danger else Theme.colors.ink)
+            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted) }
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = Theme.colors.muted)
+        value?.let { RowValue(it) }
+        RowChevron()
     }
 }

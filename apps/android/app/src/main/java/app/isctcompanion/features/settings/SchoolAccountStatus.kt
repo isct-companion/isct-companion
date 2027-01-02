@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.RowChevron
 import app.isctcompanion.AppTab
 import app.isctcompanion.design.signInText
 import app.isctcompanion.design.signInReasonText
@@ -17,10 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -81,20 +79,26 @@ internal fun AccountRow(
             ) to Theme.colors.ok
         else -> signInText(session.presentation) to stateColor(session.state)
     }
+    // A problem is a sentence and gets its own line.
+    val calm = color == Theme.colors.ok || color == Theme.colors.muted
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Theme.rowX, vertical = Theme.rowY),
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(if (connected) color else Theme.colors.line))
-        Column(Modifier.weight(1f)) {
+        // As wide as the icons below, so every row's words start together.
+        Box(Modifier.size(22.dp), Alignment.Center) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (connected) color else Theme.colors.line))
+        }
+        Column(if (calm) Modifier else Modifier.weight(1f)) {
             Text(name, color = Theme.colors.ink)
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
+            if (!calm) Text(label, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
             session?.maintenance?.let {
                 Text(maintenanceText(profile, it), style = MaterialTheme.typography.bodySmall, color = Theme.colors.warn)
             }
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = Theme.colors.muted)
+        if (calm) RowValue(label)
+        RowChevron()
     }
 }
 

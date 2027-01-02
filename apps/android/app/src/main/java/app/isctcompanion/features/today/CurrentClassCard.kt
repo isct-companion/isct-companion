@@ -44,7 +44,7 @@ import java.time.Instant
 
 private const val ZOOM = "hero"
 
-/** The class in progress: where it is, how long it still runs and, under it,
+/** The class in progress: what and where it is, how long it still runs and, under it,
  * its newest material and open work. */
 @Composable
 internal fun CurrentClassCard(
@@ -92,35 +92,36 @@ private fun ClassInProgress(item: TodayClass, now: Instant) {
         else -> t("today.examInProgress")
     }
     Column(
-        Modifier.padding(start = Theme.rowX, end = Theme.rowX, top = Theme.space6, bottom = Theme.space7),
+        // The map button's own margin brings it in line with those below.
+        Modifier.padding(start = Theme.rowX, end = Theme.space2, top = Theme.space6, bottom = Theme.space7),
         verticalArrangement = Arrangement.spacedBy(Theme.space4),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Theme.space1)) {
                 Text(status, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    block.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                if (block.roomLabel.isNotEmpty()) {
                     Text(
-                        block.roomLabel, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                        color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        block.roomLabel, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                        color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                    RoomMap(block.room)
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                MinutesLeft(Format.minutes(ends, now).coerceAtLeast(0))
-                Text(
-                    t("today.untilTime", "time" to block.endTime), style = MaterialTheme.typography.labelMedium.tabular(),
-                    fontWeight = FontWeight.SemiBold, color = tint,
-                )
-            }
+            RoomMap(block.room)
         }
-        Text(
-            block.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            color = Theme.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
+        Row {
+            MinutesLeft(Format.minutes(ends, now).coerceAtLeast(0), Modifier.weight(1f).alignByBaseline())
+            Text(
+                t("today.untilTime", "time" to block.endTime), style = MaterialTheme.typography.bodyMedium.tabular(),
+                fontWeight = FontWeight.SemiBold, color = tint, modifier = Modifier.padding(end = Theme.space6).alignByBaseline(),
+            )
+        }
         LinearProgressIndicator(
             progress = { progress }, color = tint, trackColor = tint.copy(alpha = 0.2f), drawStopIndicator = {},
-            modifier = Modifier.fillMaxWidth().height(4.dp),
+            modifier = Modifier.fillMaxWidth().padding(end = Theme.space6).height(4.dp),
         )
     }
 }
@@ -128,13 +129,13 @@ private fun ClassInProgress(item: TodayClass, now: Instant) {
 /** The figure sits where the language puts the count: あと 45 分, 45 min left,
  * 还剩 45 分钟. */
 @Composable
-private fun MinutesLeft(minutes: Int) {
+private fun MinutesLeft(minutes: Int, modifier: Modifier) {
     val (before, after) = t("today.countMinLeft").split("{{count}}").map { it.trim() }.let { it.first() to it.getOrElse(1) { "" } }
-    Row(horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Theme.space2)) {
         if (before.isNotEmpty()) Text(before, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.alignByBaseline())
         CountingText(
             "$minutes", fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.headlineMedium.tabular(), color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
+            style = MaterialTheme.typography.titleLarge.tabular(), color = Theme.colors.ink, modifier = Modifier.alignByBaseline(),
         )
         if (after.isNotEmpty()) Text(after, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.ink, modifier = Modifier.alignByBaseline())
     }

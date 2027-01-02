@@ -48,7 +48,7 @@ internal fun DataUpdatesPage() {
 
 internal fun dataSummary(preferences: Preferences?): String =
     if (preferences?.allowCellular == true) {
-        t("settings.main.updateOnCellularData")
+        t("settings.main.anyNetwork")
     } else {
-        t("settings.main.updatesAutomaticallyOnWiFi")
+        t("settings.main.wifiOnly")
     }

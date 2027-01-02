@@ -7605,7 +7605,7 @@ themselves are checked in Core's plan tests.
 
 **Last recorded** never run
 
-### Android Today stacks the next three classes and carries the assignments (`ANDROID-TODAY-CLASS-STACK`)
+### Android Today lists the next three classes and carries the assignments (`ANDROID-TODAY-CLASS-STACK`)
 
 **Area** native · **Persona** 理工学系 1年生・初学期 · **Result** —
 
@@ -7626,24 +7626,19 @@ week and open assignments in the current quarter.
      courses, and keeps it in split screen as iPad does; 授業 on a phone,
      or a tab bar that changes with the window, means the device rule is
      wrong.
-2. Swipe up and down on the class card, and past either end of the
-   stack.
-   - *Why:* Each swipe turns one card with a haptic and the counter follows;
-     past the ends the list scrolls instead.
-3. Swipe an assignment row right, another left, then tap すべて.
+2. Swipe an assignment row right, another left, then tap すべて.
    - *Why:* Right pins and left hides, as before the 課題 tab moved onto 今日;
      すべて opens すべての課題. A left swipe past the threshold hides at
      once with an undo, where iOS reveals a 非表示 button first: a
      deliberate difference (apps/android/README.md).
-4. In すべての課題, tap a row under 非表示, go back, then long press it.
+3. In すべての課題, tap a row under 非表示, go back, then long press it.
    - *Why:* A hidden row opens its assignment and its menu offers 授業を開く,
      LMSで提出 and 戻す, as on iOS; before, it could only be swiped
      back.
-5. During a class, and on a day with exams or 新着, look at the rows of
+4. During a class, and on a day with exams or 新着, look at the rows of
    the cards and at the class card.
-   - *Why:* Rows that push a page (this class's assignments, 試験, 新着) end in
-     a chevron and the class card has none, as iOS's CardLink; the
-     reverse means the old layout.
+   - *Why:* 新着 opens in place, its rows end in a chevron and すべて既読 stands
+     in its head; the class card has no chevron, as iOS's CardLink.
 
 **Where to look**
 
@@ -7651,8 +7646,7 @@ The 今日 and 設定 tabs on the device or emulator.
 
 **Expected**
 
-Four destinations with 設定 last, a turning three-card stack that
-yields to the list at its ends, swipeable assignment rows below, hidden
+Four destinations with 設定 last, swipeable assignment rows, hidden
 rows that open and restore from their menu, and chevrons only on rows.
 
 **Why this is manual**

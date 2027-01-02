@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -42,15 +41,15 @@ internal object ReminderLeads {
         else -> t("settings.notification.minutesBefore", "minutes" to minutes)
     }
 
-    /** Core resolves every choice's default (`notification_preferences`). */
+    /** What reminds, by name. Core resolves every choice's default
+     * (`notification_preferences`). */
     fun summary(choices: NotificationChoices?): String {
-        val parts = mutableListOf<String>()
-        if (choices?.classes == true) parts.add(t("settings.main.classesLead", "lead" to label(choices.classLeadMinutes.toInt())))
-        if (choices?.exams == true) parts.add(t("settings.main.examsLead", "lead" to label(choices.examLeadMinutes.toInt())))
-        if (choices?.assignments == true) {
-            parts.add(t("settings.main.assignmentsCount", "count" to choices.assignmentLeadMinutes.size))
-        }
-        return if (parts.isEmpty()) t("settings.main.off") else parts.joinToString(" · ")
+        val kinds = listOf(
+            "settings.notification.kindClasses" to choices?.classes,
+            "settings.notification.kindExams" to choices?.exams,
+            "settings.notification.kindAssignments" to choices?.assignments,
+        ).filter { it.second == true }
+        return if (kinds.isEmpty()) t("settings.main.off") else kinds.joinToString(" · ") { t(it.first) }
     }
 }
 
@@ -168,4 +167,4 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
 @JvmName("minutePickerRow")
 @Composable
 private fun PickerRow(title: String, selected: Int, minutes: List<Int>, choose: (Int) -> Unit) =
-    PickerRow(title, selected, minutes.map { it to ReminderLeads.label(it) }, choose)
+    PickerRow(title, selected, minutes.map { it to ReminderLeads.label(it) }, choose = choose)

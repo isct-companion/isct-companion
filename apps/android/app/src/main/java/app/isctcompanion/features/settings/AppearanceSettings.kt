@@ -21,10 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,38 +36,35 @@ import app.isctcompanion.design.Theme
  * surface dot in the appearance on screen (as `Theme` applies it); choosing one saves `settings.theme` at once and syncs
  * (slotledger `approach/neutral-themes`). */
 @Composable
-internal fun ThemeCard() {
+internal fun ThemeRow() {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     val selected = model.records.preferences?.theme ?: "warm"
     val dark = isSystemInDarkTheme()
     val themes = listOf("warm" to t("settings.main.warm"), "cool" to t("settings.main.cool"), "paper" to t("settings.main.paper"), "mist" to t("settings.main.mist"), "moss" to t("settings.main.moss"))
-    Card(Modifier.padding(top = Theme.space8)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.space6),
-        ) {
-            IconHeading(t("settings.main.theme"), Icons.Rounded.Palette, Theme.colors.accent, Modifier.weight(1f))
-            Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                for ((id, label) in themes) {
-                    val neutrals = (IsctThemes[id] ?: continue).let { if (dark) it.second else it.first }
-                    val chosen = id == selected
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .border(2.dp, if (chosen) Theme.colors.accent else Color.Transparent, CircleShape)
-                            .padding(Theme.space1)
-                            .clip(CircleShape)
-                            .background(neutrals.bg)
-                            .border(1.dp, neutrals.line, CircleShape)
-                            .selectable(chosen, role = Role.RadioButton) {
-                                if (!chosen) model.settings.setTheme(id)
-                            }
-                            .semantics { contentDescription = label },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(neutrals.surface))
-                    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.space4),
+    ) {
+        IconHeading(t("settings.main.theme"), Icons.Rounded.Palette, Modifier.weight(1f))
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
+            for ((id, label) in themes) {
+                val neutrals = (IsctThemes[id] ?: continue).let { if (dark) it.second else it.first }
+                val chosen = id == selected
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .border(2.dp, if (chosen) Theme.colors.accent else Color.Transparent, CircleShape)
+                        .padding(Theme.space1)
+                        .clip(CircleShape)
+                        .background(neutrals.bg)
+                        .border(1.dp, neutrals.line, CircleShape)
+                        .selectable(chosen, role = Role.RadioButton) {
+                            if (!chosen) model.settings.setTheme(id)
+                        }
+                        .semantics { contentDescription = label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(neutrals.surface))
                 }
             }
         }
@@ -80,24 +74,29 @@ internal fun ThemeCard() {
 /** The desktop's language rows: the UI language and the language of school
  * text. Both are workspace settings, so they follow the person to desktop. */
 @Composable
-internal fun LanguageCard() {
+internal fun LanguagePage() {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     val preferences = model.records.preferences
-    Card(Modifier.padding(top = Theme.space8)) {
-        Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
-            IconHeading(t("common.language"), Icons.Rounded.Translate, Theme.colors.accent)
-            AppLanguageChoices()
-            IconHeading(t("common.courseAndSyllabusLanguage"), Icons.AutoMirrored.Rounded.MenuBook, Theme.colors.accent, Modifier.padding(top = Theme.space3))
-            CourseLanguageChoices()
-            Text(
-                t("settings.main.courseNamesRoomsAndSyllabus"),
-                style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
-            )
+    Page {
+        Card {
+            Column(Modifier.padding(Theme.rowX), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
+                IconHeading(t("common.language"), Icons.Rounded.Translate)
+                AppLanguageChoices()
+            }
+        }
+        Card(Modifier.padding(top = Theme.space4)) {
+            Column(
+                Modifier.padding(start = Theme.rowX, end = Theme.rowX, top = Theme.rowX, bottom = Theme.space4),
+                verticalArrangement = Arrangement.spacedBy(Theme.space5),
+            ) {
+                IconHeading(t("common.courseAndSyllabusLanguage"), Icons.AutoMirrored.Rounded.MenuBook)
+                CourseLanguageChoices()
+            }
             SwitchRow(
                 t("settings.appearance.showOneLanguageInBilingual"),
                 preferences?.lmsBilingualFilter == true,
             ) { model.settings.setLmsBilingualFilter(it) }
         }
+        Footer(t("settings.main.courseNamesRoomsAndSyllabus"))
     }
 }

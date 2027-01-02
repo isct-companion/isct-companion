@@ -76,6 +76,10 @@ private fun NavGraphBuilder.tabs() {
         page<SettingsPage.DataUpdates> { SettingsPageScreen(it) }
         page<SettingsPage.Backup> { SettingsPageScreen(it) }
         page<SettingsPage.CloudBackups> { SettingsPageScreen(it) }
+        page<SettingsPage.Language> { SettingsPageScreen(it) }
+        page<SettingsPage.Web> { SettingsPageScreen(it) }
+        page<SettingsPage.Widgets> { SettingsPageScreen(it) }
+        page<SettingsPage.ResetChoices> { SettingsPageScreen(it) }
         page<SettingsPage.SiteStyles> { SettingsPageScreen(it) }
         page<SettingsPage.SiteStyle> { SettingsPageScreen(it) }
         page<SettingsPage.About> { SettingsPageScreen(it) }

@@ -56,7 +56,8 @@ private fun Strip(
     icon: ImageVector,
     label: String,
     first: String,
-    count: Int,
+    /** Shown at the end when there are several and [first] does not say so. */
+    count: Int?,
     tint: Color,
     fill: Color,
     startsOpen: Boolean = false,
@@ -87,7 +88,7 @@ private fun Strip(
             )
             if (open && action != null) {
                 action()
-            } else if (count > 1) {
+            } else if (count != null && count > 1) {
                 Text("$count", style = MaterialTheme.typography.labelLarge.tabular(), fontWeight = FontWeight.SemiBold, color = tint)
             }
             Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Theme.colors.muted, modifier = Modifier.size(20.dp))
@@ -150,17 +151,14 @@ private fun AnnouncementRow(item: AnnouncementView, dismiss: (String) -> Unit) {
     }
 }
 
-/** New grades and materials on one line, the newest first. */
+/** How many grades and materials are new; opened, each of them. */
 @Composable
 internal fun RecentStrip(recent: List<RecentItem>, more: List<RecentItem>) {
     val model = LocalModel.current
-    val first = recent.firstOrNull() ?: return
-    val title = when (first) {
-        is RecentItem.Grade -> listOfNotNull(first.v1.title, first.v1.grade).joinToString(" · ")
-        is RecentItem.Material -> first.v1.title
-    }
+    val count = recent.size + more.size
+    if (count == 0) return
     Strip(
-        Icons.Rounded.FiberNew, t("today.new"), title, recent.size + more.size, Theme.colors.accent, Theme.colors.surface,
+        Icons.Rounded.FiberNew, t("today.new"), t("today.newCount", "count" to count), count = null, Theme.colors.accent, Theme.colors.surface,
         action = { TextButton(onClick = { model.courses.markAllRecentSeen() }) { Text(t("today.markAllAsRead")) } },
     ) { RecentFeed(recent + more) }
 }

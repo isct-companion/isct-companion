@@ -10,12 +10,16 @@ private val english = "en" to "English"
 private val japanese = "ja" to "日本語"
 private val chinese = "zh" to "中文"
 
+private val appLanguages = listOf(english, japanese, chinese)
+
+internal fun appLanguageName(locale: String?): String? = appLanguages.firstOrNull { it.first == locale }?.second
+
 /** The app's own language, for the welcome sheet and Settings (iOS's
  * `AppLanguagePicker`). */
 @Composable
 internal fun AppLanguageChoices() {
     val model = LocalModel.current
-    Choices(listOf(english, japanese, chinese), model.records.preferences?.locale ?: "en") { model.settings.setLocale(it) }
+    Choices(appLanguages, model.records.preferences?.locale ?: "en") { model.settings.setLocale(it) }
 }
 
 /** The language of course names and syllabuses; the school writes only

@@ -6731,7 +6731,7 @@ checks:
 
   - id: ANDROID-TODAY-CLASS-STACK
     area: native
-    title: Android Today stacks the next three classes and carries the assignments
+    title: Android Today lists the next three classes and carries the assignments
     persona: undergraduate-first-term
     preconditions: |
       The Android app on a teaching day with at least three classes left this
@@ -6747,12 +6747,6 @@ checks:
           courses, and keeps it in split screen as iPad does; 授業 on a phone,
           or a tab bar that changes with the window, means the device rule is
           wrong.
-      - action: |
-          Swipe up and down on the class card, and past either end of the
-          stack.
-        reason: |
-          Each swipe turns one card with a haptic and the counter follows;
-          past the ends the list scrolls instead.
       - action: |
           Swipe an assignment row right, another left, then tap すべて.
         reason: |
@@ -6770,13 +6764,11 @@ checks:
           During a class, and on a day with exams or 新着, look at the rows of
           the cards and at the class card.
         reason: |
-          Rows that push a page (this class's assignments, 試験, 新着) end in
-          a chevron and the class card has none, as iOS's CardLink; the
-          reverse means the old layout.
+          新着 opens in place, its rows end in a chevron and すべて既読 stands
+          in its head; the class card has no chevron, as iOS's CardLink.
     observe: The 今日 and 設定 tabs on the device or emulator.
     expected: |
-      Four destinations with 設定 last, a turning three-card stack that
-      yields to the list at its ends, swipeable assignment rows below, hidden
+      Four destinations with 設定 last, swipeable assignment rows, hidden
       rows that open and restore from their menu, and chevrons only on rows.
     why_manual: |
       Gesture hand-off and haptics need a running Compose app; the data is

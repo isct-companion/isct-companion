@@ -37,6 +37,10 @@ internal fun SettingsPageScreen(page: SettingsPage) {
             BackupPage { navigator.open(SettingsPage.CloudBackups) }
         }
         SettingsPage.CloudBackups -> SettingsFrame(t("settings.backup.cloudBackups"), back) { CloudBackupsPage() }
+        SettingsPage.Language -> SettingsFrame(t("common.language"), back) { LanguagePage() }
+        SettingsPage.Web -> SettingsFrame(t("common.web"), back) { WebSettingsPage { navigator.open(SettingsPage.SiteStyles) } }
+        SettingsPage.Widgets -> SettingsFrame(t("widget.title"), back) { WidgetsPage() }
+        SettingsPage.ResetChoices -> SettingsFrame(t("settings.reset.group"), back) { ResetChoicesPage { navigator.open(it) } }
         SettingsPage.SiteStyles -> SettingsFrame(t("settings.siteStyles.title"), back) {
             SiteStylesPage { navigator.open(SettingsPage.SiteStyle(it)) }
         }

@@ -62,11 +62,15 @@ internal sealed interface SettingsPage {
     @Serializable data object DataUpdates : SettingsPage
     @Serializable data object Backup : SettingsPage
     @Serializable data object CloudBackups : SettingsPage
+    @Serializable data object Language : SettingsPage
+    @Serializable data object Web : SettingsPage
     @Serializable data object SiteStyles : SettingsPage
     /** One school site of [SiteStyles]. */
     @Serializable data class SiteStyle(val site: SchoolSite) : SettingsPage
     /** このアプリについて. */
     @Serializable data object About : SettingsPage
     @Serializable data class AboutDetail(val page: AboutSubPage) : SettingsPage
+    @Serializable data object Widgets : SettingsPage
+    @Serializable data object ResetChoices : SettingsPage
     @Serializable data class Reset(val kind: ResetKind) : SettingsPage
 }
