@@ -1,14 +1,12 @@
 package app.isctcompanion.features.schoolstatus
 
-import app.isctcompanion.design.LocalReducedMotion
-import app.isctcompanion.design.Motion
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.rounded.CloudDone
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,21 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +44,6 @@ import app.isctcompanion.core.Held
 import app.isctcompanion.core.SyncPriority
 import app.isctcompanion.core.SyncSnapshot
 import app.isctcompanion.core.SyncWork
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /* Words for Core's sync snapshot (`plan`). Core decides what runs, what
@@ -102,55 +95,42 @@ fun SyncIndicatorView(indicator: SyncIndicator) {
     }
 }
 
-/** The indicator beside the page title, as a button that opens the
- * connection sheet. When work the person started finishes cleanly, a check
- * shows in its place for a moment. */
+/** How the school's data stands, always in view: the work under way or what
+ * waits, else a check. Opens the connection sheet. */
+@Composable
+fun SyncStatusButton(modifier: Modifier = Modifier) {
+    val snapshot = LocalModel.current.sync.snapshot ?: return
+    var open by rememberSaveable { mutableStateOf(false) }
+    val line = snapshot.line
+    Box(
+        modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button) { open = true }
+            .semantics { contentDescription = line },
+        contentAlignment = Alignment.Center,
+    ) {
+        val indicator = snapshot.indicator
+        if (indicator != null) SyncIndicatorView(indicator)
+        else Icon(Icons.Rounded.CloudDone, null, tint = Theme.colors.muted, modifier = Modifier.size(20.dp))
+    }
+    if (open) ConnectionSheet { open = false }
+}
+
+/** Each school source with its last update, then what runs now. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SyncRingButton() {
-    val model = LocalModel.current
-    var sheet by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    val snapshot = model.sync.snapshot
-    val nowBusy = snapshot?.attention?.busy == true
-    LaunchedEffect(nowBusy) {
-        val finished = busy && !nowBusy && snapshot?.indicator == null
-        busy = nowBusy
-        if (!finished) return@LaunchedEffect
-        done = true
-        delay(1_600)
-        done = false
-    }
-    val indicator = snapshot?.indicator
-    if (snapshot != null && indicator != null) {
-        IconButton(onClick = { sheet = true }, modifier = Modifier.semantics { contentDescription = snapshot.line }) {
-            SyncIndicatorView(indicator)
-        }
-    } else {
-        val reduced = LocalReducedMotion.current
-        AnimatedVisibility(
-            done,
-            enter = if (reduced) fadeIn(Motion.fast()) else scaleIn(Motion.baseSpring()) + fadeIn(Motion.base()),
-            exit = if (reduced) fadeOut(Motion.fast()) else scaleOut(Motion.baseSpring()) + fadeOut(Motion.base()),
+private fun ConnectionSheet(dismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss, containerColor = Theme.colors.bg) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter).padding(bottom = Theme.space10),
+            verticalArrangement = Arrangement.spacedBy(Theme.space4),
         ) {
-            Box(Modifier.size(48.dp).semantics { contentDescription = t("syncStatus.updated") }, Alignment.Center) {
-                Icon(Icons.Rounded.CheckCircle, null, tint = Theme.colors.ok)
-            }
-        }
-    }
-    if (sheet) {
-        ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = Theme.colors.bg) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter).padding(bottom = Theme.space10),
-                verticalArrangement = Arrangement.spacedBy(Theme.space4),
-            ) {
-                Text(
-                    t("common.schoolConnection"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    color = Theme.colors.ink, modifier = Modifier.padding(horizontal = Theme.space8),
-                )
-                SyncSections()
-            }
+            Text(
+                t("common.schoolConnection"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                color = Theme.colors.ink, modifier = Modifier.padding(horizontal = Theme.space8),
+            )
+            SyncSections()
         }
     }
 }

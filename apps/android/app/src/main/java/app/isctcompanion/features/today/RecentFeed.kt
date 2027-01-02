@@ -17,7 +17,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -67,7 +66,6 @@ internal fun RecentFeed(first: List<RecentItem>, more: List<RecentItem>) {
 @Composable
 internal fun RecentLabel() {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.weight(1f)) { SectionLabel(t("today.new")) }
         TextButton(
@@ -113,7 +111,6 @@ private fun RecentRow(
 ) {
     val navigator = LocalNavigator.current
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),

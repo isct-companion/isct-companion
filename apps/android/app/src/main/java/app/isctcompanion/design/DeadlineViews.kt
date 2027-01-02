@@ -44,10 +44,11 @@ import java.time.Instant
 import app.isctcompanion.shared.LaunchedAt
 
 /** Deadline chip: one per row, coloured by Core's tone. [fill] replaces the
- * tone's soft fill on a card already tinted with it, where it would vanish. */
+ * tone's soft fill on a card already tinted with it, where it would vanish.
+ * A [quiet] one is plain text until the deadline is near. */
 @Composable
-fun DeadlineChip(item: DeadlineItem, fill: Color? = null) {
-    AssignmentDeadlineTag(item.deadline, item.state, item.finished, item.grade, fill)
+fun DeadlineChip(item: DeadlineItem, fill: Color? = null, quiet: Boolean = false) {
+    AssignmentDeadlineTag(item.deadline, item.state, item.finished, item.grade, fill, quiet)
 }
 
 @Composable
@@ -57,6 +58,7 @@ fun AssignmentDeadlineTag(
     finished: Boolean,
     grade: String?,
     fill: Color? = null,
+    quiet: Boolean = false,
 ) {
     val model = LocalModel.current
     var visible by remember { mutableStateOf(false) }
@@ -65,13 +67,14 @@ fun AssignmentDeadlineTag(
         current?.let { model.assignments.countdown(it.at) }?.let { current = it }
     }
     val (ink, soft) = toneColors(current?.countdownTone, finished)
+    val plain = quiet && !finished && (current == null || current?.countdownTone == CountdownTone.NORMAL)
     Tag(
         when {
             state == AssignmentState.DONE -> t("common.done")
             finished -> grade ?: t("common.submitted")
             else -> current?.let(Format::countdown) ?: t("common.noDeadline")
         },
-        color = ink, soft = fill ?: soft,
+        color = ink, soft = if (plain) Color.Transparent else fill ?: soft,
         modifier = Modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
     )
 }

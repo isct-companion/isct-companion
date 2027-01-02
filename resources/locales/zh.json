@@ -1759,5 +1759,12 @@
   "today.notices": "公告",
   "today.noNotices": "暂无新公告",
   "today.goToDate": "跳到某一天",
-  "today.backToThisWeek": "回到本周"
+  "today.backToThisWeek": "回到本周",
+  "toolbar.map": "地图",
+  "toolbar.print": "打印",
+  "toolbar.wifi": "Wi-Fi",
+  "toolbar.code": "验证码",
+  "toolbar.show": "显示全部工具",
+  "toolbar.hide": "收起工具",
+  "toolbar.pinHint": "点按可固定到顶栏，最多 {{count}} 个"
 }

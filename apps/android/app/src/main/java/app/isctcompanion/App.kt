@@ -1,5 +1,6 @@
 package app.isctcompanion
 
+import app.isctcompanion.features.tools.PinnedTools
 import app.isctcompanion.features.print.preparePrintShareDirectory
 import app.isctcompanion.design.reducedMotion
 import app.isctcompanion.design.LocalReducedMotion
@@ -40,6 +41,7 @@ class IsctApplication : Application() {
         super.onCreate()
         Localizer.attach(this)
         Guide.attach(this)
+        PinnedTools.attach(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = model.foreground(true)
             override fun onStop(owner: LifecycleOwner) = model.foreground(false)

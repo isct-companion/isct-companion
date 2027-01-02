@@ -1759,5 +1759,12 @@
   "today.notices": "Notices",
   "today.noNotices": "No new notices",
   "today.goToDate": "Go to a date",
-  "today.backToThisWeek": "Back to this week"
+  "today.backToThisWeek": "Back to this week",
+  "toolbar.map": "Map",
+  "toolbar.print": "Print",
+  "toolbar.wifi": "Wi-Fi",
+  "toolbar.code": "Code",
+  "toolbar.show": "Show all tools",
+  "toolbar.hide": "Hide the tools",
+  "toolbar.pinHint": "Tap to keep up to {{count}} in the bar"
 }

@@ -1759,5 +1759,12 @@
   "today.notices": "お知らせ",
   "today.noNotices": "新しいお知らせはありません",
   "today.goToDate": "日付を選んで移動",
-  "today.backToThisWeek": "今週に戻る"
+  "today.backToThisWeek": "今週に戻る",
+  "toolbar.map": "地図",
+  "toolbar.print": "印刷",
+  "toolbar.wifi": "Wi-Fi",
+  "toolbar.code": "認証コード",
+  "toolbar.show": "すべてのツールを表示",
+  "toolbar.hide": "ツールを閉じる",
+  "toolbar.pinHint": "タップして {{count}} 個までバーに固定"
 }

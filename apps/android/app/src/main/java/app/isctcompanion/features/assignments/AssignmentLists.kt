@@ -142,7 +142,7 @@ internal fun LazyListScope.assignmentGroup(
             )
             Column(Modifier.clip(shape).background(Theme.colors.surface)) {
                 if (index > 0) RowDivider()
-                if (restores) RestoreRow(row, now) else SwipeRow(row, now)
+                if (restores) RestoreRow(row, now) else SwipeRow(row) { DeadlineRow(row, now) }
             }
         }
     }
@@ -152,7 +152,7 @@ internal fun LazyListScope.assignmentGroup(
  * Core's refreshed board moves it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeRow(item: DeadlineItem, now: Instant) {
+internal fun SwipeRow(item: DeadlineItem, content: @Composable () -> Unit) {
     val model = LocalModel.current
     val haptics = LocalHapticFeedback.current
     // Row swipes leave the left 20 dp to the system back gesture (slotledger `approach/mobile-gestures`).
@@ -191,7 +191,7 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
         },
     ) {
         Box(Modifier.background(Theme.colors.surface)) {
-            DeadlineLink(item) { DeadlineRow(item, now) }
+            DeadlineLink(item) { content() }
         }
     }
 }
