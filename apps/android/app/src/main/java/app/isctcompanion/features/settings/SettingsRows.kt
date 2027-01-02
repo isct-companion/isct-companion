@@ -59,13 +59,20 @@ internal fun SwitchRow(
 
 /** A labelled choice that opens a menu of `options`, the Form picker row. */
 @Composable
-internal fun <T> PickerRow(title: String, selected: T, options: List<Pair<T, String>>, icon: ImageVector? = null, choose: (T) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+internal fun <T> PickerRow(
+    title: String,
+    selected: T,
+    options: List<Pair<T, String>>,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    choose: (T) -> Unit,
+) {
+    var menu by remember(enabled) { mutableStateOf(false) }
     Box {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Theme.rowGap),
-            modifier = Modifier.fillMaxWidth().clickable { menu = true }.padding(horizontal = Theme.rowX, vertical = Theme.rowY),
+            modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { menu = true }.padding(horizontal = Theme.rowX, vertical = Theme.rowY),
         ) {
             icon?.let { SettingsIcon(it) }
             Text(title, color = Theme.colors.ink)
@@ -77,6 +84,7 @@ internal fun <T> PickerRow(title: String, selected: T, options: List<Pair<T, Str
                 DropdownMenuItem(
                     text = { Text(label) },
                     trailingIcon = { if (value == selected) Icon(Icons.Rounded.Check, null, tint = Theme.colors.accent) },
+                    enabled = enabled,
                     onClick = {
                         menu = false
                         if (value != selected) choose(value)

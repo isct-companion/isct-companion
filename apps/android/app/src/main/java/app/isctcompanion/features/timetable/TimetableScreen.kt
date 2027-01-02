@@ -99,7 +99,7 @@ fun TimetableScreen() {
     val week = model.timetable.weeks[monday]
     val axis = week?.axis ?: model.timetable.lastAxis
     var picker by remember { mutableStateOf(false) }
-    var eventForm by remember { mutableStateOf<EventRequest?>(null) }
+    var eventForm by rememberSaveable { mutableStateOf<EventRequest?>(null) }
     // A day to bring into view once its week is read: today, or a date a
     // link opened.
     var focus by remember { mutableStateOf<LocalDate?>(null) }

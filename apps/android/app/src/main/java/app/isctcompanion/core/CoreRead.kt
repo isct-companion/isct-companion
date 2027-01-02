@@ -59,18 +59,21 @@ class CoreRead<T> internal constructor() {
  * about: another subject starts from nothing, and the answer to the former one
  * is dropped. A change of [follows] alone asks again and keeps the value
  * meanwhile, as results do while more of a search is typed. Nothing is read
- * until [enabled]. */
+ * until [enabled]. Remote reads set [followsWorkspace] to false and name
+ * the changes that affect them in [follows]. */
 @Composable
 fun <T> rememberCoreRead(
     vararg subject: Any?,
     follows: Any? = null,
     enabled: Boolean = true,
+    followsWorkspace: Boolean = true,
     read: suspend (AppModel) -> T,
 ): CoreRead<T> {
     val model = LocalModel.current
     val state = remember(*subject) { CoreRead<T>() }
     val latestRead by rememberUpdatedState(read)
-    LaunchedEffect(state, follows, enabled, model.contentRevision, state.attempt) {
+    val revision = if (followsWorkspace) model.contentRevision else null
+    LaunchedEffect(state, follows, enabled, revision, state.attempt) {
         if (enabled) state.load { latestRead(model) }
     }
     return state

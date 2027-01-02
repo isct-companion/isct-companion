@@ -129,6 +129,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(files(coreAar))
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     // Versioned from Cargo.lock above.

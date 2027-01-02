@@ -1,8 +1,6 @@
 package app.isctcompanion.features.settings
 
 import androidx.compose.runtime.saveable.rememberSaveable
-import app.isctcompanion.core.resultOf
-import app.isctcompanion.design.errorText
 import app.isctcompanion.core.rememberCoreRead
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
@@ -22,11 +20,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,8 +30,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ProcessLifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import app.isctcompanion.LocalModel
 import app.isctcompanion.core.ResetRequest
 import app.isctcompanion.design.Card
@@ -44,7 +38,7 @@ import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import kotlinx.coroutines.launch
+import java.util.UUID
 
 /** Core's two reset scopes, as the pages that confirm them. */
 internal enum class ResetKind { SchoolCaches, Everything }
@@ -58,20 +52,19 @@ private val SCHOOL_CACHES = listOf("settings.reset.item.schoolData", "settings.r
  * estimate of the space freed; a full reset needs the acknowledgement and a
  * confirmation dialog. Core decides what each scope removes. */
 @Composable
-internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> Unit) {
+internal fun ResetPage(kind: ResetKind, done: () -> Unit) {
     val model = LocalModel.current
     val context = LocalContext.current
-    // Not the page's scope: switching tabs drops the page, and a reset or
-    // restore must not be cancelled halfway.
-    val scope = ProcessLifecycleOwner.get().lifecycleScope
+    val page = rememberSaveable { UUID.randomUUID().toString() }
+    val resetting = model.reset.busy
+    val failure = model.reset.failureFor(page)
+    LaunchedEffect(model.reset.completedPage) {
+        if (model.reset.completedPage == page) done()
+    }
     val everything = kind == ResetKind.Everything
     var signOutWeb by rememberSaveable { mutableStateOf(false) }
     var deleteDownloads by rememberSaveable { mutableStateOf(false) }
     var acknowledged by rememberSaveable { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    var resetting by remember { mutableStateOf(false) }
-    LaunchedEffect(resetting) { onBusy(resetting) }
-    DisposableEffect(Unit) { onDispose { onBusy(false) } }
     // Read before the reset, which stops cloud sync.
     val cloudOn = model.backup.state?.providers.orEmpty().filter { it.enabled }.map { it.provider }
     var restore by rememberSaveable { mutableStateOf(true) }
@@ -95,24 +88,9 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
             listOfNotNull("settings.reset.item.webSession".takeIf { !signOutWeb }, "settings.reset.item.downloads".takeIf { !deleteDownloads })
     }
     val confirmLabel = t(if (everything) "settings.reset.full.confirm" else "settings.reset.caches.confirm")
-    fun reset() = scope.launch {
-        val restoring = if (everything && restore) cloudOn else emptyList()
-        failure = null
-        resetting = true
-        val message = try {
-            model.reset(if (everything) ResetRequest.Everything else ResetRequest.SchoolCaches(signOutWeb, deleteDownloads))
-            if (restoring.isEmpty() || resultOf { model.backup.restoreAfterReset(restoring) }.isSuccess) {
-                t(if (everything) "settings.reset.full.done" else "settings.reset.caches.done")
-            } else {
-                t("settings.reset.full.restoreFailed")
-            }
-        } catch (error: Exception) {
-            failure = errorText(error).ifEmpty { t("settings.reset.failed") }
-            resetting = false
-            return@launch
-        }
-        model.notices.show(message)
-        if (resetting) done()
+    fun reset() {
+        val request = if (everything) ResetRequest.Everything else ResetRequest.SchoolCaches(signOutWeb, deleteDownloads)
+        model.reset.start(page, request, if (everything && restore) cloudOn else emptyList())
     }
 
     Page {

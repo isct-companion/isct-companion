@@ -171,7 +171,6 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     upload?.let { (form, choices) ->
         UploadSheet(form, choices, dismiss = { upload = null }) {
             upload = null
-            model.notices.show(t("examShare.upload.uploaded"))
             scope.launch { load() }
         }
     }

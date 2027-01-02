@@ -24,6 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,10 +49,18 @@ import kotlinx.coroutines.launch
 /** What a weekly event's form opens on: a new event from a long press on an
  * empty cell (that day and its periods), or the stored event a long press on
  * its block names. */
-internal sealed interface EventRequest {
+internal sealed interface EventRequest : java.io.Serializable {
     class New(val day: LocalDate, val periods: ByteArray) : EventRequest
     class Stored(val id: String) : EventRequest
 }
+
+// Preserve the version the person edited. Reading it again after rotating
+// could silently accept an intervening change from another device.
+private val editedEventSaver = listSaver<EditedRow?, String>(
+    save = { row -> row?.let { listOf(it.id, it.version) }.orEmpty() },
+    restore = { EditedRow(it[0], it[1]) },
+)
+private val weekdaysSaver = listSaver<Set<Int>, Int>(save = { it.toList() }, restore = { it.toSet() })
 
 /** A weekly event's form, laid out as the desktop's event editor: title,
  * room, the weekdays it repeats on and its times. Core gives what it opens
@@ -61,14 +71,14 @@ internal sealed interface EventRequest {
 internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    var term by remember { mutableStateOf<String?>(null) }
+    var term by rememberSaveable { mutableStateOf<String?>(null) }
     // The stored event and its colour, kept when it is saved again.
-    var editing by remember { mutableStateOf<EditedRow?>(null) }
-    var color by remember { mutableStateOf<String?>(null) }
-    var title by remember { mutableStateOf("") }
-    var room by remember { mutableStateOf("") }
-    var days by remember { mutableStateOf(emptySet<Int>()) }
-    var ready by remember { mutableStateOf(false) }
+    var editing by rememberSaveable(stateSaver = editedEventSaver) { mutableStateOf<EditedRow?>(null) }
+    var color by rememberSaveable { mutableStateOf<String?>(null) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var room by rememberSaveable { mutableStateOf("") }
+    var days by rememberSaveable(stateSaver = weekdaysSaver) { mutableStateOf(emptySet<Int>()) }
+    var ready by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     suspend fun attempt(work: suspend () -> Unit) {
@@ -90,9 +100,11 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
         }
         busy = false
     }
-    var start by remember { mutableStateOf(LocalTime.MIDNIGHT) }
-    var end by remember { mutableStateOf(LocalTime.MIDNIGHT) }
-    LaunchedEffect(request) {
+    var start by rememberSaveable { mutableStateOf(LocalTime.MIDNIGHT) }
+    var end by rememberSaveable { mutableStateOf(LocalTime.MIDNIGHT) }
+    var retry by remember { mutableStateOf(0) }
+    LaunchedEffect(request, retry) {
+        if (ready) return@LaunchedEffect
         attempt {
             when (request) {
                 is EventRequest.New -> {
@@ -118,12 +130,13 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
         }
     }
     // Core says whether the form can be saved, as saving judges it.
-    var check by remember { mutableStateOf<EventCheck?>(null) }
+    var check by remember(ready, title, days, start, end, retry) { mutableStateOf<EventCheck?>(null) }
     // A whole minute prints as Core stores it, `HH:mm`.
-    LaunchedEffect(ready, title, days, start, end) {
+    LaunchedEffect(ready, title, days, start, end, retry) {
         if (ready) attempt { check = model.timetable.eventCheck(title, days.sorted(), start.toString(), end.toString()) }
     }
-    val canSave = ready && !busy && term != null && check != null && check?.problem == null
+    val editable = ready && !busy
+    val canSave = editable && term != null && check != null && check?.problem == null
     AlertDialog(
         // Not while saving: the answer would land on a closed form.
         onDismissRequest = { if (!busy) dismiss() },
@@ -132,21 +145,26 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
                 OutlinedTextField(
-                    title, { title = it }, enabled = ready, singleLine = true,
+                    title, { title = it }, enabled = editable, singleLine = true,
                     label = { Text(t("courses.title")) }, modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    room, { room = it }, enabled = ready, singleLine = true,
+                    room, { room = it }, enabled = editable, singleLine = true,
                     label = { Text(t("common.room")) }, modifier = Modifier.fillMaxWidth(),
                 )
                 Text(t("courses.everyWeekOn"), style = MaterialTheme.typography.labelLarge, color = Theme.colors.muted)
-                WeekdayToggles(days, ready) { days = it }
+                WeekdayToggles(days, editable) { days = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
-                    TimeField(t("courses.starts"), start, Modifier.weight(1f), enabled = ready) { start = it }
-                    TimeField(t("courses.ends"), end, Modifier.weight(1f), enabled = ready) { end = it }
+                    TimeField(t("courses.starts"), start, Modifier.weight(1f), enabled = editable) { start = it }
+                    TimeField(t("courses.ends"), end, Modifier.weight(1f), enabled = editable) { end = it }
                 }
                 if (ready && check?.problem == EventProblem.ORDER) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
-                failure?.let { Text(it, color = Theme.colors.danger) }
+                failure?.let {
+                    Text(it, color = Theme.colors.danger)
+                    if (!ready || check == null) {
+                        TextButton(onClick = { retry++ }) { Text(t("common.retry")) }
+                    }
+                }
                 term?.let { Text(it.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
                 editing?.let { row ->
                     TextButton(

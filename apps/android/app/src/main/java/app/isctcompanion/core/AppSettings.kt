@@ -1,10 +1,12 @@
 package app.isctcompanion.core
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.isctcompanion.design.Format
 import java.time.LocalDate
 
-/** What the person changes in Settings, and what its pages read. Each change
- * names only its own field, so writes need no ordering. */
+/** What the person changes in Settings, and what its pages read. */
 class AppSettings internal constructor(private val core: CoreClient) {
     fun setLocale(language: String) = set(Preference.Locale(language))
     fun setContentLanguage(language: String) = set(Preference.ContentLanguage(language))
@@ -53,9 +55,17 @@ class AppSettings internal constructor(private val core: CoreClient) {
         return StudyProfile(view.admissionYear, view.studyEnrollments)
     }
 
-    /** Saves the cohort and degree history through the desktop's intent. */
-    suspend fun setStudyProfile(profile: StudyProfile) =
-        core.save(WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))
+    var pendingProfile by mutableStateOf<StudyProfile?>(null)
+        private set
+
+    /** The intent replaces the whole history. Keep the pickers locked across
+     * a page recreation until the write and the shared refresh have ended. */
+    fun setStudyProfile(profile: StudyProfile) {
+        if (pendingProfile != null) return
+        pendingProfile = profile
+        val write = core.change(WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))
+        write.invokeOnCompletion { pendingProfile = null }
+    }
 }
 
 /** What the app reminds of. */

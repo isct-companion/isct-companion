@@ -46,7 +46,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
     val exams = PastExams(core, context)
     val accounts = SchoolAccounts(core)
     val sync = SchoolSync(core)
-    val backup = CloudBackup(core) { notices.show(t("settings.backup.clockSkew")) }
+    val backup = CloudBackup(core, scope) { notices.show(t("settings.backup.clockSkew")) }
     val map = CampusMap(core)
     val matrix = MatrixScan(core)
     val printer = CampusPrinter(core)
@@ -214,6 +214,7 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
         if (active) {
             runCatching { session.resume() }
             sync.hint(Hint.Foreground)
+            backup.checkCredentialsOnReturn()
             wake.arm()
             refresh(force = true)
         } else {
@@ -271,12 +272,15 @@ class AppModel(private val context: Context, private val scope: CoroutineScope) 
     /** What [request] would remove now. */
     suspend fun resetPreview(request: ResetRequest): ResetSummary = core.call { it.resetPreview(request) }
 
-    /** Clears what [request] names. Core decides what each scope removes and
-     * announces the change, which re-reads every screen. */
-    suspend fun reset(request: ResetRequest) {
+    /** One reset includes the optional cloud pull. The page can be recreated
+     * during either step, so it only observes this process-owned operation. */
+    internal val reset = DeviceReset(scope, notices, ::clearDevice, backup::restoreAfterReset)
+
+    private suspend fun clearDevice(request: ResetRequest) {
         try {
             core.call { it.reset(request) }
         } finally {
+            if (request == ResetRequest.Everything) backup.credentialsChanged()
             timetable.clear()
         }
         accounts.refresh()

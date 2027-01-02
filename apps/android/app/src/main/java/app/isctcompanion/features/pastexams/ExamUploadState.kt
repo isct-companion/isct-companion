@@ -196,12 +196,16 @@ internal class ExamUploadState(
             try {
                 val document = model.exams.work()
                 withContext(Dispatchers.IO) { staging.deleteRecursively() }
+                model.notices.show(t("examShare.upload.uploaded"))
                 if (!left) uploaded(document)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 // A deliberate transfer cancellation leaves the form available.
-                if (!left && failure.sdkCode != ErrorCode.CANCELLED) error = errorText(failure)
+                if (failure.sdkCode != ErrorCode.CANCELLED) {
+                    val reason = errorText(failure)
+                    if (left) model.notices.show(reason) else error = reason
+                }
             } finally {
                 sending = false
                 if (left) withContext(Dispatchers.IO) { staging.deleteRecursively() }

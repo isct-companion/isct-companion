@@ -10,12 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.WebRouter
 
@@ -50,12 +46,11 @@ internal fun SettingsPageScreen(page: SettingsPage) {
         is SettingsPage.Reset -> {
             // A running reset holds the page, as on iOS: leaving would look
             // like it stopped while Core carries on.
-            var busy by remember { mutableStateOf(false) }
+            val busy = LocalModel.current.reset.busy
             BackHandler(busy) {}
-            DisposableEffect(Unit) { onDispose { navigator.resetBusy = false } }
             val title = if (page.kind == ResetKind.Everything) "settings.reset.full.title" else "settings.reset.caches.title"
             SettingsFrame(t(title), back = if (busy) null else back) {
-                ResetPage(page.kind, onBusy = { busy = it; navigator.resetBusy = it }, done = back)
+                ResetPage(page.kind, done = back)
             }
         }
     }

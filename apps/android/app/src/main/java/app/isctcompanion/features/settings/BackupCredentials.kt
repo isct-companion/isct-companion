@@ -39,6 +39,13 @@ import app.isctcompanion.design.rememberSecretReveal
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
 
+/** Both the account prompt and the backup controls show the same Drive file. */
+@Composable
+internal fun rememberCredentialBackup() = rememberCoreRead(
+    follows = LocalModel.current.backup.credentialRevision,
+    followsWorkspace = false,
+) { it.backup.credentialBackupState() }
+
 /** 登录凭据: school logins in an encrypted Google Drive file, the desktop's
  * credential sync. Core decides what a password does and keeps it only when
  * that succeeded; this shows the state Core reads back. */
@@ -47,7 +54,7 @@ internal fun BackupCredentials() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val length = remember { credentialPasswordLength() }
-    val reading = rememberCoreRead { it.backup.credentialBackupState() }
+    val reading = rememberCredentialBackup()
     val state = reading.value
     // Password fields show only while setting up, changing or restoring.
     var editing by remember { mutableStateOf(false) }
@@ -86,7 +93,6 @@ internal fun BackupCredentials() {
                     reset()
                     model.notices.show(t(done))
                 }
-                reading.readAgain()
             } finally {
                 busy = false
             }

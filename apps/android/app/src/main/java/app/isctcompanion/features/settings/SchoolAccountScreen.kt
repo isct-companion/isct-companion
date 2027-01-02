@@ -1,7 +1,7 @@
 package app.isctcompanion.features.settings
 
 import kotlinx.coroutines.CancellationException
-import app.isctcompanion.core.rememberCoreRead
+import app.isctcompanion.design.ReadFailure
 import app.isctcompanion.AppTab
 import app.isctcompanion.SettingsPage
 import app.isctcompanion.design.signInText
@@ -221,9 +221,11 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
  * they can follow to the next one, until that is set up. */
 @Composable
 private fun SyncPrompt(saved: Boolean, open: () -> Unit) {
-    val backup = rememberCoreRead { it.backup.credentialBackupState() }
-    val unsynced = !backup.loading && backup.value != CredentialBackupState.ON
-    if (saved && !unsynced) return
+    if (saved) {
+        val backup = rememberCredentialBackup()
+        ReadFailure(backup)
+        if (!backup.answered || backup.failure != null || backup.value == CredentialBackupState.ON) return
+    }
     Card(Modifier.padding(top = Theme.space4)) {
         if (saved) NavRow(t("syncPrompt.useElsewhere"), t("syncPrompt.noRetyping"), onClick = open)
         else NavRow(t("syncPrompt.used"), t("syncPrompt.bringOver"), onClick = open)

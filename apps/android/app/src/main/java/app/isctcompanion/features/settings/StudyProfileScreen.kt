@@ -1,16 +1,13 @@
 package app.isctcompanion.features.settings
 
-import app.isctcompanion.design.errorText
 import app.isctcompanion.core.AppSettings
-import kotlinx.coroutines.CancellationException
 import app.isctcompanion.design.ReadFailure
 import app.isctcompanion.core.rememberCoreRead
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
@@ -22,7 +19,6 @@ import app.isctcompanion.design.Format
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import kotlinx.coroutines.launch
 
 /** 学習プロフィール: department, admission year and degree programme, the
  * desktop's Study settings. The department is `settings.departmentId`; the
@@ -31,17 +27,16 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun StudyProfilePage() {
     val model = LocalModel.current
-    val scope = rememberCoroutineScope()
     val departments = rememberCoreRead { it.settings.departments() }
     val currentYear = rememberCoreRead { it.settings.academicYear(Format.today()) }
-    val reading = rememberCoreRead { it.settings.studyProfile() }
-    val stored = reading.value
-    // A choice stays until it is stored: what is read meanwhile does not take
-    // its place. A programme picked before the year waits for it.
-    var choice by remember { mutableStateOf<StudyChoice?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val year = choice?.year ?: stored?.admissionYear.takeIf { choice == null }
-    val stage = choice?.stage ?: stored?.enrollments?.lastOrNull()?.stage ?: StudyStage.UNKNOWN
+    val pending = model.settings.pendingProfile
+    val reading = rememberCoreRead(pending, enabled = pending == null) { it.settings.studyProfile() }
+    val stored = pending ?: reading.value
+    val editable = pending == null && stored != null && reading.failure == null
+    // A programme chosen before a year has no admission term yet.
+    var pendingStage by rememberSaveable { mutableStateOf<StudyStage?>(null) }
+    val year = stored?.admissionYear
+    val stage = pendingStage ?: stored?.enrollments?.lastOrNull()?.stage ?: StudyStage.UNKNOWN
 
     // Core stores only ids of its department table, so the stored id is a
     // picker value as it is.
@@ -60,9 +55,10 @@ internal fun StudyProfilePage() {
      * latest enrollment's stage, and enrollments without a term start in the
      * admission year's 1Q. */
     fun choose(chosenYear: Int?, chosenStage: StudyStage) {
-        choice = StudyChoice(chosenYear, chosenStage)
-        error = null
-        val enrollments = stored?.enrollments.orEmpty().toMutableList()
+        // A failed or pending read is never an empty profile.
+        val profile = reading.value ?: return
+        if (reading.failure != null || model.settings.pendingProfile != null) return
+        val enrollments = profile.enrollments.toMutableList()
         if (enrollments.isEmpty()) {
             if (chosenStage != StudyStage.UNKNOWN) enrollments.add(StudyEnrollment(chosenStage, StudyEntryKind.UNKNOWN, null, ""))
         } else {
@@ -70,41 +66,36 @@ internal fun StudyProfilePage() {
         }
         if (enrollments.any { it.admittedTerm.isEmpty() }) {
             if (chosenYear == null) {
-                error = t("settings.studyProfile.chooseAnAdmissionYear")
+                pendingStage = chosenStage
                 return
             }
             enrollments.replaceAll { if (it.admittedTerm.isEmpty()) it.copy(admittedTerm = "$chosenYear-1Q") else it }
         }
         enrollments.sortBy { it.admittedTerm }
-        val profile = AppSettings.StudyProfile(chosenYear, enrollments)
-        scope.launch {
-            try {
-                model.settings.setStudyProfile(profile)
-            } catch (left: CancellationException) {
-                throw left
-            } catch (failure: Exception) {
-                error = errorText(failure)
-            }
-            choice = null
-        }
+        pendingStage = null
+        model.settings.setStudyProfile(AppSettings.StudyProfile(chosenYear, enrollments))
     }
 
     Page {
         ReadFailure(reading, departments, currentYear)
         Card {
-            PickerRow(t("settings.main.department"), departmentId, departmentOptions) { id ->
+            PickerRow(
+                t("settings.main.department"), departmentId, departmentOptions,
+                enabled = departments.answered && departments.failure == null,
+            ) { id ->
                 model.settings.setDepartment(id.ifEmpty { null })
             }
             RowDivider(inset = Theme.rowX)
             PickerRow(
                 t("settings.main.admissionYear"), year,
                 listOf<Pair<Int?, String>>(null to t("settings.studyProfile.notSet")) + years.map { it to t("settings.main.enteredYear", "year" to it) },
+                enabled = editable,
             ) { choose(it, stage) }
             RowDivider(inset = Theme.rowX)
-            PickerRow(t("settings.main.degreeStage"), stage, stages) { choose(year, it) }
+            PickerRow(t("settings.main.degreeStage"), stage, stages, enabled = editable) { choose(year, it) }
         }
-        error?.let { Footer(it, Theme.colors.danger) }
-            ?: Footer(t("settings.main.usedForCourseSuggestionsAnd"))
+        if (pendingStage != null) Footer(t("settings.studyProfile.chooseAnAdmissionYear"), Theme.colors.danger)
+        else Footer(t("settings.main.usedForCourseSuggestionsAnd"))
         // What counts as an exam is about one's studies, not reminders: it
         // decides Today's upcoming exams too (as on desktop and iOS).
         Card(Modifier.padding(top = Theme.space4)) {
@@ -115,5 +106,3 @@ internal fun StudyProfilePage() {
         }
     }
 }
-
-private data class StudyChoice(val year: Int?, val stage: StudyStage)

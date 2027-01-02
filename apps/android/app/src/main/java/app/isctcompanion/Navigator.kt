@@ -17,9 +17,6 @@ class Navigator internal constructor(private val controller: NavHostController) 
     /** A day the timetable brings into view once it is open. */
     var timetableDate by mutableStateOf<String?>(null)
 
-    /** A running reset holds navigation until it finishes. */
-    internal var resetBusy by mutableStateOf(false)
-
     /** Pushes a page onto the current tab's stack. */
     fun open(route: Any) = controller.navigate(route)
 

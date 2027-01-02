@@ -130,12 +130,12 @@ private fun currentTab(controller: NavHostController): AppTab {
  * site's start page. */
 @Composable
 private fun rememberTabSelection(navigator: Navigator, current: AppTab): (AppTab) -> Unit {
-    val web = LocalModel.current.web
+    val model = LocalModel.current
     return select@{ tab ->
-        if (navigator.resetBusy) return@select
+        if (model.reset.busy) return@select
         if (tab != current) return@select navigator.openTab(tab)
         navigator.returnToStart(tab)
-        if (tab == AppTab.Web) web.goHome(web.tabSite)
+        if (tab == AppTab.Web) model.web.goHome(model.web.tabSite)
     }
 }
 
