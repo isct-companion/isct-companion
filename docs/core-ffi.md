@@ -73,7 +73,10 @@ its own type: `commit` a `WorkspaceCommit`, `scheduleQuery` a
 `ScheduleSnapshot`. Core owns the work from the moment the call reaches it, so
 the work outlives the wait. What a shell only tells Core (`suspend`, `resume`,
 `syncHint`, the school page's Back, Forward and Reload) is synchronous, reaches
-Core in call order and answers nothing; its outcome arrives as an event. `commit`
+Core in call order and answers nothing. The planner sees a network hint before
+a subsequent deadline callback. `wakeDirective` returns the last published plan,
+and the next evaluation can still publish a newer revision. WebView navigation
+and the cloud pass on resume run separately from this dispatch. `commit`
 takes one intent and answers the changes it made and the commit `seq`; a save of
 a row the shell showed carries that row's `rev`, which Core checks;
 `scheduleQuery` results carry the `seq` they were read at.
@@ -125,8 +128,10 @@ one): when it fires it calls `deadlineReached` with the directive's revision.
 There is no periodic wake. Out of front the shell asks its OS for background
 opportunities at the directive's `background` times, network and local work
 apart, and runs each through `beginBackgroundOpportunity` (cancel it or call
-`endBackgroundOpportunity` when the OS takes the time back). The OS decides
-whether and how late an opportunity comes.
+`endBackgroundOpportunity` when the OS takes the time back). Give concurrent
+opportunities distinct IDs. The budget starts at the call, and expiration also
+applies while the worker is waiting to start. The OS decides whether and how
+late an opportunity comes.
 
 ## Contract generation and errors
 

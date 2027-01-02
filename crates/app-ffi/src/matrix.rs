@@ -123,9 +123,8 @@ impl From<MatrixCameraSnapshot> for MatrixCameraState {
     }
 }
 
-/// One camera session. Its OCR consumer runs on its own thread from
-/// `begin_matrix_camera` until the session completes or stops; dropping the
-/// object stops it.
+/// A live scan runs on a blocking worker. Dropping the camera handle or
+/// shutting down the session stops it even if no more frames arrive.
 #[derive(uniffi::Object)]
 pub struct MatrixCameraSession {
     #[cfg(feature = "ocr")]
@@ -201,28 +200,33 @@ impl Drop for MatrixCameraSession {
 impl Session {
     /// Starts a live scan; the ten-second budget starts now.
     pub fn begin_matrix_camera(&self) -> Result<Arc<MatrixCameraSession>, SdkError> {
+        self.inner.check_open()?;
         #[cfg(feature = "ocr")]
         {
             let driver = self.inner.matrix.clone();
             let id = driver.begin()?;
-            let consumer = (driver.clone(), id.clone());
             let (completed, result) = tokio::sync::watch::channel(None);
-            std::thread::Builder::new()
-                .name("matrix-ocr".into())
-                .spawn(move || {
-                    // Ends with the session: completion, stop or the deadline.
-                    let state = consumer
-                        .0
-                        .process(&consumer.1, |_| true)
-                        .map(Into::into)
-                        .map_err(SdkError::from);
-                    completed.send_replace(Some(state));
-                })
-                .map_err(|error| {
-                    driver.stop(&id);
-                    SdkError::new(ErrorCode::Internal, error)
-                })?;
-            Ok(Arc::new(MatrixCameraSession { driver, id, result }))
+            let camera = Arc::new(MatrixCameraSession { driver, id: id.clone(), result });
+            self.admit(
+                move |inner| async move {
+                    let driver = inner.matrix.clone();
+                    let scan = id.clone();
+                    let worker =
+                        on_a_blocking_thread(move || Ok(driver.process(&scan, |_| true)?.into()));
+                    tokio::pin!(worker);
+                    tokio::select! {
+                        result = &mut worker => result,
+                        _ = inner.closed.cancelled() => {
+                            inner.matrix.stop(&id);
+                            worker.await
+                        }
+                    }
+                },
+                move |ended| {
+                    completed.send_replace(Some(ended));
+                },
+            )?;
+            Ok(camera)
         }
         #[cfg(not(feature = "ocr"))]
         Err(unavailable("OCR backend"))

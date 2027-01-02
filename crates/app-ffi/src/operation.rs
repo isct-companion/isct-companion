@@ -121,37 +121,6 @@ impl Session {
             .await
     }
 
-    /// Queue a lifecycle command before spawning it. A lock taken inside
-    /// the task would order commands by their first poll, not their arrival.
-    pub(crate) fn queue_lifecycle<F, Fut>(&self, work: F) -> Result<(), SdkError>
-    where
-        F: FnOnce(Arc<Inner>) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), SdkError>> + Send + 'static,
-    {
-        let mut tail = self
-            .inner
-            .lifecycle_tail
-            .lock()
-            .map_err(|_| SdkError::closed())?;
-        let previous = tail.take();
-        let (finished, next) = oneshot::channel();
-        self.admit(
-            move |inner| async move {
-                if let Some(previous) = previous {
-                    let _ = previous.await;
-                }
-                inner.check_open()?;
-                work(inner).await
-            },
-            move |_| {
-                // An error or panic also releases the next command.
-                let _ = finished.send(());
-            },
-        )?;
-        *tail = Some(next);
-        Ok(())
-    }
-
     /// Starts `work` under an id of its own.
     pub(crate) fn start<F, Fut>(
         &self,
@@ -167,11 +136,15 @@ impl Session {
         let operation = Arc::new(Operation {
             id,
             receiver,
-            cancellation: CancellationToken::new(),
+            // The task keeps this child even if the shell drops its handle.
+            cancellation: if cancellable {
+                self.inner.closed.child_token()
+            } else {
+                CancellationToken::new()
+            },
             detached: CancellationToken::new(),
             cancellable,
         });
-        self.inner.keep_operation(&operation)?;
 
         let cancel = operation.cancellation.clone();
         self.admit(
@@ -185,7 +158,7 @@ impl Session {
 
     /// Takes `work` on unless the session is closed, and tells `done` how it
     /// ended, a panic included.
-    fn admit<T, F, Fut>(
+    pub(crate) fn admit<T, F, Fut>(
         &self,
         work: F,
         done: impl FnOnce(Result<T, SdkError>) + Send + 'static,

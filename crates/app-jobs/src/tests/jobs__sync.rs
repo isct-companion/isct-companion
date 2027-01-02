@@ -1296,6 +1296,7 @@ async fn wait_idle_waits_for_a_commit_in_progress() {
 #[test]
 fn a_repeated_presence_hint_does_not_evaluate_again() {
     let (engine, _store) = engine("repeated-presence");
+    let runtime = crate::runtime::CoreRuntime::new(engine.hints());
     // The driver takes the start's evaluation.
     assert!(std::mem::take(&mut engine.0.state.guard().evaluate));
     for (hint, evaluates) in [
@@ -1308,7 +1309,12 @@ fn a_repeated_presence_hint_does_not_evaluate_again() {
         (Hint::Resume, true),
         (Hint::Foreground, true),
     ] {
-        engine.hint(hint.clone());
+        // The shell can report the next fact before any worker runs.
+        match hint {
+            Hint::Suspend => runtime.suspend(),
+            Hint::Resume => runtime.resume(),
+            _ => engine.hint(hint.clone()),
+        }
         let asked = std::mem::take(&mut engine.0.state.guard().evaluate);
         assert_eq!(asked, evaluates, "{hint:?}");
     }
@@ -1665,6 +1671,7 @@ async fn a_suspended_engine_runs_only_what_its_opportunity_allows() {
     .unwrap()
     .unwrap()
     .revision;
+    assert!(!engine.deadline_reached(revision.wrapping_sub(1)));
     assert!(engine.deadline_reached(revision));
     let revision = tokio::time::timeout(
         std::time::Duration::from_secs(5),

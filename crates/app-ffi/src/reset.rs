@@ -51,35 +51,15 @@ impl Session {
     /// reset of the same kind runs joins it. A full reset first stops cloud
     /// sync; no cloud copy changes.
     pub async fn reset(&self, request: ResetRequest) -> Result<ResetSummary, SdkError> {
-        let inner = self.inner.clone();
-        if inner.tasks.is_closed() {
-            return Err(SdkError::closed());
-        }
-        let scope = ResetScope::from(request);
-        inner
-            .handle
-            .clone()
-            .spawn(
-                async move { Ok::<ResetSummary, SdkError>(inner.core.reset(scope).await?.into()) },
-            )
+        self.run(move |inner| async move { Ok(inner.core.reset(request.into()).await?.into()) })
             .await
-            .map_err(app_core::process::RuntimeTaskError::from)?
     }
 
     /// What `reset(request)` would remove now, for the confirmation screen.
     pub async fn reset_preview(&self, request: ResetRequest) -> Result<ResetSummary, SdkError> {
-        let inner = self.inner.clone();
-        if inner.tasks.is_closed() {
-            return Err(SdkError::closed());
-        }
-        let scope = ResetScope::from(request);
-        inner
-            .handle
-            .clone()
-            .spawn(async move {
-                Ok::<ResetSummary, SdkError>(inner.core.reset_preview(scope).await?.into())
-            })
-            .await
-            .map_err(app_core::process::RuntimeTaskError::from)?
+        self.run(
+            move |inner| async move { Ok(inner.core.reset_preview(request.into()).await?.into()) },
+        )
+        .await
     }
 }

@@ -374,32 +374,70 @@ async fn study_profile_and_teaching_calendar_cross_ffi_and_invalid_edits_roll_ba
 }
 
 #[tokio::test]
-async fn a_later_lifecycle_command_waits_for_a_slow_one_even_when_it_fails() {
-    use tokio::sync::oneshot;
+async fn expiration_before_the_first_poll_stops_only_the_named_opportunity() {
+    use std::time::Duration;
     let f = Fixture::new().await;
-    let (release, waiting) = oneshot::channel();
-    let (ran, mut next) = oneshot::channel();
+    // Hold the session's workers so the OS callback wins deterministically.
+    let mut release = Vec::new();
+    for _ in 0..f.session.inner.handle.metrics().num_workers() {
+        let (ready, waiting) = tokio::sync::oneshot::channel();
+        let (send, receive) = std::sync::mpsc::channel::<()>();
+        release.push(send);
+        f.session.inner.handle.spawn(async move {
+            ready.send(()).unwrap();
+            let _ = receive.recv_timeout(Duration::from_secs(5));
+        });
+        tokio::time::timeout(Duration::from_secs(3), waiting)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    let begin = || {
+        f.session
+            .begin_background_opportunity("local".into(), 60, false)
+    };
+    let operation = begin().unwrap();
+    assert!(refused(&begin(), ErrorCode::InvalidInput));
     f.session
-        .queue_lifecycle(move |_| async move {
-            waiting.await.unwrap();
-            Err(SdkError::new(ErrorCode::Callback, "first command failed"))
-        })
+        .end_background_opportunity("other".into())
         .unwrap();
+    assert!(!operation.cancellation.is_cancelled());
     f.session
-        .queue_lifecycle(move |_| async move {
-            ran.send(()).unwrap();
-            Ok(())
-        })
+        .end_background_opportunity("local".into())
         .unwrap();
+    assert!(operation.cancellation.is_cancelled());
+    drop(release);
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(3), operation.await_result())
+            .await
+            .unwrap()
+            .unwrap(),
+        OperationResult::BackgroundOpportunity { finished: false }
+    ));
+    // Once settled, the name is free and carries no stale cancellation.
+    let next = begin().unwrap();
+    assert!(!next.cancellation.is_cancelled());
+    f.finish().await;
+}
 
-    // An unrelated read is still served while the first command waits.
-    f.records(&[]).await;
-    assert!(matches!(next.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
-    release.send(()).unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(2), next)
-        .await
-        .unwrap()
+#[tokio::test]
+async fn shutdown_stops_cancellable_work_even_after_the_shell_dropped_its_handle() {
+    let f = Fixture::new().await;
+    let (stopped, observed) = tokio::sync::oneshot::channel();
+    let operation = f
+        .session
+        .start(true, move |_, _, cancel| async move {
+            cancel.cancelled().await;
+            stopped.send(()).unwrap();
+            Err(SdkError::new(ErrorCode::Cancelled, "told to stop"))
+        })
         .unwrap();
+    drop(operation);
+    f.session
+        .shutdown_with_timeout(std::time::Duration::from_secs(3))
+        .await
+        .unwrap();
+    observed.await.unwrap();
     f.finish().await;
 }
 
@@ -486,6 +524,20 @@ async fn shutdown_keeps_a_started_commit_across_a_timeout_and_then_closes() {
         ErrorCode::Stopped
     ));
     assert!(refused(&f.session.subscribe(), ErrorCode::Stopped));
+    assert!(refused(&f.session.app_update(), ErrorCode::Stopped));
+    assert!(refused(&f.session.set_app_update_aside("1.0.0".into()), ErrorCode::Stopped));
+    assert!(refused(&f.session.cancel_hand_in("old".into()), ErrorCode::Stopped));
+    assert!(refused(&f.session.begin_matrix_camera(), ErrorCode::Stopped));
+    assert!(refused(&f.session.suspend(), ErrorCode::Stopped));
+    assert!(refused(&f.session.resume(), ErrorCode::Stopped));
+    assert!(refused(&f.session.sync_hint(Hint::Background), ErrorCode::Stopped));
+    assert!(refused(&f.session.deadline_reached(0), ErrorCode::Stopped));
+    assert!(refused(&f.session.end_background_opportunity("old".into()), ErrorCode::Stopped));
+    assert!(refused(
+        &f.session.reset_preview(ResetRequest::Everything).await,
+        ErrorCode::Stopped
+    ));
+    assert!(refused(&f.session.reset(ResetRequest::Everything).await, ErrorCode::Stopped));
     f.finish().await;
 }
 #[tokio::test]
@@ -822,6 +874,22 @@ async fn shutdown_reports_native_failure_and_rejects_retained_browser_callbacks(
     drop(browser);
     f.finish().await;
 }
+#[cfg(feature = "ocr")]
+#[tokio::test]
+async fn closing_the_session_stops_a_camera_with_no_frames() {
+    let f = Fixture::new().await;
+    let camera = f.session.begin_matrix_camera().unwrap();
+    f.session
+        .shutdown_with_timeout(std::time::Duration::from_secs(3))
+        .await
+        .unwrap();
+    assert!(matches!(
+        futures_util::FutureExt::now_or_never(camera.completion()),
+        Some(Err(_))
+    ));
+    f.finish().await;
+}
+
 #[cfg(feature = "ocr")]
 #[tokio::test]
 async fn ocr_progress_correlates_to_the_operation_and_bad_images_leave_core_usable() {

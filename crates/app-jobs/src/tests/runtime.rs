@@ -56,7 +56,7 @@ async fn shutdown_is_final_and_idempotent() {
 
     runtime.shutdown().await;
     runtime.shutdown().await;
-    runtime.resume().await;
+    runtime.resume();
 
     assert_eq!(runtime.run(async { 42 }).await, Err(RuntimeTaskError::Stopped));
     runtime.shutdown().await;

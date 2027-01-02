@@ -20,7 +20,6 @@ use app_core::{
     sync, Core,
 };
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     sync::{atomic::AtomicU64, Arc, Mutex},
 };
@@ -167,9 +166,8 @@ async fn initialize(
         tasks: RuntimeTasks::default(),
         handle: Handle::current(),
         gate: Mutex::new(false),
-        lifecycle_tail: Mutex::new(None),
         next_operation: AtomicU64::new(1),
-        operations: Mutex::new(HashMap::new()),
+        opportunities: Mutex::default(),
         shutdown: tokio::sync::Mutex::new(false),
         closed: CancellationToken::new(),
         backup,
