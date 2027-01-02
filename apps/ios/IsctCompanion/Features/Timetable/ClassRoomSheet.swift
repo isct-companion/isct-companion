@@ -76,7 +76,6 @@ struct ClassRoomSheet: View {
             return answer
         }
     }
-    }
 
     /// `每次`, `每周五 第 7–8 节`, `仅这一次`
     private static func label(_ scope: RoomScope, _ slot: RoomSlot?) -> String {

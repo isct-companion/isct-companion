@@ -13,6 +13,7 @@ struct StudyProfileScreen: View {
     /// A choice stays until it is stored: what is read meanwhile does not take
     /// its place. A programme picked before the year waits for it.
     @State private var choice: Choice?
+    @State private var saving = false
     @State private var error: String?
 
     private struct Choice {
@@ -21,6 +22,7 @@ struct StudyProfileScreen: View {
     }
 
     private var stored: AppModel.StudyProfile? { reading.value }
+    private var editable: Bool { stored != nil && reading.failure == nil && !saving }
     private var year: Int32? { choice.map(\.year) ?? stored?.admissionYear }
     private var stage: StudyStage { choice?.stage ?? stored?.enrollments.last?.stage ?? .unknown }
 
@@ -44,13 +46,16 @@ struct StudyProfileScreen: View {
                             Text(department.name).tag(department.id)
                         }
                     }
+                    .disabled(departments.value == nil || departments.failure != nil)
                     Picker(t("settings.main.admissionYear"), selection: Binding(get: { year }, set: { choose(year: $0, stage: stage) })) {
                         Text(t("settings.studyProfile.notSet")).tag(Int32?.none)
                         ForEach(years, id: \.self) { Text(t("settings.main.enteredYear", ["year": String($0)])).tag(Int32?.some($0)) }
                     }
+                    .disabled(!editable)
                     Picker(t("settings.main.degreeStage"), selection: Binding(get: { stage }, set: { choose(year: year, stage: $0) })) {
                         ForEach(Self.stages, id: \.0) { Text($0.1).tag($0.0) }
                     }
+                    .disabled(!editable)
                 } footer: {
                     if let error {
                         Text(error).foregroundStyle(Theme.danger)
@@ -107,9 +112,10 @@ struct StudyProfileScreen: View {
     /// latest enrollment's stage, and enrollments without a term start in the
     /// admission year's 1Q.
     private func choose(year: Int32?, stage: StudyStage) {
+        guard editable, let stored else { return }
         choice = Choice(year: year, stage: stage)
         error = nil
-        var enrollments = stored?.enrollments ?? []
+        var enrollments = stored.enrollments
         if enrollments.isEmpty {
             if stage != .unknown {
                 enrollments.append(StudyEnrollment(stage: stage, entryKind: .unknown, entryGrade: nil, admittedTerm: ""))
@@ -128,7 +134,9 @@ struct StudyProfileScreen: View {
         }
         enrollments.sort { $0.admittedTerm < $1.admittedTerm }
         let profile = AppModel.StudyProfile(admissionYear: year, enrollments: enrollments)
+        saving = true
         Task {
+            defer { saving = false }
             do {
                 try await model.setStudyProfile(profile)
             } catch {
