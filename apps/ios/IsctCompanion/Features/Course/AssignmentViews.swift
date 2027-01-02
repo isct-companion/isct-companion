@@ -11,17 +11,19 @@ struct AssignmentRoute: Hashable {
 struct AssignmentScreen: View {
     let assignmentId: String
     @Environment(AppModel.self) private var model
-    @State private var assignment: AssignmentDetail?
-    /// Core had no assignment for this id.
-    @State private var missing = false
+    /// Core's answer is nil once there is no such assignment.
+    @State private var reading = CoreRead<AssignmentDetail?>()
     /// Its title above has scrolled away; the bar shows it then.
     @State private var titleAway = false
     /// Bumped by every pin or hide from the menu, for its tap.
     @State private var acted = 0
 
+    private var assignment: AssignmentDetail? { reading.value ?? nil }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.space7) {
+                ReadFailure(reading)
                 if let assignment {
                     NavigationLink(value: CourseRoute(id: assignment.courseId)) {
                         Text(assignment.courseTitle)
@@ -35,9 +37,9 @@ struct AssignmentScreen: View {
                         .titleScrolledAway($titleAway)
                     AssignmentBody(assignment: assignment)
                     if assignment.handInAvailability == .prepareDraft { HandInCard(assignment: assignment) }
-                } else if missing {
+                } else if reading.value != nil {
                     ContentUnavailableView(t("courses.notFound"), systemImage: "doc.questionmark")
-                } else {
+                } else if reading.loading {
                     // Shaped like what is coming, while Core reads it.
                     SkeletonRows(rows: 3)
                 }
@@ -64,20 +66,13 @@ struct AssignmentScreen: View {
         }
         // The same tap a list row's pin and hide answer with.
         .sensoryFeedback(.impact(weight: .light), trigger: acted)
-        .task(id: "\(assignmentId)-\(model.contentRevision)") {
-            let loaded = await model.assignmentDetail(assignmentId)
-            guard !Task.isCancelled else { return }
-            // A later read that fails keeps what is shown.
-            missing = loaded == nil && assignment == nil
-            guard let loaded else { return }
+        .reading(reading, of: assignmentId) { model in
+            let assignment = try await model.assignmentDetail(assignmentId)
             // The text is ready before the page shows it, outside any view update.
-            HTMLCache.warm([loaded.bodyHtml])
-            assignment = loaded
+            if let assignment { HTMLCache.warm([assignment.bodyHtml]) }
+            return assignment
         }
-        .onDeadline(assignment?.deadline.flatMap { $0.state == .remaining ? $0.at : nil }) {
-            guard let loaded = await model.assignmentDetail(assignmentId), !Task.isCancelled else { return }
-            assignment = loaded
-        }
+        .onDeadline(assignment?.deadline.flatMap { $0.state == .remaining ? $0.at : nil }) { reading.readAgain() }
     }
 }
 
@@ -268,41 +263,46 @@ final class MaterialOpening {
         defer { busy = false }
         notice = nil
         retrying = false
-        switch await place.model.openMaterial(courseId: course, source: source) {
+        let material: IsctCore.Material
+        do {
+            material = try await place.model.openMaterial(courseId: course, source: source)
+        } catch {
+            notice = AppModel.describe(error)
+            return
+        }
+        switch material {
         // How a file shows is Core's (`file_preview`): Markdown on a page of
         // its own, a PDF or a picture on a page with the campus printer at
         // hand, everything else in Quick Look, which previews what iOS can
         // and offers another app for the rest.
-        case let .ready(file, _)? where file.viewer == .markdown:
+        case let .ready(file, _) where file.viewer == .markdown:
             place.push(CourseMarkdownRoute(path: file.path, title: title))
-        case let .ready(file, _)? where file.viewer == .pdf || file.viewer == .image:
+        case let .ready(file, _) where file.viewer == .pdf || file.viewer == .image:
             place.push(CourseDocumentRoute(path: file.path, title: title))
-        case let .ready(file, _)?:
+        case let .ready(file, _):
             preview = URL(fileURLWithPath: file.path)
         // A ZIP Core lists opens as a folder of its files.
-        case .archive?:
+        case .archive:
             place.push(CourseArchiveRoute(courseId: course, source: source, title: title))
-        case let .page(site, url)?:
+        case let .page(site, url):
             place.push(WebRouter.PushedPage(site: site, target: url, title: title))
-        case let .external(url)?:
+        case let .external(url):
             if let url = URL(string: url) { place.openURL(url) }
-        case let .tooLarge(bytes, page)?:
+        case let .tooLarge(bytes, page):
             fallback = page
             notice = t("lmsFile.thisFileIsTooLarge", ["size": ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)])
-        case let .failed(.login, page)?:
+        case let .failed(.login, page):
             fallback = page
             notice = t("lmsFile.signInToTheLMS")
-        case .failed(.network, let page)?, .failed(.timeout, let page)?, .failed(.cancelled, let page)?:
+        case .failed(.network, let page), .failed(.timeout, let page), .failed(.cancelled, let page):
             fallback = page
             retrying = true
-        case let .folder(_, page)?, let .missing(page)?:
+        case let .folder(_, page), let .missing(page):
             // A folder's files are listed on its LMS page.
             place.show(page, title: title)
-        case let .failed(_, page)?:
+        case let .failed(_, page):
             // What Core could not read (it logged why) still opens on its LMS page.
             if let page { place.show(page, title: title) } else { notice = t("lmsFile.thisCantBeShownHere") }
-        case nil:
-            notice = t("lmsFile.thisCantBeShownHere")
         }
     }
 

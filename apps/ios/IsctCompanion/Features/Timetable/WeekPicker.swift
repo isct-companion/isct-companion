@@ -11,7 +11,9 @@ struct WeekPicker: View {
     let pick: (Date) -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var shown: TimetableYear?
+    /// The year stepped to.
+    @State private var chosen: Int32?
+    @State private var stepped = CoreRead<TimetableYear>()
 
     /// Nothing while the academic calendar is unknown: a week is only 休み
     /// when Core knows the quarters around it.
@@ -23,11 +25,12 @@ struct WeekPicker: View {
     }
 
     var body: some View {
-        let year = shown ?? year
+        let year = stepped.value ?? year
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
                     Group {
+                        ReadFailure(stepped)
                         Section {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: Theme.space4) {
@@ -60,8 +63,8 @@ struct WeekPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
-                    Button(t("timetable.previousYear"), systemImage: "chevron.left") { Task { await step(-1) } }
-                    Button(t("timetable.nextYear"), systemImage: "chevron.right") { Task { await step(1) } }
+                    Button(t("timetable.previousYear"), systemImage: "chevron.left") { step(-1) }
+                    Button(t("timetable.nextYear"), systemImage: "chevron.right") { step(1) }
                 }
                 // Done where every sheet has it; 今日 moves below the list.
                 ToolbarItem(placement: .confirmationAction) {
@@ -72,6 +75,7 @@ struct WeekPicker: View {
                 }
             }
         }
+        .reading(stepped, follows: chosen, enabled: chosen != nil) { try await $0.timetableYear(chosen ?? 0) }
         .appNoticeFlow()
     }
 
@@ -123,8 +127,8 @@ struct WeekPicker: View {
         return months
     }
 
-    private func step(_ by: Int32) async {
-        guard let current = (shown ?? year)?.year else { return }
-        if let next = await model.timetableYear(current + by) { shown = next }
+    private func step(_ by: Int32) {
+        guard let current = chosen ?? year?.year else { return }
+        chosen = current + by
     }
 }

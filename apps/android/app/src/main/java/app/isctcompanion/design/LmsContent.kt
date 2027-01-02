@@ -1,5 +1,7 @@
 package app.isctcompanion.design
 
+import kotlinx.coroutines.CancellationException
+import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.openInAnotherApp
 import app.isctcompanion.core.showsInApp
 import androidx.compose.material3.TextButton
@@ -205,8 +207,11 @@ fun rememberMaterialOpening(): MaterialOpening {
                     // A folder's files are listed on its LMS page.
                     is Material.Folder -> show(material.page, title)
                     is Material.Missing -> show(material.page, title)
-                    null -> notice = t("lmsFile.thisCantBeShownHere")
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                notice = AppModel.describe(error)
             } finally {
                 busy = false
             }

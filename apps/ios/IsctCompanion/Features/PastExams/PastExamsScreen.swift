@@ -158,9 +158,7 @@ struct PastExamsScreen: View {
     @State private var library: ExamLibrary?
     @State private var requestPages: [Bool: ExamRequestPage] = [:]
     @State private var mine = false
-    @State private var courses: ExamCourseList?
-    @State private var coursesFailed = false
-    @State private var coursesRetry = 0
+    @State private var courses = CoreRead<ExamCourseList>()
     @State private var uploadEntry: ExamUploadEntry?
 
     init(courseId: String? = nil) { self.courseId = courseId }
@@ -177,10 +175,6 @@ struct PastExamsScreen: View {
             case .library: t("examShare.library")
             }
         }
-    }
-    private struct CoursesRead: Equatable {
-        let revision: Int
-        let retry: Int
     }
 
     var body: some View {
@@ -219,14 +213,7 @@ struct PastExamsScreen: View {
         .frame(maxHeight: .infinity)
         .background(Theme.bg)
         .modifier(PastExamsTitle(root: courseId == nil, web: webUrl))
-        .task(id: CoursesRead(revision: model.contentRevision, retry: coursesRetry)) {
-            guard courseId == nil else { return }
-            coursesFailed = false
-            let answer = await model.examCourses()
-            guard !Task.isCancelled else { return }
-            courses = answer
-            coursesFailed = answer == nil
-        }
+        .reading(courses, enabled: courseId == nil) { try await $0.examCourses() }
         .task { await page.loadSite(model) }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -307,7 +294,7 @@ struct PastExamsScreen: View {
                             .listRowBackground(Color.clear)
                     }
                 } else {
-                    CurrentCoursesSection(list: courses, failed: coursesFailed) { coursesRetry += 1 }
+                    CurrentCoursesSection(courses: courses)
                 }
                 Section {} footer: { ExamCredit() }
             }

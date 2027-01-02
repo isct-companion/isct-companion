@@ -66,7 +66,9 @@ struct LMSPicture: View {
     }
 
     private func load() async -> CGImage? {
-        guard case let .ready(file, _)? = await model.loadPicture(courseId: courseId, source: picture.source) else { return nil }
+        // One that cannot be had now leaves its place to the file itself,
+        // which says why.
+        guard case let .ready(file, _)? = try? await model.loadPicture(courseId: courseId, source: picture.source) else { return nil }
         let url = URL(fileURLWithPath: file.path)
         // Wider than the widest text on an iPad, in its pixels.
         return await Task.detached { CGImage.reading(url, longestSide: 2400) }.value

@@ -235,8 +235,7 @@ internal fun Block(
                         menu = false
                         val committed = model.markSession(block.key, if (mark == state) SessionMark.CLASS else mark)
                         scope.launch {
-                            committed.join()
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            if (committed.await()) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         }
                     },
                 )

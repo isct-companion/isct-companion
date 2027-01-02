@@ -70,13 +70,12 @@ struct CourseArchiveRoute: Hashable {
 
 struct CourseArchiveScreen: View {
     let route: CourseArchiveRoute
-    @Environment(AppModel.self) private var model
-    @State private var files: [ArchiveFile]?
-    @State private var failed = false
+    /// Nil in the answer when the file is no archive any more.
+    @State private var archive = CoreRead<[ArchiveFile]?>()
 
     var body: some View {
         Group {
-            if let files {
+            if let files = archive.value ?? nil {
                 List(files, id: \.url) { file in
                     MaterialOpener(title: file.name, source: file.url, courseId: route.courseId) { opening in
                         HStack(spacing: Theme.rowGap) {
@@ -101,11 +100,11 @@ struct CourseArchiveScreen: View {
                     }
                 }
                 .listStyle(.plain)
-            } else if failed {
+            } else if !archive.loading {
                 ContentUnavailableView {
                     Label(route.title, systemImage: "doc.zipper")
                 } actions: {
-                    Button(t("common.retry")) { Task { await load() } }
+                    Button(t("common.retry"), action: archive.readAgain)
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -114,16 +113,11 @@ struct CourseArchiveScreen: View {
         .background(Theme.bg)
         .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { if files == nil { await load() } }
-    }
-
-    /// The archive is on disk by now; opening it again reads its listing.
-    private func load() async {
-        failed = false
-        if case let .archive(_, listed, _)? = await model.openMaterial(courseId: route.courseId, source: route.source) {
-            files = listed
-        } else {
-            failed = true
+        // The archive is on disk by now; opening it again reads its listing.
+        .reading(archive, of: route) { model in
+            guard case let .archive(_, files, _) = try await model.openMaterial(
+                courseId: route.courseId, source: route.source) else { return nil }
+            return files
         }
     }
 }

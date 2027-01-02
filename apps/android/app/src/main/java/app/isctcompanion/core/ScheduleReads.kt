@@ -90,7 +90,7 @@ internal class TimetableWeeks {
     suspend fun week(
         monday: LocalDate,
         session: Session,
-        read: suspend (WorkspaceQuery) -> ScheduleSnapshot?,
+        read: suspend (WorkspaceQuery) -> ScheduleSnapshot,
     ): TimetablePage? {
         if (monday in fresh && reads.current(session)) return shown[monday]
 
@@ -100,7 +100,7 @@ internal class TimetableWeeks {
         val query = WorkspaceQuery.TimetableWeeks(Format.civil(monday), reach)
 
         while (generation == reads.generation) {
-            val snapshot = read(query) ?: return null
+            val snapshot = read(query)
             currentCoroutineContext().ensureActive()
             val weeks = (snapshot.values.single() as WorkspaceQueryResult.TimetableWeeks).v1
             val previousVersion = reads.publishedVersion

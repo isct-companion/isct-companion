@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.rememberCoreRead
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,15 +74,13 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
     // Read before the reset, which stops cloud sync.
     val cloudOn = model.backup.state?.providers.orEmpty().filter { it.enabled }.map { it.provider }
     var restore by remember { mutableStateOf(true) }
-    /** `null` while estimating; an empty text when Core cannot tell. */
-    var freed by remember { mutableStateOf<String?>(null) }
     // Signing out frees no space, so only the downloads option re-estimates.
-    LaunchedEffect(deleteDownloads) {
-        freed = null
-        val preview = model.resetPreview(
-            if (everything) ResetRequest.Everything else ResetRequest.SchoolCaches(false, deleteDownloads),
-        )
-        freed = preview?.let { Formatter.formatShortFileSize(context, it.freedBytes.toLong()) } ?: "–"
+    val estimate = rememberCoreRead(deleteDownloads) {
+        it.resetPreview(if (everything) ResetRequest.Everything else ResetRequest.SchoolCaches(false, deleteDownloads))
+    }
+    val freed = when {
+        estimate.failure != null -> "–"
+        else -> estimate.value?.let { Formatter.formatShortFileSize(context, it.freedBytes.toLong()) } ?: t("settings.reset.estimating")
     }
     val deletes = if (everything) {
         SCHOOL_CACHES + listOf("settings.reset.item.webSession", "settings.reset.item.userData", "settings.reset.item.settings", "settings.reset.item.logins")
@@ -146,7 +145,7 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
         Card {
             Row(Modifier.fillMaxWidth().padding(horizontal = Theme.rowX, vertical = Theme.rowY)) {
                 Text(t("settings.reset.freed"), color = Theme.colors.ink, modifier = Modifier.weight(1f))
-                Text(freed ?: t("settings.reset.estimating"), color = Theme.colors.muted)
+                Text(freed, color = Theme.colors.muted)
             }
         }
         if (everything && cloudOn.isNotEmpty()) {

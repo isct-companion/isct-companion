@@ -11,8 +11,11 @@ struct LecturesScreen: View {
     var selects = false
     @Environment(AppModel.self) private var model
     @Environment(Navigator.self) private var navigator
-    @State private var lectures: LectureList?
-    @State private var board: AssignmentBoard?
+    @State private var lectureRead = CoreRead<LectureList>()
+    @State private var boardRead = CoreRead<AssignmentBoard>()
+
+    private var lectures: LectureList? { lectureRead.value }
+    private var board: AssignmentBoard? { boardRead.value }
 
     var body: some View {
         @Bindable var navigator = navigator
@@ -32,6 +35,14 @@ struct LecturesScreen: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: Theme.space2, leading: 0, bottom: Theme.space2, trailing: 0))
                 .listRowSeparator(.hidden)
+                Section {
+                    switch navigator.lectureMode {
+                    case .courses: ReadFailure(lectureRead)
+                    case .assignments: ReadFailure(boardRead)
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
                 switch navigator.lectureMode {
                 case .courses:
                     Section {
@@ -71,12 +82,8 @@ struct LecturesScreen: View {
         }
         .background(Theme.bg)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: "\(term ?? "")-\(model.contentRevision)") {
-            guard let term else { return }
-            async let courses = model.lectureList(term)
-            async let assignments = model.board(term: term)
-            (lectures, board) = await (courses, assignments)
-        }
+        .reading(lectureRead, of: term, enabled: term != nil) { try await $0.lectureList(term ?? "") }
+        .reading(boardRead, of: term, enabled: term != nil) { try await $0.board(term: term ?? "") }
         .onChange(of: term) {
             navigator.lecture = nil
             navigator.lectureAssignment = nil
@@ -97,8 +104,8 @@ struct LecturesScreen: View {
     private var loading: Bool {
         guard term != nil else { return false }
         return switch navigator.lectureMode {
-        case .courses: lectures == nil
-        case .assignments: board == nil
+        case .courses: lectureRead.loading
+        case .assignments: boardRead.loading
         }
     }
 

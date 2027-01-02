@@ -1,5 +1,8 @@
 package app.isctcompanion.design
 
+import kotlinx.coroutines.CancellationException
+import app.isctcompanion.core.LocalFile
+import app.isctcompanion.core.AppModel
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,7 +49,7 @@ fun LmsPicture(picture: LmsBlock.Picture, courseId: String) {
     LaunchedEffect(picture.source, signedIn) {
         if (bitmap != null || (lost && !signedIn)) return@LaunchedEffect
         lost = false
-        val file = (model.loadPicture(courseId, picture.source) as? Material.Ready)?.file
+        val file = loadPicture(model, courseId, picture.source)
         // Wider than the widest text on a tablet, in its pixels.
         val loaded = file?.let { runCatching { readPicture(File(it.path), 2400) }.getOrNull() }
         currentCoroutineContext().ensureActive()
@@ -87,4 +90,14 @@ fun LmsPicture(picture: LmsBlock.Picture, courseId: String) {
         else -> Box(Modifier.fillMaxWidth().height(100.dp).clip(shape).background(Theme.colors.surface2).then(tap))
     }
     opening.Banner()
+}
+
+/** The picture's file, or null for one that cannot be had now: its place in
+ * the text then offers the file itself, which says why. */
+private suspend fun loadPicture(model: AppModel, courseId: String, source: String): LocalFile? = try {
+    (model.loadPicture(courseId, source) as? Material.Ready)?.file
+} catch (error: CancellationException) {
+    throw error
+} catch (error: Exception) {
+    null
 }

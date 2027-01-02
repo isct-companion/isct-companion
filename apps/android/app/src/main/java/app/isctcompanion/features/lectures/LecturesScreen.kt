@@ -1,5 +1,7 @@
 package app.isctcompanion.features.lectures
 
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.design.CourseSquare
 import app.isctcompanion.design.SkeletonRows
 import app.isctcompanion.design.Loading
@@ -50,11 +52,15 @@ import app.isctcompanion.design.t
 fun LecturesScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    var lectures by remember { mutableStateOf<LectureList?>(null) }
     val term = model.today?.term
-    LaunchedEffect(term, model.contentRevision) { term?.let { lectures = model.lectureList(it) } }
+    val reading = rememberCoreRead(term, enabled = term != null) { it.lectureList(term!!) }
+    val lectures = reading.value
     TabPage(t("common.courses"), onRefresh = { model.refreshFromSchool() }) {
         val courses = lectures?.courses.orEmpty()
+        if (lectures == null && reading.failure != null) {
+            ReadFailure(reading, modifier = Modifier.padding(horizontal = Theme.gutter))
+            return@TabPage
+        }
         Loading(
             lectures != null,
             placeholder = { SkeletonRows(6, Modifier.padding(horizontal = Theme.gutter, vertical = Theme.space4)) },
@@ -62,6 +68,7 @@ fun LecturesScreen() {
             if (courses.isEmpty()) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) { EmptyState(Icons.Rounded.School, t("lectures.noCoursesThisTermYet")) }
             } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
+                item { ReadFailure(reading) }
                 term?.let { item { SectionLabel(Format.quarter(it)) } }
                 item {
                     Card(Modifier.padding(top = Theme.space4)) {

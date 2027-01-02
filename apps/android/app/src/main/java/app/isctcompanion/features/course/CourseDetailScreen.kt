@@ -1,5 +1,11 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.design.name
+import app.isctcompanion.core.coursePage
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.recordLesson
+import app.isctcompanion.core.rememberCoreRead
+import app.isctcompanion.core.CoreRead
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.ConflictLabel
 import app.isctcompanion.design.SkeletonRows
@@ -112,49 +118,23 @@ import kotlinx.coroutines.launch
 fun CourseDetailScreen(courseId: String) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    var detail by remember { mutableStateOf<CourseDetail?>(null) }
-    var content by remember { mutableStateOf<CourseContent?>(null) }
-    var assignments by remember { mutableStateOf<List<AssignmentDetail>>(emptyList()) }
+    val page = rememberCoreRead(courseId) { it.coursePage(courseId) }
+    val detail = page.value?.detail
+    val content = page.value?.content
+    val assignments = page.value?.assignments.orEmpty()
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.trim()
-    // Core's answer for `searched`; null until it comes.
-    var found by remember { mutableStateOf<CourseSearch?>(null) }
-    var searched by remember { mutableStateOf("") }
-    // Asked once typing pauses, and again when the course's content changes.
-    LaunchedEffect(searching, model.contentRevision) {
-        if (searching.isEmpty()) {
-            found = null
-            return@LaunchedEffect
-        }
+    val search = rememberCoreRead(courseId, searching.isEmpty(), follows = searching, enabled = searching.isNotEmpty()) {
+        // Asked once typing pauses.
         delay(200)
-        found = model.courseSearch(courseId, searching)
-        searched = searching
-    }
-    LaunchedEffect(courseId, model.contentRevision) {
-        val loaded = model.courseDetail(courseId) ?: return@LaunchedEffect
-        detail = loaded
-        content = model.courseContent(courseId)
-        assignments = loaded.assignmentIds.mapNotNull { model.assignmentDetail(it) }
+        FoundInCourse(searching, it.courseSearch(courseId, searching))
     }
     // Runs once the LMS id is known: Core's planner moves this course's
     // reads ahead while it is on screen.
     val lmsCourseId = detail?.lmsCourseId
     LaunchedEffect(lmsCourseId) { lmsCourseId?.let { model.open(SyncView.Course(it)) } }
     val title = detail?.title.orEmpty()
-    val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
     var aligning by remember { mutableStateOf(false) }
-    // Each class-day or lesson change is confirmed with Undo; the page
-    // re-reads Core's answer.
-    val edit: (suspend (LessonEdits) -> Unit) -> Unit = { change ->
-        content?.let { shown ->
-            scope.launch {
-                change(LessonEdits(model, courseId, shown))
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                model.courseContent(courseId)?.let { content = it }
-            }
-        }
-    }
     TabPage(
         title,
         navigationIcon = {
@@ -193,34 +173,42 @@ fun CourseDetailScreen(courseId: String) {
                 RoomPlaces(detail)
                 RoomLinks(detail)
             }
+            ReadFailure(page)
             val lessons = content?.lessons.orEmpty()
             if (lessons.isNotEmpty()) {
                 SearchField(query) { query = it }
             }
-            if (lessons.isNotEmpty() && searching.isNotEmpty()) {
-                SearchResults(courseId, content!!, lessons, assignments, found, searched)
-            } else if (lessons.isNotEmpty()) {
-                Lessons(content!!, lessons, assignments, edit)
-            } else if (detail != null) {
-                EmptyState(Icons.Rounded.FolderOpen, t("course.noMaterialsYet"))
-            } else {
-                // Nothing read yet: rows in the shape of the materials to come.
-                SkeletonRows(4)
+            when {
+                page.loading -> SkeletonRows(4)
+                content == null -> if (page.answered) EmptyState(Icons.Rounded.SearchOff, t("courses.notFound"))
+                lessons.isEmpty() -> EmptyState(Icons.Rounded.FolderOpen, t("course.noMaterialsYet"))
+                searching.isNotEmpty() -> SearchResults(content, assignments, search)
+                else -> Lessons(content, assignments)
             }
         }
     }
-    if (aligning) LessonDatesSheet(courseId, edit) { aligning = false }
+    if (aligning) LessonDatesSheet(courseId) { aligning = false }
+}
+
+/** Records which lesson a class was; the phone confirms with a tick once it
+ * is stored. */
+@Composable
+private fun rememberLessonRecording(content: CourseContent): (occurrence: String, lesson: LessonContent) -> Unit {
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    return { occurrence, lesson ->
+        val recording = model.recordLesson(content, occurrence, lesson)
+        scope.launch { if (recording.await()) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
+    }
 }
 
 /** The lesson chips and the pages under them, one lesson per page; Core
  * picks where to open (the marked lesson, else the last with material). */
 @Composable
-private fun Lessons(
-    content: CourseContent,
-    lessons: List<LessonContent>,
-    assignments: List<AssignmentDetail>,
-    edit: (suspend (LessonEdits) -> Unit) -> Unit,
-) {
+private fun Lessons(content: CourseContent, assignments: List<AssignmentDetail>) {
+    val lessons = content.lessons
+    val record = rememberLessonRecording(content)
     val opening = lessons.indexOfFirst { it.section == content.currentSection }.coerceAtLeast(0)
     val pager = rememberPagerState(opening) { lessons.size }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
@@ -228,13 +216,13 @@ private fun Lessons(
     GuideTip("lesson-mark", "guide.todaysLesson", "guide.longPressALessonTo")
     LessonChips(
         lessons, pager, content,
-        mark = { lesson -> content.classAt?.let { at -> edit { it.set(at, lesson) } } },
+        mark = { lesson -> content.classAt?.let { record(it, lesson) } },
         choose = { picking = it },
     )
     picking?.let { lesson ->
         ClassDatePickerSheet(lesson, content.classes.filter { it.takesPlace }, pick = { item ->
             picking = null
-            edit { it.set(item.occurrence, lesson) }
+            record(item.occurrence, lesson)
         }) { picking = null }
     }
     PageRelease.Ticks(pager)
@@ -274,27 +262,27 @@ private fun SearchField(query: String, change: (String) -> Unit) {
     )
 }
 
+private data class FoundInCourse(val query: String, val found: CourseSearch)
+
 /** The lessons with something found, each with only what was found (all of
  * it when the lesson's own text matched); assignments outside any lesson
  * last. Nothing found says so. */
 @Composable
 private fun SearchResults(
-    courseId: String,
     content: CourseContent,
-    lessons: List<LessonContent>,
     assignments: List<AssignmentDetail>,
-    found: CourseSearch?,
-    searched: String,
+    search: CoreRead<FoundInCourse>,
 ) {
-    if (found == null) {
-        SkeletonRows(3)
+    ReadFailure(search)
+    val (searched, found) = search.value ?: run {
+        if (search.loading) SkeletonRows(3)
         return
     }
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val expand = { id: String, open: Boolean -> expanded = if (open) expanded + id else expanded - id }
     val items = found.materialIds.toSet()
     val work = found.assignmentIds.toSet()
-    val shown = lessons.filter { it.section in found.sections }
+    val shown = content.lessons.filter { it.section in found.sections }
     val loose = assignments.filter { it.assignmentId in work && it.assignmentId in content.otherAssignmentIds }
     if (shown.isEmpty() && loose.isEmpty()) {
         EmptyState(Icons.Rounded.SearchOff, t("lms.nothingInThisCourseMatches", "query" to searched))
@@ -305,11 +293,11 @@ private fun SearchResults(
             LessonPage(
                 lesson,
                 assignments.filter { it.assignmentId in lesson.assignmentIds && it.assignmentId in work },
-                courseId, expanded,
+                content.courseId, expanded,
                 caption = lesson.name, only = items, expand = expand,
             )
         }
-        if (loose.isNotEmpty()) LessonPage(null, loose, courseId, expanded, expand = expand)
+        if (loose.isNotEmpty()) LessonPage(null, loose, content.courseId, expanded, expand = expand)
     }
 }
 

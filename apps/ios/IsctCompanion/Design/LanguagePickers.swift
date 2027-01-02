@@ -7,7 +7,7 @@ struct AppLanguagePicker<Content: View>: View {
     var body: some View {
         Picker(selection: Binding(
             get: { model.preferences?.locale ?? "en" },
-            set: { value in Task { await model.setPreference(.locale(value: value)) } }
+            set: { value in model.setPreference(.locale(value: value)) }
         )) {
             Text(verbatim: "English").tag("en")
             Text(verbatim: "日本語").tag("ja")
@@ -23,7 +23,7 @@ struct CourseLanguagePicker<Content: View>: View {
     var body: some View {
         Picker(selection: Binding(
             get: { model.preferences?.contentLanguage ?? "auto" },
-            set: { value in Task { await model.setPreference(.contentLanguage(value: value)) } }
+            set: { value in model.setPreference(.contentLanguage(value: value)) }
         )) {
             Text(t("common.automatic")).tag("auto")
             Text(verbatim: "English").tag("en")

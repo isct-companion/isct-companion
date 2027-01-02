@@ -1,5 +1,7 @@
 package app.isctcompanion.features.assignments
 
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.rememberCoreRead
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,14 +48,11 @@ fun RecordScreen() {
     val now = rememberMinute()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val term = selected ?: model.currentTerm
-    var quarterRecord by remember(term) { mutableStateOf<DeadlineGroups?>(null) }
     var unfolded by rememberSaveable(term) { mutableStateOf(false) }
     var hiddenOpen by rememberSaveable(term) { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
-    LaunchedEffect(term, model.contentRevision) {
-        if (term != null && term != ALL_QUARTERS) quarterRecord = model.board(term)?.record
-    }
-    val record = if (term == ALL_QUARTERS) model.board?.record else quarterRecord
+    val quarter = rememberCoreRead(term, enabled = term != null && term != ALL_QUARTERS) { it.board(term!!) }
+    val record = if (term == ALL_QUARTERS) model.board?.record else quarter.value?.record
     TabPage(
         t("common.allAssignments"),
         navigationIcon = { BackButton { navigator.back() } },
@@ -61,8 +60,9 @@ fun RecordScreen() {
         onRefresh = { model.refreshFromSchool() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
+            item { ReadFailure(quarter) }
             if (record == null) {
-                item { SkeletonRows() }
+                if (quarter.failure == null) item { SkeletonRows() }
             } else if (record.isOpenEmpty() && record.pastEarlier.isEmpty() && record.hidden.isEmpty()) {
                 item { EmptyState(Icons.Rounded.CheckCircle, t("lectures.noAssignments")) }
             } else {

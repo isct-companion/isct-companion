@@ -1,5 +1,6 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.FileUnavailable
@@ -83,19 +84,10 @@ fun CourseArchiveScreen(courseId: String, source: String, title: String) {
     val model = LocalModel.current
     val context = LocalContext.current
     val opening = rememberMaterialOpening()
-    var files by remember(source) { mutableStateOf<List<ArchiveFile>?>(null) }
-    var failed by remember(source) { mutableStateOf(false) }
-    var attempt by remember(source) { mutableIntStateOf(0) }
     // The archive is on disk by now; opening it again reads its listing.
-    LaunchedEffect(source, attempt) {
-        failed = false
-        when (val material = model.openMaterial(courseId, source)) {
-            is Material.Archive -> files = material.files
-            else -> failed = true
-        }
-    }
+    val archive = rememberCoreRead(courseId, source) { (it.openMaterial(courseId, source) as? Material.Archive)?.files }
     TabPage(title, navigationIcon = { BackButton { navigator.back() } }) {
-        val listed = files
+        val listed = archive.value
         when {
             listed != null -> LazyColumn(Modifier.fillMaxSize()) {
                 item { opening.Banner() }
@@ -130,8 +122,8 @@ fun CourseArchiveScreen(courseId: String, source: String, title: String) {
                     }
                 }
             }
-            failed -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                EmptyState(Icons.Rounded.FolderZip, t("lmsFile.theFileCouldNotBe"), action = t("common.retry") to { attempt++ })
+            !archive.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                EmptyState(Icons.Rounded.FolderZip, t("lmsFile.theFileCouldNotBe"), action = t("common.retry") to archive::readAgain)
             }
             else -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         }

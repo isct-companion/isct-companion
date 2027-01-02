@@ -8,6 +8,9 @@ extension SdkError {
     /// What a call on a closed session ends with.
     public static var closed: SdkError { SdkError(.stopped, "The session is closed.") }
 
+    /// Core answered a query with something else than it asks for.
+    public static var unexpected: SdkError { SdkError(.internal, "Core answered another query.") }
+
     public var failure: CoreFailure {
         switch self {
         case let .Failed(failure): failure

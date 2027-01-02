@@ -7,12 +7,22 @@ import SwiftUI
 /// choice saves at once; a programme picked before the year waits for it.
 struct StudyProfileScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var departments: [DepartmentView] = []
-    @State private var stored: AppModel.StudyProfile?
-    @State private var year: Int32?
-    @State private var stage: StudyStage = .unknown
-    @State private var currentYear: Int32?
+    @State private var departments = CoreRead<[DepartmentView]>()
+    @State private var currentYear = CoreRead<Int32>()
+    @State private var reading = CoreRead<AppModel.StudyProfile>()
+    /// A choice stays until it is stored: what is read meanwhile does not take
+    /// its place. A programme picked before the year waits for it.
+    @State private var choice: Choice?
     @State private var error: String?
+
+    private struct Choice {
+        let year: Int32?
+        let stage: StudyStage
+    }
+
+    private var stored: AppModel.StudyProfile? { reading.value }
+    private var year: Int32? { choice.map(\.year) ?? stored?.admissionYear }
+    private var stage: StudyStage { choice?.stage ?? stored?.enrollments.last?.stage ?? .unknown }
 
     private static var stages: [(StudyStage, String)] {
         [
@@ -24,10 +34,13 @@ struct StudyProfileScreen: View {
     var body: some View {
         Form {
             Group {
+                ReadFailure(reading)
+                ReadFailure(departments)
+                ReadFailure(currentYear)
                 Section {
                     Picker(t("settings.main.department"), selection: departmentBinding) {
                         Text(t("settings.studyProfile.notSet")).tag("")
-                        ForEach(departments, id: \.id) { department in
+                        ForEach(departments.value ?? [], id: \.id) { department in
                             Text(department.name).tag(department.id)
                         }
                     }
@@ -51,7 +64,7 @@ struct StudyProfileScreen: View {
                 Section {
                     Toggle(isOn: Binding(
                         get: { model.preferences?.notifications.quizzes == true },
-                        set: { on in Task { await model.setPreference(.quizzes(on: on)) } })
+                        set: { on in model.setPreference(.quizzes(on: on)) })
                     ) {
                         Text(t("settings.main.countQuizzesAsExams"))
                         Text(t("settings.main.quizzesAppearInUpcomingExams"))
@@ -63,9 +76,9 @@ struct StudyProfileScreen: View {
         .themedList()
         .navigationTitle(t("settings.main.studyProfile"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { departments = await model.departments() }
-        .task { currentYear = await model.academicYear(of: AppClock.now) }
-        .task(id: model.contentRevision) { await load() }
+        .reading(departments) { try await $0.departments() }
+        .reading(currentYear) { try await $0.academicYear(of: AppClock.now) }
+        .reading(reading) { try await $0.studyProfile() }
     }
 
     /// Core stores only ids of its department table, so the stored id is a
@@ -78,31 +91,23 @@ struct StudyProfileScreen: View {
         Binding(
             get: { departmentId },
             set: { id in
-                Task { await model.setPreference(.departmentId(id: id.isEmpty ? nil : id)) }
+                model.setPreference(.departmentId(id: id.isEmpty ? nil : id))
             })
     }
 
     /// The desktop's choices: the ten years up to next year, plus a stored one.
     private var years: [Int32] {
-        let now = currentYear ?? Int32(Calendar.tokyo.component(.year, from: AppClock.now))
+        let now = currentYear.value ?? Int32(Calendar.tokyo.component(.year, from: AppClock.now))
         var list = (0..<10).map { now + 1 - Int32($0) }
         if let year, !list.contains(year) { list.append(year) }
         return list.sorted(by: >)
-    }
-
-    private func load() async {
-        guard let profile = await model.studyProfile() else { return }
-        stored = profile
-        year = profile.admissionYear
-        stage = profile.enrollments.last?.stage ?? .unknown
     }
 
     /// Builds the profile the desktop's save would: the programme replaces the
     /// latest enrollment's stage, and enrollments without a term start in the
     /// admission year's 1Q.
     private func choose(year: Int32?, stage: StudyStage) {
-        self.year = year
-        self.stage = stage
+        choice = Choice(year: year, stage: stage)
         error = nil
         var enrollments = stored?.enrollments ?? []
         if enrollments.isEmpty {
@@ -126,11 +131,10 @@ struct StudyProfileScreen: View {
         Task {
             do {
                 try await model.setStudyProfile(profile)
-                stored = profile
             } catch {
                 self.error = AppModel.describe(error)
-                await load()
             }
+            choice = nil
         }
     }
 }

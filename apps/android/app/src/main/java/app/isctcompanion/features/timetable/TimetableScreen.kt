@@ -1,5 +1,7 @@
 package app.isctcompanion.features.timetable
 
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.Skeleton
 import app.isctcompanion.design.Loading
@@ -100,7 +102,6 @@ import app.isctcompanion.core.DatedAgenda
 import app.isctcompanion.core.TimetablePage
 import app.isctcompanion.core.SyncView
 import app.isctcompanion.core.TimetableAxis
-import app.isctcompanion.core.TimetableYear
 import app.isctcompanion.core.TodayPhase
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.GuideTip
@@ -111,8 +112,6 @@ import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import java.time.LocalDate
 import kotlin.math.floor
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 private val minimumRow = 30.dp
@@ -156,7 +155,6 @@ fun TimetableScreen() {
     val weekRevision = model.timetableWeeks.revision
     val week = model.timetableWeeks[monday]
     val axis = week?.axis ?: model.lastTimetableAxis
-    var yearSnapshot by remember { mutableStateOf<TimetableYearSnapshot?>(null) }
     var picker by remember { mutableStateOf(false) }
     var eventForm by remember { mutableStateOf<EventRequest?>(null) }
     // A day to bring into view once its week is read: today, or a date a
@@ -188,25 +186,10 @@ fun TimetableScreen() {
         focus = date
         navigator.timetableDate = null
     }
-    val requestedMonday = monday
-    LaunchedEffect(requestedMonday, weekRevision) {
-        if (monday != requestedMonday || model.timetableWeeks.revision != weekRevision) return@LaunchedEffect
-        val loaded = model.week(requestedMonday) ?: return@LaunchedEffect
-        currentCoroutineContext().ensureActive()
-        if (monday != requestedMonday || model.timetableWeeks.revision != weekRevision) return@LaunchedEffect
-        model.lastTimetableAxis = loaded.axis
-        val number = model.academicYear(requestedMonday) ?: return@LaunchedEffect
-        val snapshot = yearSnapshot
-        if (snapshot == null || snapshot.calendar.year != number || snapshot.revision != weekRevision ||
-            snapshot.calendar.quarters.isEmpty()
-        ) {
-            val calendar = model.timetableYear(number)
-            currentCoroutineContext().ensureActive()
-            if (monday == requestedMonday && model.timetableWeeks.revision == weekRevision && calendar != null) {
-                yearSnapshot = TimetableYearSnapshot(calendar, weekRevision)
-            }
-        }
+    val weekRead = rememberCoreRead(Unit, follows = monday to weekRevision) { reader ->
+        reader.week(monday)?.let { reader.lastTimetableAxis = it.axis }
     }
+    val yearRead = rememberCoreRead(Unit, follows = monday) { it.timetableYear(it.academicYear(monday)) }
     PageRelease.Ticks(pager)
     val haptics = LocalHapticFeedback.current
     // The neighbouring week glides in as a swipe would; a jump further (the
@@ -263,9 +246,9 @@ fun TimetableScreen() {
             }
         }
     }
-    val year = yearSnapshot?.calendar
+    val year = yearRead.value
     val shownWeek = year?.weeks?.firstOrNull { it.monday == Format.civil(monday) }
-    val exportTerm = shownWeek?.term?.takeIf { yearSnapshot?.revision == weekRevision }
+    val exportTerm = shownWeek?.term
 
     // No pull to refresh: opening the page renews the grid's data, and a
     // vertical pull would fight the week swipe.
@@ -286,6 +269,7 @@ fun TimetableScreen() {
                     go(model.timetableMonday)
                 },
             )
+            ReadFailure(weekRead, yearRead)
             GuideTip("timetable-long-press", "timetable.longPressToMarkOrAdd")
         }
         // Period rows share the height the screen leaves, so the week fits
@@ -345,8 +329,6 @@ fun TimetableScreen() {
     }
     eventForm?.let { request -> EventDialog(request) { eventForm = null } }
 }
-
-private data class TimetableYearSnapshot(val calendar: TimetableYear, val revision: Long)
 
 /** The Monday of [date]'s week. Which week the page opens on for today is
  * Core's (`AppModel.timetableMonday`). */

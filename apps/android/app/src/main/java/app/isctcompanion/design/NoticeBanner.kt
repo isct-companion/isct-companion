@@ -43,8 +43,8 @@ fun NoticeBanner(
 }
 
 @Composable
-fun NoticeBanner(text: String, color: Color, actions: @Composable () -> Unit = {}) {
-    NoticeBanner(color) {
+fun NoticeBanner(text: String, color: Color, modifier: Modifier = Modifier, actions: @Composable () -> Unit = {}) {
+    NoticeBanner(color, modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             actions()

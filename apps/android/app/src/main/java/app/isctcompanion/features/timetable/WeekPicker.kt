@@ -1,5 +1,8 @@
 package app.isctcompanion.features.timetable
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.rememberCoreRead
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,14 +67,15 @@ fun weekLabel(week: TimetableWeek, year: TimetableYear): String? {
 fun WeekPicker(year: TimetableYear?, monday: LocalDate, dismiss: () -> Unit, pick: (LocalDate) -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    var stepped by remember { mutableStateOf<TimetableYear?>(null) }
-    val shown = stepped ?: year
+    var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
+    val stepped = rememberCoreRead(Unit, follows = chosen, enabled = chosen != null) { it.timetableYear(chosen!!) }
+    val shown = stepped.value ?: year
     val selected = Format.civil(monday)
-    fun step(by: Int) = scope.launch {
-        val current = shown?.year ?: return@launch
-        model.timetableYear(current + by)?.let { stepped = it }
+    fun step(by: Int) {
+        chosen = (chosen ?: shown?.year ?: return) + by
     }
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = Theme.colors.bg) {
+        ReadFailure(stepped, modifier = Modifier.padding(horizontal = Theme.space8))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.space4)) {
             IconButton(onClick = { step(-1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, t("timetable.previousYear")) }
             IconButton(onClick = { step(1) }) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, t("timetable.nextYear")) }

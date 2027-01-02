@@ -15,7 +15,9 @@ struct TimetableScreen: View {
     @Environment(Navigator.self) private var navigator
     @State private var monday = TimetableScreen.monday(of: AppClock.now)
     private var week: TimetablePage? { model.timetableWeeks[monday] }
-    @State private var yearSnapshot: (calendar: TimetableYear, revision: Int)?
+    /// The week's own answer stays in `timetableWeeks`, with its neighbours'.
+    @State private var weekRead = CoreRead<Bool>()
+    @State private var yearRead = CoreRead<TimetableYear>()
     @State private var showsPicker = false
     @State private var examDetails: TimetableExamSelection?
     @State private var eventForm: EventRequest?
@@ -64,7 +66,6 @@ struct TimetableScreen: View {
     }
 
     var body: some View {
-        let weekRevision = model.timetableWeeks.revision
         // One screen tall, so it stays still; only a window too short for the
         // row floor scrolls. No pull to refresh: opening the page renews the
         // grid's data, and a vertical pull would fight the week swipe.
@@ -82,6 +83,8 @@ struct TimetableScreen: View {
                 // Equal by what it shows, so a drag frame does not rebuild it.
                 .equatable()
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                ReadFailure(weekRead)
+                ReadFailure(yearRead)
                 pager
                     .frame(maxHeight: .infinity, alignment: .top)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
@@ -121,19 +124,15 @@ struct TimetableScreen: View {
         .onAppear {
             model.syncHint(.open(view: .timetable))
         }
-        .task(id: "\(monday.timeIntervalSince1970)-\(weekRevision)") { [monday] in
-            guard self.monday == monday, model.timetableWeeks.revision == weekRevision else { return }
-            guard let loaded = await model.week(starting: monday), !Task.isCancelled else { return }
-            guard self.monday == monday, model.timetableWeeks.revision == weekRevision else { return }
+        .reading(weekRead, follows: [monday.timeIntervalSince1970, Double(model.timetableWeeks.revision)]) { [monday] model in
+            guard let loaded = try await model.week(starting: monday) else { return false }
+            guard self.monday == monday else { return false }
             model.lastTimetableAxis = loaded.axis
             bringFocusIntoView()
-            guard let number = await model.academicYear(of: monday),
-                year?.year != number || yearSnapshot?.revision != weekRevision || year?.quarters.isEmpty == true
-            else { return }
-            let calendar = await model.timetableYear(number)
-            if !Task.isCancelled, self.monday == monday, model.timetableWeeks.revision == weekRevision, let calendar {
-                yearSnapshot = (calendar, weekRevision)
-            }
+            return true
+        }
+        .reading(yearRead, follows: monday) { [monday] model in
+            try await model.timetableYear(try await model.academicYear(of: monday))
         }
         .sheet(isPresented: $showsPicker) {
             WeekPicker(year: year, monday: monday) { picked in
@@ -155,13 +154,11 @@ struct TimetableScreen: View {
         }
     }
 
-    private var year: TimetableYear? { yearSnapshot?.calendar }
+    private var year: TimetableYear? { yearRead.value }
 
-    /// The shown week's quarter, once its year reflects the current weeks;
-    /// none between quarters.
+    /// The shown week's quarter; none between quarters.
     private var shownTerm: String? {
-        guard yearSnapshot?.revision == model.timetableWeeks.revision else { return nil }
-        return year?.weeks.first { $0.monday == AppModel.civil(monday) }?.term
+        year?.weeks.first { $0.monday == AppModel.civil(monday) }?.term
     }
 
     private func shift(_ weeks: Int) {

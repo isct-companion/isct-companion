@@ -19,13 +19,9 @@ struct ResetScreen: View {
     @State private var signOutWeb = false
     @State private var deleteDownloads = false
     @State private var restore = true
-    @State private var estimate: Estimate = .estimating
+    @State private var estimate = CoreRead<ResetSummary>()
     @State private var resetting = false
     @State private var failure: String?
-
-    private enum Estimate {
-        case estimating, unavailable, bytes(UInt64)
-    }
 
     /// What every reset removes; the item keys live under `settings.reset.item`.
     private static let schoolCaches = ["settings.reset.item.schoolData", "settings.reset.item.catalog", "settings.reset.item.references", "settings.reset.item.syncRecords", "settings.reset.item.lmsToken"]
@@ -121,22 +117,17 @@ struct ResetScreen: View {
         .interactiveDismissDisabled(resetting)
         .navigationBarBackButtonHidden(resetting)
         // Signing out frees no space, so only the downloads option re-estimates.
-        .task(id: deleteDownloads) {
-            estimate = .estimating
-            let preview = await model.resetPreview(
+        .reading(estimate, of: deleteDownloads) {
+            try await $0.resetPreview(
                 everything ? .everything : .schoolCaches(signOutWeb: false, deleteDownloads: deleteDownloads))
-            guard !Task.isCancelled else { return }
-            estimate = preview.map { .bytes($0.freedBytes) } ?? .unavailable
         }
         .appNoticeFlow(resetting)
     }
 
     private var freed: String {
-        switch estimate {
-        case .estimating: t("settings.reset.estimating")
-        case .unavailable: "–"
-        case let .bytes(bytes): Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(Localizer.shared.locale))
-        }
+        if estimate.failure != nil { return "–" }
+        guard let bytes = estimate.value?.freedBytes else { return t("settings.reset.estimating") }
+        return Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(Localizer.shared.locale))
     }
 
     private func reset() async {

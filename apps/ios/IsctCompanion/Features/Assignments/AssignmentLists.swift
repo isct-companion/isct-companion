@@ -233,12 +233,12 @@ struct AssignmentListRow<Content: View>: View {
 
     private func togglePin() {
         acted += 1
-        Task { await model.setPinned(item, !item.pinned) }
+        model.setPinned(item, !item.pinned)
     }
 
     private func setHidden(_ hide: Bool) {
         acted += 1
-        Task { await model.setHidden(item, hide) }
+        model.setHidden(item, hide)
     }
 }
 
@@ -259,13 +259,13 @@ struct AssignmentMarkButtons: View {
                 let done = item.state == .done
                 Button(t(done ? "common.markNotDone" : "common.markDone"), systemImage: "checkmark.circle") {
                     acted()
-                    Task { await model.setDone(item, !done) }
+                    model.setDone(item, !done)
                 }
             }
             if item.pinOffered {
                 Button(item.pinned ? t("common.unpin") : t("common.pin"), systemImage: "pin") {
                     acted()
-                    Task { await model.setPinned(item, !item.pinned) }
+                    model.setPinned(item, !item.pinned)
                 }
             }
             Button(t("common.hide"), systemImage: "eye.slash", role: .destructive) { setHidden(true) }
@@ -274,6 +274,6 @@ struct AssignmentMarkButtons: View {
 
     private func setHidden(_ hide: Bool) {
         acted()
-        Task { await model.setHidden(item, hide) }
+        model.setHidden(item, hide)
     }
 }

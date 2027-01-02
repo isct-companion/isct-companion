@@ -1,5 +1,7 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.CoreRead
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,35 +25,14 @@ import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
-/** This quarter's enrolled courses, read from the device. */
-@Stable
-internal class CurrentCourses {
-    var list by mutableStateOf<ExamCourseList?>(null)
-    var failed by mutableStateOf(false)
-    var attempt by mutableIntStateOf(0)
-}
-
-@Composable
-internal fun rememberCurrentCourses(): CurrentCourses {
-    val model = LocalModel.current
-    val state = remember { CurrentCourses() }
-    LaunchedEffect(model.contentRevision, state.attempt) {
-        state.failed = false
-        state.list = model.examCourses()
-        state.failed = state.list == null
-    }
-    return state
-}
-
 /** The courses as one card; a course with a subject code opens its subject
  * (Core finds it and the class from the course). */
-internal fun LazyListScope.currentCourses(state: CurrentCourses, open: (String) -> Unit) {
+internal fun LazyListScope.currentCourses(courses: CoreRead<ExamCourseList>, open: (String) -> Unit) {
     item(key = "courses-label") { SectionLabel(t("examShare.currentCourses")) }
-    val shown = state.list
+    item(key = "courses-failure") { ReadFailure(courses) }
+    val shown = courses.value
     when {
-        shown == null && state.failed -> item(key = "courses-retry") {
-            TextButton(onClick = { state.attempt += 1 }) { Text(t("common.retry")) }
-        }
+        shown == null && courses.failure != null -> Unit
         shown == null -> item(key = "courses-loading") {
             Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() }
         }

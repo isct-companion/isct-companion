@@ -12,7 +12,7 @@ struct SiteStylesScreen: View {
             Section {
                 Toggle(t("settings.siteStyles.all"), isOn: Binding(
                     get: { !styles.isEmpty && styles.allSatisfy(\.on) },
-                    set: { on in Task { await model.setPreference(.allSiteStylesOn(on: on)) } }))
+                    set: { on in model.setPreference(.allSiteStylesOn(on: on)) }))
             }
             Section {
                 ForEach(styles, id: \.site) { style in
@@ -43,13 +43,13 @@ struct SiteStyleScreen: View {
                 Section {
                     Toggle(t("settings.siteStyles.title"), isOn: Binding(
                         get: { style.on },
-                        set: { on in Task { await model.setPreference(.siteStylesOn(site: site, on: on)) } }))
+                        set: { on in model.setPreference(.siteStylesOn(site: site, on: on)) }))
                 }
                 Section {
                     Button(t("settings.siteStyles.reset"), role: .destructive) {
                         model.notices.confirm(title: t("settings.siteStyles.resetAsk", ["name": WebRouter.name(site)]),
                                               action: t("settings.siteStyles.reset"), destructive: true) {
-                            Task { await model.setPreference(.siteStyles(site: site, css: "", js: "")) }
+                            model.setPreference(.siteStyles(site: site, css: "", js: ""))
                         }
                     }
                     .disabled(!style.edited)

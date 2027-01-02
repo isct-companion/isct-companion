@@ -13,7 +13,7 @@ struct DataUpdatesScreen: View {
                 Section {
                     Toggle(t("settings.main.updateOnCellularData"), isOn: Binding(
                         get: { model.preferences?.allowCellular ?? false },
-                        set: { on in Task { await model.setPreference(.allowCellular(on: on)) } }))
+                        set: { on in model.setPreference(.allowCellular(on: on)) }))
                 } footer: {
                     Text(t("settings.main.whenOffAutomaticUpdatesWait"))
                 }

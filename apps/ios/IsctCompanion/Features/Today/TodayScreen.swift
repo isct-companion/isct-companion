@@ -68,8 +68,8 @@ struct TodayScreen: View {
         Group {
             if !columns { header }
             AnnouncementBanners(items: model.announcements?.items ?? [])
-            if let problem = model.problem {
-                ProblemBanner(text: problem, dismiss: model.dismissProblem)
+            if let failure = model.readFailure {
+                ProblemBanner(text: failure, retry: model.retryRead)
             } else if let problem = model.syncSnapshot?.problem {
                 SyncProblemBanner(problem: problem)
             }
@@ -82,7 +82,7 @@ struct TodayScreen: View {
             if let today = model.today {
                 TodayContent(today: today, now: now, spread: columns)
                     .transition(.opacity)
-            } else if !model.needsAccount {
+            } else if !model.needsAccount, model.readFailure == nil {
                 SkeletonRows(rows: 4).transition(.opacity)
             }
         }
@@ -147,7 +147,7 @@ private struct RecentLabel: View {
             SectionLabel(t("today.new"))
             Spacer()
             Button(t("today.markAllAsRead")) {
-                Task { await model.markAllRecentSeen() }
+                model.markAllRecentSeen()
             }
             .font(.subheadline.weight(.semibold))
             .buttonStyle(.borderless)
@@ -757,7 +757,7 @@ private struct RecentCard: View {
     private func recentRow(color: String?, title: String, detail: String?, tag: TagChip, courseId: String?,
                            seen: (RecentKind, String)) -> some View {
         CardLink(route: courseId.map { CourseRoute(id: $0) }, opened: {
-            Task { await model.markRecentSeen(seen.0, seen.1) }
+            model.markRecentSeen(seen.0, seen.1)
         }) {
             CourseSquare(color: color)
             VStack(alignment: .leading, spacing: Theme.space1) {

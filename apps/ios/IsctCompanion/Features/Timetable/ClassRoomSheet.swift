@@ -7,15 +7,20 @@ struct ClassRoomSheet: View {
     let block: Occurrence
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var form: ClassRoom?
+    @State private var reading = CoreRead<ClassRoom>()
     @State private var room = ""
     @State private var scope = RoomScope.once
     @State private var busy = false
+    @State private var failure: String?
+
+    private var form: ClassRoom? { reading.value }
 
     var body: some View {
         NavigationStack {
             Form {
                 Group {
+                    ReadFailure(reading)
+                    if let failure { ProblemBanner(text: failure) }
                     if let form {
                         if let conflict = form.conflict {
                             Section {
@@ -61,12 +66,16 @@ struct ClassRoomSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
-        .task {
-            guard let answer = await model.classRoom(block.key) else { return dismiss() }
-            room = answer.room
-            scope = answer.scope
-            form = answer
+        .reading(reading, of: block.key) { model in
+            let answer = try await model.classRoom(block.key)
+            // What was typed meanwhile stays when the form is read again.
+            if form == nil {
+                room = answer.room
+                scope = answer.scope
+            }
+            return answer
         }
+    }
     }
 
     /// `每次`, `每周五 第 7–8 节`, `仅这一次`
@@ -84,8 +93,14 @@ struct ClassRoomSheet: View {
 
     private func save(_ room: String, _ scope: RoomScope) {
         busy = true
+        failure = nil
         Task {
-            if await model.setClassRoom(block.key, room: room, scope: scope) { dismiss() }
+            do {
+                try await model.setClassRoom(block.key, room: room, scope: scope)
+                dismiss()
+            } catch {
+                failure = AppModel.describe(error)
+            }
             busy = false
         }
     }

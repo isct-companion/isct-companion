@@ -10,13 +10,13 @@ struct RecordScreen: View {
     @Environment(AppModel.self) private var model
     @State private var selection: Scope?
 
-    @State private var loaded: (term: String, record: DeadlineGroups)?
+    @State private var quarter = CoreRead<AssignmentBoard>()
 
     private var scope: Scope? { selection ?? model.currentTerm.map(Scope.quarter) }
 
     private var record: DeadlineGroups? {
         switch scope {
-        case let .quarter(term): loaded?.term == term ? loaded?.record : nil
+        case .quarter: quarter.value?.record
         case .all: model.board?.record
         case nil: nil
         }
@@ -24,6 +24,11 @@ struct RecordScreen: View {
 
     var body: some View {
         List {
+            if case .quarter = scope {
+                ReadFailure(quarter)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+            }
             if let record {
                 if record.isOpenEmpty && record.pastEarlier.isEmpty && record.hidden.isEmpty {
                     Text(t("lectures.noAssignments"))
@@ -32,7 +37,7 @@ struct RecordScreen: View {
                 } else {
                     RecordSections(record: record).id(scope)
                 }
-            } else {
+            } else if quarter.failure == nil {
                 // Core has not answered yet: rows shaped like the ones coming.
                 SkeletonRows(rows: 4)
                     .listRowBackground(Color.clear)
@@ -64,16 +69,10 @@ struct RecordScreen: View {
             }
         }
         .onAppear { model.syncHint(.open(view: .assignments)) }
-        .task(id: ReadKey(scope: scope, revision: model.contentRevision)) {
-            guard case let .quarter(term) = scope else { return }
-            let board = await model.board(term: term)
-            guard !Task.isCancelled else { return }
-            loaded = board.map { (term, $0.record) }
-        }
+        .reading(quarter, of: quarterTerm, enabled: quarterTerm != nil) { try await $0.board(term: quarterTerm ?? "") }
     }
 
-    private struct ReadKey: Equatable {
-        let scope: Scope?
-        let revision: Int
+    private var quarterTerm: String? {
+        if case let .quarter(term) = scope { term } else { nil }
     }
 }

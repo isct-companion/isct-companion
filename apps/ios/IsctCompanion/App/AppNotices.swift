@@ -36,6 +36,8 @@ final class AppNotices {
         do {
             try await work()
             return true
+        } catch is CancellationError {
+            return false
         } catch {
             show(AppModel.describe(error))
             return false
@@ -104,7 +106,7 @@ struct AppNoticeLayer: ViewModifier {
     private var reviewMoment: Bool {
         ReviewPrompt.shared.accomplished && atToday && interactive && !busy && welcomed && dialog == nil
             && model.notices.requests.isEmpty && model.notices.feedback == nil && model.undo == nil
-            && model.updateOffer == nil && model.problem == nil && model.syncSnapshot?.problem == nil
+            && model.updateOffer == nil && model.readFailure == nil && model.syncSnapshot?.problem == nil
     }
 
     private struct Eligibility: Equatable {
@@ -162,7 +164,7 @@ struct AppNoticeLayer: ViewModifier {
                         FeedbackCapsule(
                             interactive: showFeedback,
                             text: undo.text,
-                            undo: { Task { await model.applyUndo(undo) } },
+                            undo: { model.applyUndo(undo) },
                             expire: { model.dismissUndo(undo) }
                         ).id(undo.id)
                     } else if let feedback = model.notices.feedback {
@@ -192,7 +194,7 @@ struct AppNoticeLayer: ViewModifier {
             let done = { model.closeUpdate(release.version) }
             var actions: [AppNotices.Dialog.Action] = [
                 .init(label: t("common.later"), role: .cancel, run: done),
-                .init(label: t("appUpdate.prompt.skip"), run: { Task { await model.skipUpdate(release.version) } }),
+                .init(label: t("appUpdate.prompt.skip"), run: { model.skipUpdate(release.version) }),
             ]
             if let url = URL(string: release.url) {
                 actions.append(.init(label: t("appUpdate.openAppStore"), preferred: true, run: { done(); openURL(url) }))

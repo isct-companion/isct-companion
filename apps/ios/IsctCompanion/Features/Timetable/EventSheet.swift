@@ -42,6 +42,7 @@ struct EventSheet: View {
     @State private var color: String?
     @State private var ready = false
     @State private var busy = false
+    @State private var failure: String?
     @State private var confirmsDelete = false
     /// Core's answer for the form as it is (`EventCheck`); none yet until
     /// it has answered.
@@ -51,6 +52,7 @@ struct EventSheet: View {
         NavigationStack {
             Form {
                 Group {
+                    if let failure { ProblemBanner(text: failure) }
                     Section {
                         TextField(t("courses.title"), text: $title)
                         TextField(t("common.room"), text: $room)
@@ -103,35 +105,45 @@ struct EventSheet: View {
         .interactiveDismissDisabled(busy)
         .task { await open() }
         // Core says whether the form can be saved, as saving judges it.
-        .task(id: [title, Self.clock(start), Self.clock(end)] + days.sorted().map(String.init)) {
-            check = await model.eventCheck(
-                title: title, days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end))
+        .task(id: [String(ready), title, Self.clock(start), Self.clock(end)] + days.sorted().map(String.init)) {
+            guard ready else { return }
+            await attempt {
+                check = try await model.eventCheck(
+                    title: title, days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end))
+            }
         }
     }
 
-    /// Without Core's answer a new event's form still opens, with nothing
-    /// chosen and no quarter to save to; a stored event that is gone closes.
     private func open() async {
-        switch request.source {
-        case let .new(day, periods):
-            if let draft = await model.newEventDraft(on: day, periods: periods) {
+        await attempt {
+            switch request.source {
+            case let .new(day, periods):
+                let draft = try await model.newEventDraft(on: day, periods: periods)
                 term = draft.termId
                 days = Set(draft.days)
                 start = Self.time(draft.startTime) ?? start
                 end = Self.time(draft.endTime) ?? end
+            case let .stored(id):
+                let draft = try await model.eventDraft(id: id)
+                editing = draft.editing
+                color = draft.color
+                term = draft.termId
+                title = draft.title
+                room = draft.room
+                days = Set(draft.days)
+                start = Self.time(draft.startTime) ?? start
+                end = Self.time(draft.endTime) ?? end
             }
-        case let .stored(id):
-            guard let draft = await model.eventDraft(id: id) else { return dismiss() }
-            editing = draft.editing
-            color = draft.color
-            term = draft.termId
-            title = draft.title
-            room = draft.room
-            days = Set(draft.days)
-            start = Self.time(draft.startTime) ?? start
-            end = Self.time(draft.endTime) ?? end
+            ready = true
         }
-        ready = true
+    }
+
+    /// The form keeps what was entered and says why Core did not take it.
+    private func attempt(_ work: () async throws -> Void) async {
+        failure = nil
+        do { try await work() } catch {
+            if !Task.isCancelled { failure = AppModel.describe(error) }
+        }
     }
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -141,11 +153,11 @@ struct EventSheet: View {
         guard let term, canSave else { return }
         busy = true
         defer { busy = false }
-        if await model.saveEvent(
-            termId: term, title: trimmedTitle, room: room.trimmingCharacters(in: .whitespacesAndNewlines),
-            days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end),
-            color: color, editing: editing)
-        {
+        await attempt {
+            try await model.saveEvent(
+                termId: term, title: trimmedTitle, room: room.trimmingCharacters(in: .whitespacesAndNewlines),
+                days: days.sorted(), startTime: Self.clock(start), endTime: Self.clock(end),
+                color: color, editing: editing)
             dismiss()
         }
     }
@@ -154,7 +166,10 @@ struct EventSheet: View {
         guard let editing else { return }
         busy = true
         defer { busy = false }
-        if await model.deleteEvent(editing) { dismiss() }
+        await attempt {
+            try await model.deleteEvent(editing)
+            dismiss()
+        }
     }
 
     /// `13:30` as a time today in Tokyo, for the pickers.

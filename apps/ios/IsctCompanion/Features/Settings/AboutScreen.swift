@@ -149,7 +149,7 @@ struct AboutScreen: View {
         }
         Toggle(isOn: Binding(
             get: { model.preferences?.appUpdateChecks ?? true },
-            set: { on in Task { await model.setPreference(.appUpdateChecks(on: on)) } }
+            set: { on in model.setPreference(.appUpdateChecks(on: on)) }
         )) {
             Label { Text(t("appUpdate.checkAutomatically")) } icon: {
                 SettingsIcon(symbol: "arrow.triangle.2.circlepath", tint: Theme.muted)

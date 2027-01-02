@@ -83,7 +83,7 @@ struct AnnouncementBanners: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if item.closable {
                     Button {
-                        Task { await model.dismissAnnouncement(item.id) }
+                        model.dismissAnnouncement(item.id)
                     } label: {
                         Image(systemName: "xmark").foregroundStyle(Theme.muted)
                     }

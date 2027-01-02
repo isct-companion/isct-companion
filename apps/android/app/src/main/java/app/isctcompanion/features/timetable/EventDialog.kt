@@ -1,5 +1,7 @@
 package app.isctcompanion.features.timetable
 
+import kotlinx.coroutines.CancellationException
+import app.isctcompanion.core.AppModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,38 +70,58 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
     var days by remember { mutableStateOf(emptySet<Int>()) }
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    suspend fun attempt(work: suspend () -> Unit) {
+        failure = null
+        try {
+            work()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            failure = AppModel.describe(error)
+        }
+    }
+    /** Keeps what was entered when Core does not take it. */
+    fun write(change: suspend () -> Unit) = scope.launch {
+        busy = true
+        attempt {
+            change()
+            dismiss()
+        }
+        busy = false
+    }
     var start by remember { mutableStateOf(LocalTime.MIDNIGHT) }
     var end by remember { mutableStateOf(LocalTime.MIDNIGHT) }
     LaunchedEffect(request) {
-        when (request) {
-            // Without Core's answer a new event's form still opens, with
-            // nothing chosen and no quarter to save to.
-            is EventRequest.New -> model.newEventDraft(request.day, request.periods)?.let { draft ->
-                term = draft.termId
-                days = draft.days.map { it.toInt() }.toSet()
-                start = LocalTime.parse(draft.startTime)
-                end = LocalTime.parse(draft.endTime)
+        attempt {
+            when (request) {
+                is EventRequest.New -> {
+                    val draft = model.newEventDraft(request.day, request.periods)
+                    term = draft.termId
+                    days = draft.days.map { it.toInt() }.toSet()
+                    start = LocalTime.parse(draft.startTime)
+                    end = LocalTime.parse(draft.endTime)
+                }
+                is EventRequest.Stored -> {
+                    val draft = model.eventDraft(request.id)
+                    editing = draft.editing
+                    color = draft.color
+                    term = draft.termId
+                    title = draft.title
+                    room = draft.room
+                    days = draft.days.map { it.toInt() }.toSet()
+                    start = LocalTime.parse(draft.startTime)
+                    end = LocalTime.parse(draft.endTime)
+                }
             }
-            // A stored event that is gone closes its form.
-            is EventRequest.Stored -> {
-                val draft = model.eventDraft(request.id) ?: return@LaunchedEffect dismiss()
-                editing = draft.editing
-                color = draft.color
-                term = draft.termId
-                title = draft.title
-                room = draft.room
-                days = draft.days.map { it.toInt() }.toSet()
-                start = LocalTime.parse(draft.startTime)
-                end = LocalTime.parse(draft.endTime)
-            }
+            ready = true
         }
-        ready = true
     }
     // Core says whether the form can be saved, as saving judges it.
     var check by remember { mutableStateOf<EventCheck?>(null) }
     // A whole minute prints as Core stores it, `HH:mm`.
-    LaunchedEffect(title, days, start, end) {
-        check = model.eventCheck(title, days.sorted(), start.toString(), end.toString())
+    LaunchedEffect(ready, title, days, start, end) {
+        if (ready) attempt { check = model.eventCheck(title, days.sorted(), start.toString(), end.toString()) }
     }
     val canSave = ready && !busy && term != null && check != null && check?.problem == null
     AlertDialog(
@@ -124,6 +146,7 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
                     TimeField(t("courses.ends"), end, Modifier.weight(1f), enabled = ready) { end = it }
                 }
                 if (ready && check?.problem == EventProblem.ORDER) Text(t("courses.theEventMustEndAfter"), color = Theme.colors.danger)
+                failure?.let { Text(it, color = Theme.colors.danger) }
                 term?.let { Text(it.replace("-", " "), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted) }
                 editing?.let { row ->
                     TextButton(
@@ -133,12 +156,7 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
                                 t("courses.deleteTitle", "title" to title), t("common.delete"),
                                 t("courses.removeThisEventFromYour"), destructive = true,
                             ) {
-                                busy = true
-                                scope.launch {
-                                    val deleted = model.deleteEvent(row)
-                                    busy = false
-                                    if (deleted) dismiss()
-                                }
+                                write { model.deleteEvent(row) }
                             }
                         },
                     ) { Text(t("courses.deleteEvent"), color = Theme.colors.danger) }
@@ -148,13 +166,8 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
         confirmButton = {
             TextButton(enabled = canSave, onClick = {
                 val quarter = term ?: return@TextButton
-                busy = true
-                scope.launch {
-                    val saved = model.saveEvent(
-                        quarter, title.trim(), room.trim(), days.sorted(), start.toString(), end.toString(), color, editing,
-                    )
-                    busy = false
-                    if (saved) dismiss()
+                write {
+                    model.saveEvent(quarter, title.trim(), room.trim(), days.sorted(), start.toString(), end.toString(), color, editing)
                 }
             }) { Text(t("common.save")) }
         },

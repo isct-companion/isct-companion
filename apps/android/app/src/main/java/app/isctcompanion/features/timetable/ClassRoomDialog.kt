@@ -1,5 +1,10 @@
 package app.isctcompanion.features.timetable
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.CancellationException
+import app.isctcompanion.design.UnreadDialog
+import app.isctcompanion.core.rememberCoreRead
+import app.isctcompanion.core.AppModel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,7 +14,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,26 +38,37 @@ import kotlinx.coroutines.launch
  * empty room follows the school, or the weekly room. */
 @Composable
 internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
+    val reading = rememberCoreRead(block.key) { it.classRoom(block.key) }
+    val form = reading.value
+    when {
+        form != null -> ClassRoomForm(block.key, form, dismiss)
+        reading.failure != null -> UnreadDialog(t("timetable.changeRoom"), reading, dismiss)
+    }
+}
+
+@Composable
+private fun ClassRoomForm(key: String, shown: ClassRoom, dismiss: () -> Unit) {
     val model = LocalModel.current
     val launcher = rememberCoroutineScope()
-    var form by remember { mutableStateOf<ClassRoom?>(null) }
-    var room by remember { mutableStateOf("") }
-    var scope by remember { mutableStateOf(RoomScope.ONCE) }
+    var room by rememberSaveable { mutableStateOf(shown.room) }
+    var scope by rememberSaveable { mutableStateOf(shown.scope) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(block.key) {
-        val answer = model.classRoom(block.key) ?: return@LaunchedEffect dismiss()
-        room = answer.room
-        scope = answer.scope
-        form = answer
-    }
-    val shown = form ?: return
+    var failure by remember { mutableStateOf<String?>(null) }
     val conflict = shown.conflict
     fun save(room: String, chosen: RoomScope) {
         busy = true
+        failure = null
         launcher.launch {
-            val saved = model.setClassRoom(block.key, room, chosen)
-            busy = false
-            if (saved) dismiss()
+            try {
+                model.setClassRoom(key, room, chosen)
+                dismiss()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failure = AppModel.describe(error)
+            } finally {
+                busy = false
+            }
         }
     }
     AlertDialog(
@@ -86,6 +101,7 @@ internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
                         }
                     }
                 }
+                failure?.let { Text(it, color = Theme.colors.danger) }
             }
         },
         confirmButton = {

@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.core.rememberCoreRead
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +36,7 @@ internal fun BrowseList(calls: ExamCalls) {
     val navigator = LocalNavigator.current
     var query by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<Pair<String, List<ExamSubject>>?>(null) }
-    val courses = rememberCurrentCourses()
+    val courses = rememberCoreRead { it.examCourses() }
     LaunchedEffect(query) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@LaunchedEffect

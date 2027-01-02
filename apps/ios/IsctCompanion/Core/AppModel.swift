@@ -40,8 +40,9 @@ final class AppModel {
     private(set) var syncSnapshot: SyncSnapshot?
     /// Undo for the last change that offers one (a hide, a lesson change).
     private(set) var undo: UndoAction?
-    /// One "needs you" banner (sync feedback level 3).
-    private(set) var problem: String?
+    /// Why the records most pages show (`today`, `board`, …) could not be read
+    /// again; they keep what they had.
+    private(set) var readFailure: String?
     /// Cells read so far by a running Matrix scan, from Core's `ocr-progress`.
     private(set) var ocrProgress = 0
     private var ocrOperation: UInt64?
@@ -424,7 +425,7 @@ final class AppModel {
         }
         return dashboardReads.refresh(session, read: { generation in
             try await self.readDashboard(session, generation: generation)
-        }, failed: { self.problem = Self.describe($0) })
+        }, failed: { self.readFailure = Self.describe($0) })
     }
 
     func refresh() async { await scheduleRefresh(force: true)?.value }
@@ -464,6 +465,7 @@ final class AppModel {
             }
         }
         dashboardHashes = Array(result.hashes.prefix(result.values.count))
+        readFailure = nil
         // The extension's list follows the board and the interface language;
         // a language change leaves the board's digest as it was.
         if let board {
@@ -539,65 +541,67 @@ final class AppModel {
             ?? TimetableScreen.monday(of: AppClock.now)
     }
 
-    func week(starting monday: Date) async -> TimetablePage? {
-        guard let session else { return nil }
-        return await timetableWeeks.week(starting: monday, session: session)
+    /// The week of `monday`; nil when a newer read took this one's place.
+    func week(starting monday: Date) async throws -> TimetablePage? {
+        guard let session else { throw SdkError.closed }
+        return try await timetableWeeks.week(starting: monday, session: session)
     }
 
     /// A quarter as an iCalendar file, written by Core as the desktop's export.
     func quarterIcs(term: String, scope: CalendarExportScope) async throws -> String {
-        guard let session else { throw SdkError(.unavailable, "quarter calendar") }
         let query = WorkspaceQuery.quarterIcs(term: term, scope: scope, generatedAt: Self.timestamp(AppClock.now))
-        let result = try await session.answer { try await $0.scheduleQuery(queries: [query]) }
-        guard case let .quarterIcs(text)? = result.values.first else { throw SdkError(.unavailable, "quarter calendar") }
+        guard case let .quarterIcs(text) = try await ask(query) else { throw SdkError.unexpected }
         return text
     }
 
     /// The quarter's courses as Core lists them for the course list.
-    func lectureList(_ term: String) async -> LectureList? {
-        guard case let .lectureList(view)? = await answer(
-            .lectureList(term: term, now: Self.timestamp(AppClock.now)), key: "lectureList/\(term)")
-        else { return nil }
+    func lectureList(_ term: String) async throws -> LectureList {
+        let query = WorkspaceQuery.lectureList(term: term, now: Self.timestamp(AppClock.now))
+        guard case let .lectureList(view) = try await held("lectureList/\(term)", query) else { throw SdkError.unexpected }
         return view
     }
 
     func examShare(_ action: ExamAction) async throws -> ExamAnswer {
-        guard let session else { throw SdkError(.unavailable, "unavailable") }
+        guard let session else { throw SdkError.closed }
         let answer = try await session.answer { try await $0.examShare(action: action) }
         if case let .account(account) = answer { examAccount = account }
         return answer
     }
 
-    func examCourses() async -> ExamCourseList? {
-        guard case let .examCourses(list)? = await answer(.examCourses, key: "examCourses")
-        else { return nil }
+    func examCourses() async throws -> ExamCourseList {
+        guard case let .examCourses(list) = try await held("examCourses", .examCourses) else { throw SdkError.unexpected }
         return list
     }
 
     /// One quarter's assignments as Core groups them, for 授業's 課題.
-    func board(term: String) async -> AssignmentBoard? {
-        guard case let .assignmentBoard(board)? = await answer(
-            .assignmentBoard(now: Self.timestamp(AppClock.now), term: term), key: "board/\(term)")
-        else { return nil }
+    func board(term: String) async throws -> AssignmentBoard {
+        let query = WorkspaceQuery.assignmentBoard(now: Self.timestamp(AppClock.now), term: term)
+        guard case let .assignmentBoard(board) = try await held("board/\(term)", query) else { throw SdkError.unexpected }
         return board
     }
 
     /// The last axis Core gave, so a timetable draws its rows at once.
     var lastTimetableAxis: TimetableAxis?
 
-    /// A course's LMS content lesson by lesson.
-    func courseContent(_ id: String) async -> CourseContent? {
-        guard case let .courseContent(content)? = await answer(
-            .courseContent(courseId: id, now: Self.timestamp(AppClock.now)), key: "courseContent/\(id)")
-        else { return nil }
+    /// A course's page as of now: exams already over are left out.
+    func courseDetail(_ id: String) async throws -> CourseDetail {
+        let query = WorkspaceQuery.courseDetail(courseId: id, now: Self.timestamp(AppClock.now))
+        guard case let .courseDetail(detail) = try await held("courseDetail/\(id)", query) else { throw SdkError.unexpected }
+        return detail
+    }
+
+    /// A course's LMS content lesson by lesson; nil once the course is gone.
+    func courseContent(_ id: String) async throws -> CourseContent? {
+        let query = WorkspaceQuery.courseContent(courseId: id, now: Self.timestamp(AppClock.now))
+        guard case let .courseContent(content) = try await held("courseContent/\(id)", query) else { throw SdkError.unexpected }
         return content
     }
 
-    /// One assignment with its LMS text and files, for the in-app page.
-    func assignmentDetail(_ id: String) async -> AssignmentDetail? {
-        guard case let .assignmentDetail(detail)? = await answer(
-            .assignmentDetail(assignmentId: id), key: "assignmentDetail/\(id)")
-        else { return nil }
+    /// One assignment with its LMS text and files, for the in-app page; nil
+    /// once it is gone.
+    func assignmentDetail(_ id: String) async throws -> AssignmentDetail? {
+        let query = WorkspaceQuery.assignmentDetail(assignmentId: id)
+        guard case let .assignmentDetail(detail) = try await held("assignmentDetail/\(id)", query) else { throw SdkError.unexpected }
         return detail
     }
 
@@ -605,72 +609,60 @@ final class AppModel {
     /// would leave them, numbered, without writing (Core's `ClassDays`).
     /// With `edit`, Core makes that change first and the view carries the
     /// next draft.
-    func classDays(_ courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = nil) async -> ClassDaysView? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
-                .classDays(courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft, edit: edit)
-            ]) }),
-            case let .classDays(view)? = result.values.first
-        else { return nil }
+    func classDays(_ courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = nil) async throws -> ClassDaysView {
+        let query = WorkspaceQuery.classDays(
+            courseId: courseId, now: Self.timestamp(AppClock.now), draft: draft, edit: edit)
+        guard case let .classDays(view) = try await ask(query) else { throw SdkError.unexpected }
+        guard let view else { throw Self.courseGone }
         return view
     }
 
+    /// A deadline's countdown as of now; nil when it cannot be had, and the
+    /// chip keeps what it shows until its list is read again.
     func deadlineDisplay(at: String) async -> TaskDeadlineView? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
-                .deadlineDisplay(at: at, now: Self.timestamp(AppClock.now, fractional: true))
-            ]) }),
-            case let .deadlineDisplay(display)? = result.values.first
-        else { return nil }
+        let query = WorkspaceQuery.deadlineDisplay(at: at, now: Self.timestamp(AppClock.now, fractional: true))
+        guard case let .deadlineDisplay(display)? = try? await ask(query) else { return nil }
         return display
     }
 
     /// The academic year (April–March) a date belongs to.
-    func academicYear(of date: Date) async -> Int32? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
-                .academicYears(date: Self.civil(date), selectedYear: 0)
-            ]) }),
-            case let .academicYears(index)? = result.values.first
-        else { return nil }
+    func academicYear(of date: Date) async throws -> Int32 {
+        let query = WorkspaceQuery.academicYears(date: Self.civil(date), selectedYear: 0)
+        guard case let .academicYears(index) = try await ask(query) else { throw SdkError.unexpected }
         return index.currentYear
     }
 
     /// Every week of an academic year with its quarter, for the timetable picker.
-    func timetableYear(_ year: Int32) async -> TimetableYear? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [.timetableYear(year: year)]) }),
-            case let .timetableYear(view)? = result.values.first
-        else { return nil }
+    func timetableYear(_ year: Int32) async throws -> TimetableYear {
+        guard case let .timetableYear(view) = try await held("timetableYear/\(year)", .timetableYear(year: year))
+        else { throw SdkError.unexpected }
         return view
     }
 
     /// What an item or link of the course `courseId` opens as; a file is
     /// downloaded (or reused) through the signed-in LMS session.
-    func openMaterial(courseId: String, source: String) async -> IsctCore.Material? {
-        guard let session,
-            let material = try? await session.answer({ try await $0.openMaterial(
-                courseId: courseId, source: source, download: true, readText: false, limit: nil
-            ) })
-        else { return nil }
-        return material
+    func openMaterial(courseId: String, source: String) async throws -> IsctCore.Material {
+        guard let session else { throw SdkError.closed }
+        return try await session.answer {
+            try await $0.openMaterial(courseId: courseId, source: source, download: true, readText: false, limit: nil)
+        }
     }
 
     /// A picture in the course's text, from the course folder or downloaded
     /// within Core's automatic download limit.
-    func loadPicture(courseId: String, source: String) async -> IsctCore.Material? {
-        guard let session,
-            let material = try? await session.answer({ try await $0.loadPicture(courseId: courseId, source: source) })
-        else { return nil }
-        return material
+    func loadPicture(courseId: String, source: String) async throws -> IsctCore.Material {
+        guard let session else { throw SdkError.closed }
+        return try await session.answer { try await $0.loadPicture(courseId: courseId, source: source) }
     }
 
-    /// A course's page as of now: exams already over are left out.
-    func courseDetail(_ id: String) async -> CourseDetail? {
-        guard case let .courseDetail(detail)? = await answer(
-            .courseDetail(courseId: id, now: Self.timestamp(AppClock.now)), key: "courseDetail/\(id)")
-        else { return nil }
-        return detail
+    private static var courseGone: SdkError { SdkError(.conflict, "The course is no longer there.") }
+
+    /// Core's answer to one query, read each time.
+    private func ask(_ query: WorkspaceQuery) async throws -> WorkspaceQueryResult {
+        guard let session else { throw SdkError.closed }
+        let result = try await session.answer { try await $0.scheduleQuery(queries: [query]) }
+        guard let value = result.values.first else { throw SdkError.unexpected }
+        return value
     }
 
     /// One of Core's answers a screen holds (`answers`).
@@ -688,17 +680,17 @@ final class AppModel {
     /// an answer whose digest is unchanged keeps the held value. `key` leaves
     /// out the moment a query carries; a forced refresh (a boundary, the app
     /// coming back) empties the answers.
-    private func answer(_ query: WorkspaceQuery, key: String) async -> WorkspaceQueryResult? {
-        guard let session else { return nil }
+    private func held(_ key: String, _ query: WorkspaceQuery) async throws -> WorkspaceQueryResult {
+        guard let session else { throw SdkError.closed }
         let held = answers[key]
         if let held, held.validUntil.map({ AppClock.now < $0 }) ?? true,
-            let version = try? session.readVersion(reads: held.reads), version <= held.seq
+            try session.readVersion(reads: held.reads) <= held.seq
         {
             return held.value
         }
-        guard let result = try? await session.answer({ try await $0.scheduleQuery(queries: [query]) }),
-            let value = result.values.first, let hash = result.hashes.first
-        else { return nil }
+
+        let result = try await session.answer { try await $0.scheduleQuery(queries: [query]) }
+        guard let value = result.values.first, let hash = result.hashes.first else { throw SdkError.unexpected }
         let shown = held?.hash == hash ? held!.value : value
         answers[key] = Answer(
             value: shown, reads: result.reads, seq: result.seq, hash: hash,
@@ -706,80 +698,94 @@ final class AppModel {
         return shown
     }
 
-
     /// Closes a closable alert on this device; Core keeps it closed.
-    func dismissAnnouncement(_ id: String) async {
-        await editWorkspace(.dismissAnnouncement(id: id))
-    }
+    func dismissAnnouncement(_ id: String) { change(.dismissAnnouncement(id: id)) }
 
     // MARK: Intents
 
     // Every status change offers Undo, which commits the opposite change.
-    func setHidden(_ item: DeadlineItem, _ hidden: Bool) async {
-        if await mark(item.assignmentId, hidden: hidden, pinned: nil) {
-            undo = UndoAction(
-                text: t(hidden ? "app.hidTitle" : "app.shownTitle", ["title": item.title]),
-                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: !hidden, pinned: nil, done: nil))
-        }
+    func setHidden(_ item: DeadlineItem, _ hidden: Bool) {
+        change(mark(item, hidden: hidden), undoing: UndoAction(
+            text: t(hidden ? "app.hidTitle" : "app.shownTitle", ["title": item.title]),
+            intent: mark(item, hidden: !hidden)))
     }
 
     /// For work the LMS never hears of, such as a report handed in on paper.
-    func setDone(_ item: DeadlineItem, _ done: Bool) async {
-        if await mark(item.assignmentId, hidden: nil, pinned: nil, done: done) {
-            undo = UndoAction(
-                text: t(done ? "app.markedDoneTitle" : "app.markedNotDoneTitle", ["title": item.title]),
-                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: nil, done: !done))
-        }
+    func setDone(_ item: DeadlineItem, _ done: Bool) {
+        change(mark(item, done: done), undoing: UndoAction(
+            text: t(done ? "app.markedDoneTitle" : "app.markedNotDoneTitle", ["title": item.title]),
+            intent: mark(item, done: !done)))
     }
 
-    func setPinned(_ item: DeadlineItem, _ pinned: Bool) async {
-        if await mark(item.assignmentId, hidden: nil, pinned: pinned) {
-            undo = UndoAction(
-                text: t(pinned ? "app.pinnedTitle" : "app.unpinnedTitle", ["title": item.title]),
-                intent: .setAssignmentMark(assignmentId: item.assignmentId, hidden: nil, pinned: !pinned, done: nil))
-        }
+    func setPinned(_ item: DeadlineItem, _ pinned: Bool) {
+        change(mark(item, pinned: pinned), undoing: UndoAction(
+            text: t(pinned ? "app.pinnedTitle" : "app.unpinnedTitle", ["title": item.title]),
+            intent: mark(item, pinned: !pinned)))
+    }
+
+    private func mark(
+        _ item: DeadlineItem, hidden: Bool? = nil, pinned: Bool? = nil, done: Bool? = nil
+    ) -> WorkspaceIntent {
+        .setAssignmentMark(assignmentId: item.assignmentId, hidden: hidden, pinned: pinned, done: done)
     }
 
     /// Undo: commits the intent that puts back what the change replaced.
-    func applyUndo(_ operation: UndoAction) async {
+    func applyUndo(_ operation: UndoAction) {
         guard undo == operation else { return }
         undo = nil
-        _ = await editWorkspace(operation.intent)
+        change(operation.intent)
     }
 
     func dismissUndo(_ operation: UndoAction) {
         if undo == operation { undo = nil }
     }
-    func dismissProblem() { problem = nil }
 
-    /// Route a committed intent through the same pending read as its event.
+    /// Retry on `readFailure`.
+    func retryRead() {
+        readFailure = nil
+        Task { await refresh() }
+    }
+
+    /// What a control without a form asks for: it goes on when the page that
+    /// asked is left, and a failure shows over whichever page is open. The
+    /// task tells whether Core took it.
+    @discardableResult
+    func change(_ intent: WorkspaceIntent, undoing: UndoAction? = nil) -> Task<Bool, Never> {
+        Task {
+            await notices.attempt {
+                try await commit(intent)
+                if let undoing { undo = undoing }
+            }
+        }
+    }
+
+    /// What a form saves: it goes on when the form is left, and a failure is
+    /// the form's to show.
+    func save(_ intent: WorkspaceIntent, undoing: UndoAction? = nil) async throws {
+        let saving = Task {
+            try await commit(intent)
+            if let undoing { undo = undoing }
+        }
+        try await saving.value
+    }
+
+    /// Commits one intent, then re-reads through the same pending read as its
+    /// event; after a failure too, since another device may have changed the
+    /// row the screen showed.
     private func commit(_ intent: WorkspaceIntent) async throws {
         guard let session else { throw SdkError.closed }
         do {
             _ = try await session.answer { try await $0.commit(intent: intent) }
-            await scheduleRefresh()?.value
-        } catch let error as SdkError where error.code == .conflict {
+        } catch {
             await refresh()
             throw error
         }
-    }
-
-    @discardableResult
-    private func editWorkspace(_ intent: WorkspaceIntent) async -> Bool {
-        do { try await commit(intent); return true }
-        catch let error as SdkError where error.code == .conflict { return false }
-        catch { problem = Self.describe(error); return false }
-    }
-
-    @discardableResult
-    private func mark(_ id: String, hidden: Bool?, pinned: Bool?, done: Bool? = nil) async -> Bool {
-        await editWorkspace(.setAssignmentMark(assignmentId: id, hidden: hidden, pinned: pinned, done: done))
+        await scheduleRefresh()?.value
     }
 
     /// Pull to refresh and "Refresh now": asks Core's planner for everything;
     /// it orders the sources and reports progress in the sync snapshot.
     func refreshFromSchool() {
-        problem = nil
         syncHint(.refresh(scope: .everything))
     }
 
@@ -801,21 +807,17 @@ final class AppModel {
         try? session?.setAppUpdateAside(version: version)
     }
 
-    func skipUpdate(_ version: String) async {
+    func skipUpdate(_ version: String) {
         if updateOffer?.version == version { updateOffer = nil }
-        await setPreference(.skippedAppVersion(version: version))
+        setPreference(.skippedAppVersion(version: version))
     }
 
 
     /// Changes settings the screens show (`WorkspaceIntent.setPreferences`);
     /// each names only its own field, so writes need no ordering.
-    func setPreferences(_ changes: [Preference]) async {
-        await editWorkspace(.setPreferences(changes: changes))
-    }
+    func setPreferences(_ changes: [Preference]) { change(.setPreferences(changes: changes)) }
 
-    func setPreference(_ change: Preference) async {
-        await setPreferences([change])
-    }
+    func setPreference(_ change: Preference) { setPreferences([change]) }
 
     /// Whether this build can read a Matrix card (arm64 devices; not the Intel simulator).
     var canScanMatrix: Bool {
@@ -888,9 +890,9 @@ extension Calendar {
 /// removes, stops iCloud sync before a full reset and announces the change,
 /// which re-reads every screen.
 extension AppModel {
-    func resetPreview(_ request: ResetRequest) async -> ResetSummary? {
-        guard let session else { return nil }
-        return try? await session.resetPreview(request: request)
+    func resetPreview(_ request: ResetRequest) async throws -> ResetSummary {
+        guard let session else { throw SdkError.closed }
+        return try await session.answer { try await $0.resetPreview(request: request) }
     }
 
     func reset(_ request: ResetRequest) async throws {
@@ -902,7 +904,6 @@ extension AppModel {
             }
             _ = try await session.reset(request: request)
         }
-        problem = nil
         await refreshAccounts()
         await refreshSyncSnapshot()
         await backup.refresh()
@@ -914,17 +915,14 @@ extension AppModel {
 extension AppModel {
     /// The form for a class's room (Core's `ClassRoom`), where
     /// `Occurrence.roomEditable` offers it.
-    func classRoom(_ key: String) async -> ClassRoom? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [.classRoom(key: key)]) }),
-            case let .classRoom(form)? = result.values.first
-        else { return nil }
+    func classRoom(_ key: String) async throws -> ClassRoom {
+        guard case let .classRoom(form) = try await ask(.classRoom(key: key)) else { throw SdkError.unexpected }
         return form
     }
 
-    /// Sets it for the classes `scope` names. `false` when Core did not take it.
-    func setClassRoom(_ key: String, room: String, scope: RoomScope) async -> Bool {
-        await editWorkspace(.setClassRoom(key: key, room: room, scope: scope, seen: nil))
+    /// Sets it for the classes `scope` names.
+    func setClassRoom(_ key: String, room: String, scope: RoomScope) async throws {
+        try await save(.setClassRoom(key: key, room: room, scope: scope, seen: nil))
     }
 }
 
@@ -932,19 +930,11 @@ extension AppModel {
 
 extension AppModel {
     /// Opening an item of 今日's 新着: Core stops listing it until it changes.
-    func markRecentSeen(_ list: RecentKind, _ id: String) async {
-        await markSeen(.markRecentSeen(list: list, id: id))
-    }
+    func markRecentSeen(_ list: RecentKind, _ id: String) { change(.markRecentSeen(list: list, id: id)) }
 
     /// 新着's read all: Core stops listing everything new now, past the few it
     /// shows too.
-    func markAllRecentSeen() async {
-        await markSeen(.markAllRecentSeen)
-    }
-
-    private func markSeen(_ intent: WorkspaceIntent) async {
-        try? await commit(intent)
-    }
+    func markAllRecentSeen() { change(.markAllRecentSeen) }
 
     /// Marks one session (`Occurrence.key`); `.class` is a plain class, and
     /// Core clears the mark when that is the default.
@@ -955,9 +945,10 @@ extension AppModel {
         let markTask = Task {
             await previous?.value
             // Undo puts back the record exactly as Core found it.
-            if await editWorkspace(.markSession(key: key, mark: mark)) {
-                undo = UndoAction(text: t(Self.sessionMarkedText(mark)), intent: .undoMarkSession(key: key))
-            }
+            await change(
+                .markSession(key: key, mark: mark),
+                undoing: UndoAction(text: t(Self.sessionMarkedText(mark)), intent: .undoMarkSession(key: key))
+            ).value
         }
         pendingSessionMark = markTask
         await markTask.value
@@ -976,24 +967,13 @@ extension AppModel {
 // MARK: Course page: which lesson each class is
 
 extension AppModel {
-    /// Commits a change to which lesson a course's classes are
-    /// (`recordLesson`, `removeLessonMark`, `setLessonMarks`) and offers Undo
-    /// with `text`, which commits `undo`. `false` when Core did not take it.
-    func editLessons(_ intent: WorkspaceIntent, text: String, undo: WorkspaceIntent) async -> Bool {
-        guard await editWorkspace(intent) else { return false }
-        self.undo = UndoAction(text: text, intent: undo)
-        return true
-    }
-
     /// What a search inside the course finds (Core's `CourseSearch`). Asked
     /// fresh each time: an answer held under the course alone would be
     /// another query's.
-    func courseSearch(_ id: String, query: String) async -> CourseSearch? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(
-                queries: [.courseSearch(courseId: id, query: query)]) }),
-            case let .courseSearch(found)? = result.values.first
-        else { return nil }
+    func courseSearch(_ id: String, query: String) async throws -> CourseSearch {
+        guard case let .courseSearch(found) = try await ask(.courseSearch(courseId: id, query: query))
+        else { throw SdkError.unexpected }
+        guard let found else { throw Self.courseGone }
         return found
     }
 }
@@ -1004,53 +984,42 @@ extension AppModel {
     /// What a new weekly event starts as (Core's `NewEventDraft`): the
     /// weekday and quarter of `day`, at `periods` when a cell chose them,
     /// else 5–6限.
-    func newEventDraft(on day: Date, periods: Data? = nil) async -> NewEventDraft? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(
-                queries: [.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)]) }),
-            case let .newEventDraft(draft)? = result.values.first
-        else { return nil }
+    func newEventDraft(on day: Date, periods: Data? = nil) async throws -> NewEventDraft {
+        let query = WorkspaceQuery.newEventDraft(date: Self.civil(day), weekday: nil, periods: periods)
+        guard case let .newEventDraft(draft) = try await ask(query) else { throw SdkError.unexpected }
         return draft
     }
 
     /// Whether a weekly event's form can be saved, as saving judges it
     /// (Core's `EventCheck`).
-    func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async -> EventCheck? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [
-                .eventCheck(title: title, days: Data(days), startTime: startTime, endTime: endTime, color: nil)
-            ]) }),
-            case let .eventCheck(check)? = result.values.first
-        else { return nil }
+    func eventCheck(title: String, days: [UInt8], startTime: String, endTime: String) async throws -> EventCheck {
+        let query = WorkspaceQuery.eventCheck(
+            title: title, days: Data(days), startTime: startTime, endTime: endTime, color: nil)
+        guard case let .eventCheck(check) = try await ask(query) else { throw SdkError.unexpected }
         return check
     }
 
-    /// A stored weekly event as its form opens on it (Core's `EventDraft`);
-    /// none once it is gone.
-    func eventDraft(id: String) async -> EventDraft? {
-        guard let session,
-            let result = try? await session.answer({ try await $0.scheduleQuery(queries: [.eventDraft(id: id)]) }),
-            case let .eventDraft(draft)? = result.values.first
-        else { return nil }
+    /// A stored weekly event as its form opens on it (Core's `EventDraft`).
+    func eventDraft(id: String) async throws -> EventDraft {
+        guard case let .eventDraft(draft) = try await ask(.eventDraft(id: id)) else { throw SdkError.unexpected }
         return draft
     }
 
     /// Saves a weekly event to `termId` (`WorkspaceIntent.saveEvent`), as the
     /// desktop's event editor does: a new one, to which Core gives a colour,
     /// or with `editing` the stored one its form opened on, keeping `color`.
-    /// `false` when Core did not take it.
     func saveEvent(
         termId: String, title: String, room: String, days: [UInt8], startTime: String, endTime: String,
         color: String?, editing: EditedRow?
-    ) async -> Bool {
+    ) async throws {
         let draft = EventFields(
             title: title, days: Data(days), startTime: startTime, endTime: endTime, room: room, color: color)
-        return await editWorkspace(.saveEvent(draft: draft, termId: termId, editing: editing))
+        try await save(.saveEvent(draft: draft, termId: termId, editing: editing))
     }
 
     /// Deletes the stored weekly event its form opened on.
-    func deleteEvent(_ editing: EditedRow) async -> Bool {
-        await editWorkspace(.deleteEvent(event: editing))
+    func deleteEvent(_ editing: EditedRow) async throws {
+        try await save(.deleteEvent(event: editing))
     }
 }
 
@@ -1063,20 +1032,18 @@ extension AppModel {
         var enrollments: [StudyEnrollment]
     }
 
-    func studyProfile() async -> StudyProfile? {
-        guard case let .studyProfile(view)? = await answer(.studyProfile, key: "studyProfile")
-        else { return nil }
+    func studyProfile() async throws -> StudyProfile {
+        guard case let .studyProfile(view) = try await held("studyProfile", .studyProfile) else { throw SdkError.unexpected }
         return StudyProfile(admissionYear: view.admissionYear, enrollments: view.studyEnrollments)
     }
 
     /// Saves the cohort and degree history through the desktop's intent.
     func setStudyProfile(_ profile: StudyProfile) async throws {
-        try await commit(.setStudyProfile(admissionYear: profile.admissionYear, studyEnrollments: profile.enrollments))
+        try await save(.setStudyProfile(admissionYear: profile.admissionYear, studyEnrollments: profile.enrollments))
     }
 
-    func departments() async -> [DepartmentView] {
-        guard case let .departments(departments)? = await answer(.departments, key: "departments")
-        else { return [] }
+    func departments() async throws -> [DepartmentView] {
+        guard case let .departments(departments) = try await held("departments", .departments) else { throw SdkError.unexpected }
         return departments
     }
 }

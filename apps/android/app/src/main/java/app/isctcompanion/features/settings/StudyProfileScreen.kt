@@ -1,5 +1,8 @@
 package app.isctcompanion.features.settings
 
+import kotlinx.coroutines.CancellationException
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.core.Preference
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -31,31 +34,24 @@ import kotlinx.coroutines.launch
 internal fun StudyProfilePage() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    var departments by remember { mutableStateOf<List<DepartmentView>>(emptyList()) }
-    var stored by remember { mutableStateOf<AppModel.StudyProfile?>(null) }
-    var year by remember { mutableStateOf<Int?>(null) }
-    var stage by remember { mutableStateOf(StudyStage.UNKNOWN) }
-    var currentYear by remember { mutableStateOf<Int?>(null) }
+    val departments = rememberCoreRead { it.departments() }
+    val currentYear = rememberCoreRead { it.academicYear(Format.today()) }
+    val reading = rememberCoreRead { it.studyProfile() }
+    val stored = reading.value
+    // A choice stays until it is stored: what is read meanwhile does not take
+    // its place. A programme picked before the year waits for it.
+    var choice by remember { mutableStateOf<StudyChoice?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    suspend fun load() {
-        val profile = model.studyProfile() ?: return
-        stored = profile
-        year = profile.admissionYear
-        stage = profile.enrollments.lastOrNull()?.stage ?: StudyStage.UNKNOWN
-    }
-    LaunchedEffect(Unit) {
-        departments = model.departments()
-        currentYear = model.academicYear(Format.today())
-    }
-    LaunchedEffect(model.contentRevision) { load() }
+    val year = choice?.year ?: stored?.admissionYear.takeIf { choice == null }
+    val stage = choice?.stage ?: stored?.enrollments?.lastOrNull()?.stage ?: StudyStage.UNKNOWN
 
     // Core stores only ids of its department table, so the stored id is a
     // picker value as it is.
     val departmentId = model.preferences?.departmentId.orEmpty()
     val departmentOptions = listOf("" to t("settings.studyProfile.notSet")) +
-        departments.map { it.id to it.name }
+        departments.value.orEmpty().map { it.id to it.name }
     // The desktop's choices: the ten years up to next year, plus a stored one.
-    val now = currentYear ?: Format.today().year
+    val now = currentYear.value ?: Format.today().year
     val years = ((0 until 10).map { now + 1 - it } + listOfNotNull(year)).distinct().sortedDescending()
     val stages = listOf(
         StudyStage.UNKNOWN to t("settings.studyProfile.notSet"), StudyStage.UNDERGRADUATE to t("settings.studyProfile.undergraduate"), StudyStage.MASTER to t("settings.studyProfile.master"),
@@ -66,8 +62,7 @@ internal fun StudyProfilePage() {
      * latest enrollment's stage, and enrollments without a term start in the
      * admission year's 1Q. */
     fun choose(chosenYear: Int?, chosenStage: StudyStage) {
-        year = chosenYear
-        stage = chosenStage
+        choice = StudyChoice(chosenYear, chosenStage)
         error = null
         val enrollments = stored?.enrollments.orEmpty().toMutableList()
         if (enrollments.isEmpty()) {
@@ -87,15 +82,17 @@ internal fun StudyProfilePage() {
         scope.launch {
             try {
                 model.setStudyProfile(profile)
-                stored = profile
+            } catch (left: CancellationException) {
+                throw left
             } catch (failure: Exception) {
                 error = AppModel.describe(failure)
-                load()
             }
+            choice = null
         }
     }
 
     Page {
+        ReadFailure(reading, departments, currentYear)
         Card {
             PickerRow(t("settings.main.department"), departmentId, departmentOptions) { id ->
                 scope.launch { model.setPreference(Preference.DepartmentId(id.ifEmpty { null })) }
@@ -120,3 +117,5 @@ internal fun StudyProfilePage() {
         }
     }
 }
+
+private data class StudyChoice(val year: Int?, val stage: StudyStage)

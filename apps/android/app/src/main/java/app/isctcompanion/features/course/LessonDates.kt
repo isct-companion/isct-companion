@@ -1,5 +1,12 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.design.classDay
+import app.isctcompanion.design.name
+import app.isctcompanion.design.lessonTitle
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import kotlinx.coroutines.CancellationException
+import app.isctcompanion.core.saveClassDays
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -78,19 +85,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 
-/** A rail label as the shells word it: Core's lesson number (`labelNumber`)
- * in the UI language, another series (演習 3) as Core labels it. */
-internal fun lessonName(label: String?, number: UInt?): String =
-    if (number != null) t("lms.lessonNumber", "number" to number) else label.orEmpty()
-
-internal val LessonContent.name: String get() = lessonName(label, labelNumber)
-
-/** The lesson's name, when the class has one. */
-internal val ClassLesson.lessonTitle: String? get() = label?.let { lessonName(it, labelNumber) }
-
-/** A class's day as the lists and messages name it: `2026/10/05 (Mon)`. */
-private fun classDay(lesson: ClassLesson): String = Format.dayTitle(lesson.date)
-
 /** A class day's types, worded as the timetable's menu words its marks. */
 private val dayTypes = listOf(
     SessionMark.CLASS to "common.markAsClass",
@@ -107,46 +101,6 @@ private fun statusText(lesson: ClassLesson): String = when (lesson.status) {
     ClassStatus.CANCELLED -> t("lessonDates.cancelled")
     ClassStatus.CLOSED -> lesson.closed ?: t("lessonDates.closed")
     ClassStatus.CLASS -> ""
-}
-
-/** The class-day and lesson changes Core offers for one course, each
- * confirmed with Undo (slotledger `3eb157`). */
-internal class LessonEdits(
-    private val model: AppModel,
-    private val courseId: String,
-    private val content: CourseContent,
-) {
-    // A lesson change is undone by the marks Core read before it.
-    private val undoMarks = WorkspaceIntent.SetLessonMarks(courseId, content.marks)
-
-    /** `lesson` is the lesson of the class at `occurrence`. */
-    suspend fun set(occurrence: String, lesson: LessonContent): Boolean {
-        val sectionId = lesson.sectionId ?: return false
-        val name = lesson.name
-        val at = Format.date(occurrence)
-        val day = content.classes.firstOrNull { it.occurrence == occurrence }?.let(::classDay).orEmpty()
-        // The shortcut's class says whether it is today's or the next one.
-        val text = when {
-            occurrence != content.classAt || at == null -> t("lessonDates.classSetTo", "date" to day, "lesson" to name)
-            content.classAtToday ->
-                t("app.todaysTimeClassIsRecorded", "time" to Format.time(at), "lesson" to name)
-            else -> t("app.yourNextClassDateIs", "date" to "$day ${Format.time(at)}", "lesson" to name)
-        }
-        return model.editLessons(WorkspaceIntent.RecordLesson(courseId, occurrence, sectionId), text, undoMarks)
-    }
-
-    suspend fun reset(lesson: ClassLesson): Boolean = model.editLessons(
-        WorkspaceIntent.RemoveLessonMark(courseId, lesson.occurrence),
-        t("lessonDates.markRemoved", "date" to classDay(lesson)),
-        undoMarks,
-    )
-
-    /** Saves the class-days draft at once; Undo puts back how it was. */
-    suspend fun saveDays(draft: ClassDayDraft): Boolean = model.editLessons(
-        WorkspaceIntent.EditClassDays(courseId, draft),
-        t("lessonDates.saved"),
-        WorkspaceIntent.UndoClassDays(courseId),
-    )
 }
 
 @Composable
@@ -177,7 +131,6 @@ private val emptyDraft = ClassDayDraft(emptyList(), emptyList(), emptyList())
 @Composable
 internal fun LessonDatesSheet(
     courseId: String,
-    edit: (suspend (LessonEdits) -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val model = LocalModel.current
@@ -190,22 +143,47 @@ internal fun LessonDatesSheet(
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    var saving by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    fun attempt(work: suspend () -> Unit) = scope.launch {
+        failure = null
+        try {
+            work()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            failure = AppModel.describe(error)
+        }
+    }
     // Core previews the draft; the last answer stays on screen meanwhile.
-    LaunchedEffect(courseId, draft) { model.classDays(courseId, draft)?.let { view = it } }
+    LaunchedEffect(courseId, draft) {
+        attempt { view = model.classDays(courseId, draft) }.join()
+    }
     val shown = view
     // Core makes each change to the draft (`ClassDayEdit`); the sheet keeps
     // the drafts it gets back for Undo and Redo.
     val apply = { edit: ClassDayEdit ->
         val from = draft
-        scope.launch {
-            val next = model.classDays(courseId, from, edit) ?: return@launch
-            if (draft != from) return@launch
+        attempt {
+            val next = model.classDays(courseId, from, edit)
+            if (draft != from) return@attempt
             undo = from
             redo = null
             draft = next.draft
             view = next
         }
         Unit
+    }
+    fun save() = attempt {
+        saving = true
+        try {
+            model.saveClassDays(courseId, draft)
+        } finally {
+            saving = false
+        }
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        onDismiss()
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Theme.colors.bg) {
         Column(
@@ -223,12 +201,9 @@ internal fun LessonDatesSheet(
                 IconButton(enabled = redo != null, onClick = { redo?.let { undo = draft; draft = it; redo = null } }) {
                     Icon(Icons.AutoMirrored.Rounded.Redo, t("lessonDates.redo"))
                 }
-                TextButton(enabled = shown?.unsaved == true, onClick = {
-                    val saving = draft
-                    edit { it.saveDays(saving) }
-                    onDismiss()
-                }) { Text(t("common.save"), fontWeight = FontWeight.SemiBold) }
+                TextButton(enabled = shown?.unsaved == true && !saving, onClick = { save() }) { Text(t("common.save"), fontWeight = FontWeight.SemiBold) }
             }
+            failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.danger) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     t("lessonDates.introTouch"), style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,

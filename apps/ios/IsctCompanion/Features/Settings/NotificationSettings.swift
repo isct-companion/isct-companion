@@ -103,11 +103,11 @@ struct NotificationsScreen: View {
             get: { current },
             set: { on in
                 Task {
-                    guard on else { return await model.setPreference(change(false)) }
+                    guard on else { return model.setPreference(change(false)) }
                     let granted = await NotificationScheduler.requestPermission()
                     denied = !granted
                     guard granted else { return }
-                    await model.setPreferences([change(true), .notificationPermission(state: "granted")])
+                    model.setPreferences([change(true), .notificationPermission(state: "granted")])
                 }
             })
     }
@@ -115,7 +115,7 @@ struct NotificationsScreen: View {
     private func leadBinding(_ current: UInt32, _ change: @escaping (UInt32) -> Preference) -> Binding<Int> {
         Binding(
             get: { Int(current) },
-            set: { minutes in Task { await model.setPreference(change(UInt32(minutes))) } })
+            set: { minutes in model.setPreference(change(UInt32(minutes))) })
     }
 }
 
@@ -159,6 +159,6 @@ struct AssignmentLeadsScreen: View {
 
     private func toggle(_ minutes: UInt32, in chosen: [UInt32]) {
         let next = chosen.contains(minutes) ? chosen.filter { $0 != minutes } : chosen + [minutes]
-        Task { await model.setPreference(.assignmentLeadMinutes(minutes: next)) }
+        model.setPreference(.assignmentLeadMinutes(minutes: next))
     }
 }

@@ -1,5 +1,7 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.design.ReadFailure
+import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Motion
 import app.isctcompanion.design.LocalReducedMotion
@@ -72,17 +74,9 @@ import app.isctcompanion.design.t
 fun AssignmentScreen(assignmentId: String) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    var assignment by remember { mutableStateOf<AssignmentDetail?>(null) }
-    // Spinner until Core first answers; an empty answer then reads "not found", not a blank page.
-    var answered by remember { mutableStateOf(false) }
-    LaunchedEffect(assignmentId, model.contentRevision) {
-        model.assignmentDetail(assignmentId)?.let { assignment = it }
-        answered = true
-    }
-    val deadline = assignment?.deadline
-    LaunchedAt(deadline?.takeIf { it.state == DeadlineState.REMAINING }?.at) {
-        model.assignmentDetail(assignmentId)?.let { assignment = it }
-    }
+    val reading = rememberCoreRead(assignmentId) { it.assignmentDetail(assignmentId) }
+    val assignment = reading.value
+    LaunchedAt(assignment?.deadline?.takeIf { it.state == DeadlineState.REMAINING }?.at, reading::readAgain)
     TabPage(
         assignment?.title.orEmpty(),
         navigationIcon = {
@@ -93,19 +87,19 @@ fun AssignmentScreen(assignmentId: String) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Theme.gutter).padding(bottom = Theme.space10),
             verticalArrangement = Arrangement.spacedBy(Theme.space7),
         ) {
-            val detail = assignment
+            ReadFailure(reading)
             when {
-                detail != null -> {
+                assignment != null -> {
                     Text(
-                        detail.courseTitle,
+                        assignment.courseTitle,
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Theme.colors.accent,
-                        modifier = Modifier.clickable { navigator.openCourse(detail.courseId) },
+                        modifier = Modifier.clickable { navigator.openCourse(assignment.courseId) },
                     )
-                    AssignmentBody(detail)
-                    if (detail.handInAvailability == HandInAvailability.PREPARE_DRAFT) HandInCard(detail)
+                    AssignmentBody(assignment)
+                    if (assignment.handInAvailability == HandInAvailability.PREPARE_DRAFT) HandInCard(assignment)
                 }
-                answered -> EmptyState(Icons.Rounded.SearchOff, t("courses.notFound"))
-                else -> Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() }
+                reading.answered -> EmptyState(Icons.Rounded.SearchOff, t("courses.notFound"))
+                reading.loading -> Box(Modifier.fillMaxWidth().padding(Theme.space10), Alignment.Center) { CircularProgressIndicator() }
             }
         }
     }

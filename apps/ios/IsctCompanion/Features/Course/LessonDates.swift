@@ -38,49 +38,6 @@ private func statusText(_ lesson: ClassLesson) -> String {
     }
 }
 
-/// The class-day and lesson changes Core offers for one course, each
-/// confirmed with Undo (slotledger `3eb157`).
-struct LessonEdits {
-    let model: AppModel
-    let courseId: String
-    let content: CourseContent
-
-    /// A lesson change is undone by the marks Core read before it.
-    private var undoMarks: WorkspaceIntent { .setLessonMarks(courseId: courseId, marks: content.marks) }
-
-    /// `lesson` is the lesson of the class at `occurrence`.
-    func set(_ occurrence: String, _ lesson: LessonContent) async -> Bool {
-        guard let sectionId = lesson.sectionId else { return false }
-        let name = lesson.name
-        let day = content.classes.first { $0.occurrence == occurrence }.map(classDay) ?? ""
-        // The shortcut's class says whether it is today's or the next one.
-        let text: String
-        if occurrence == content.classAt, let at = Format.date(occurrence) {
-            text = content.classAtToday
-                ? t("app.todaysTimeClassIsRecorded", ["time": Format.time(at), "lesson": name])
-                : t("app.yourNextClassDateIs", ["date": "\(day) \(Format.time(at))", "lesson": name])
-        } else {
-            text = t("lessonDates.classSetTo", ["date": day, "lesson": name])
-        }
-        return await model.editLessons(
-            .recordLesson(courseId: courseId, occurrence: occurrence, sectionId: sectionId), text: text, undo: undoMarks)
-    }
-
-    func reset(_ lesson: ClassLesson) async -> Bool {
-        await model.editLessons(
-            .removeLessonMark(courseId: courseId, occurrence: lesson.occurrence),
-            text: t("lessonDates.markRemoved", ["date": classDay(lesson)]), undo: undoMarks)
-    }
-
-    /// Saves the class-days draft at once; Undo puts back how it was.
-    func saveDays(_ draft: ClassDayDraft) async -> Bool {
-        await model.editLessons(
-            .editClassDays(courseId: courseId, draft: draft),
-            text: t("lessonDates.saved"),
-            undo: .undoClassDays(courseId: courseId))
-    }
-}
-
 private struct ClassWhen: View {
     let lesson: ClassLesson
 
@@ -109,7 +66,8 @@ extension ClassDayDraft {
 /// lessons follow the days that take place before anything is saved.
 struct LessonDatesSheet: View {
     let courseId: String
-    let edit: (@escaping (LessonEdits) async -> Bool) -> Void
+    /// Runs once a save is stored.
+    let saved: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ClassDayDraft.empty
@@ -119,6 +77,8 @@ struct LessonDatesSheet: View {
     @State private var adding = AppClock.now
     /// Select mode and the days picked in it.
     @State private var selecting = false
+    @State private var saving = false
+    @State private var failure: String?
     @State private var picked: Set<String> = []
 
     private static let civil: DateFormatter = {
@@ -144,17 +104,41 @@ struct LessonDatesSheet: View {
     private func apply(_ edit: ClassDayEdit) {
         let from = draft
         Task {
-            guard let next = await model.classDays(courseId, draft: from, edit: edit), draft == from else { return }
-            undo = from
-            redo = nil
-            draft = next.draft
-            view = next
+            await attempt {
+                let next = try await model.classDays(courseId, draft: from, edit: edit)
+                guard draft == from else { return }
+                undo = from
+                redo = nil
+                draft = next.draft
+                view = next
+            }
+        }
+    }
+
+    private func save() {
+        saving = true
+        Task {
+            await attempt {
+                try await model.saveClassDays(courseId, draft)
+                saved()
+                dismiss()
+            }
+            saving = false
+        }
+    }
+
+    /// The sheet keeps the draft and says why Core did not take it.
+    private func attempt(_ work: () async throws -> Void) async {
+        failure = nil
+        do { try await work() } catch {
+            if !Task.isCancelled { failure = AppModel.describe(error) }
         }
     }
 
     var body: some View {
         NavigationStack {
             List {
+                if let failure { ProblemBanner(text: failure) }
                 Section {
                     if let shown, shown.classes.isEmpty {
                         ContentUnavailableView(t("lessonDates.empty"), systemImage: "calendar")
@@ -240,16 +224,12 @@ struct LessonDatesSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(t("common.save")) {
-                        let saving = draft
-                        edit { await $0.saveDays(saving) }
-                        dismiss()
-                    }
-                    .disabled(!(shown?.unsaved ?? false))
+                    Button(t("common.save"), action: save)
+                        .disabled(saving || shown?.unsaved != true)
                 }
             }
             // Core previews the draft; the last answer stays on screen meanwhile.
-            .task(id: draft) { if let next = await model.classDays(courseId, draft: draft) { view = next } }
+            .task(id: draft) { await attempt { view = try await model.classDays(courseId, draft: draft) } }
             .onAppear { if let span, !span.contains(adding) { adding = span.lowerBound } }
         }
     }

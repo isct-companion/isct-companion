@@ -11,10 +11,10 @@ import TipKit
 struct CourseDetailScreen: View {
     let courseId: String
     @Environment(AppModel.self) private var model
-    @State private var detail: CourseDetail?
-    @State private var content: CourseContent?
-    @State private var assignments: [AssignmentDetail] = []
-    @State private var lesson: Int?
+    /// Core's answer is nil once the course is gone.
+    @State private var page = CoreRead<CoursePage?>()
+    /// The lesson the person turned to; Core's choice until then.
+    @State private var chosen: Int?
     /// The way the last page turn went, which sets the pages' transition.
     @State private var step: PageStep = .next
     @State private var opened: Set<String> = []
@@ -27,9 +27,26 @@ struct CourseDetailScreen: View {
     /// The title above has scrolled away; the bar shows it then.
     @State private var titleAway = false
     @State private var query = ""
-    /// Core's answer for `searched`; nil until it comes.
-    @State private var found: CourseSearch?
-    @State private var searched = ""
+    @State private var search = CoreRead<FoundInCourse>()
+
+    private struct FoundInCourse: Sendable {
+        let query: String
+        let found: CourseSearch
+    }
+
+    private var shownPage: CoursePage? { page.value ?? nil }
+    private var detail: CourseDetail? { shownPage?.detail }
+    private var content: CourseContent? { shownPage?.content }
+    private var assignments: [AssignmentDetail] { shownPage?.assignments ?? [] }
+
+    /// The lesson shown: the one turned to, else where Core opens (the marked
+    /// lesson, else the last one with material).
+    private var lesson: Int? { content.flatMap(shownLesson) }
+
+    private func shownLesson(_ content: CourseContent) -> Int? {
+        if let chosen, content.lessons.contains(where: { Int($0.section) == chosen }) { return chosen }
+        return content.currentSection.map(Int.init)
+    }
 
     var body: some View {
         let title = detail?.title ?? ""
@@ -48,7 +65,12 @@ struct CourseDetailScreen: View {
                     links(title: title)
                     roomLinks
                 }
-                if !lessons.isEmpty, !searching.isEmpty {
+                ReadFailure(page)
+                if page.loading {
+                    SkeletonRows(rows: 4)
+                } else if page.value != nil, content == nil {
+                    ContentUnavailableView(t("courses.notFound"), systemImage: "doc.questionmark")
+                } else if !lessons.isEmpty, !searching.isEmpty {
                     results
                 } else if !lessons.isEmpty {
                     LessonChips(
@@ -58,14 +80,12 @@ struct CourseDetailScreen: View {
                         classAt: content?.classAt.flatMap(AppModel.date),
                         select: select,
                         mark: { lesson in
-                            if let classAt = content?.classAt { edit { await $0.set(classAt, lesson) } }
+                            if let classAt = content?.classAt { record(classAt, lesson) }
                         },
                         choose: { picking = $0 })
                     pages
-                } else if detail != nil {
+                } else if content != nil {
                     ContentUnavailableView(t("course.noMaterialsYet"), systemImage: "doc.text")
-                } else {
-                    SkeletonRows(rows: 4)
                 }
             }
             .padding(.horizontal, Theme.gutter)
@@ -79,16 +99,10 @@ struct CourseDetailScreen: View {
         .navigationTitle(titleAway ? title : "")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: t("lms.searchThisCourse"))
-        // Asked once typing pauses, and again when the course's content changes.
-        .task(id: "\(searching)-\(model.contentRevision)") {
-            let asked = searching
-            guard !asked.isEmpty else { found = nil; return }
-            try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled else { return }
-            let answer = await model.courseSearch(courseId, query: asked)
-            guard !Task.isCancelled else { return }
-            found = answer
-            searched = asked
+        .reading(search, of: searching.isEmpty, follows: searching, enabled: !searching.isEmpty) { [searching] model in
+            // Asked once typing pauses.
+            try await Task.sleep(for: .milliseconds(200))
+            return FoundInCourse(query: searching, found: try await model.courseSearch(courseId, query: searching))
         }
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
@@ -103,35 +117,21 @@ struct CourseDetailScreen: View {
         .sensoryFeedback(.success, trigger: marks)
         .sheet(isPresented: $aligning) {
             if let content {
-                LessonDatesSheet(courseId: content.courseId, edit: edit)
+                LessonDatesSheet(courseId: content.courseId) { marks += 1 }
             }
         }
         .sheet(isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })) {
             if let picking, let content {
                 ClassDatePickerSheet(lesson: picking, classes: content.classes.filter(\.takesPlace)) { item in
-                    edit { await $0.set(item.occurrence, picking) }
+                    record(item.occurrence, picking)
                 }
             }
         }
-        .task(id: "\(courseId)-\(model.contentRevision)") {
-            guard let loaded = await model.courseDetail(courseId), !Task.isCancelled else { return }
-            detail = loaded
-            let lessonsRead = await model.courseContent(courseId)
-            guard !Task.isCancelled else { return }
-            // Core picks where to open: the marked lesson, else the last
-            // lesson with material.
-            let opening = lesson.flatMap { number in
-                lessonsRead?.lessons.contains { Int($0.section) == number } == true ? number : nil
-            } ?? lessonsRead?.currentSection.map(Int.init)
-            warm(lessonsRead?.lessons ?? [], around: opening)
-            content = lessonsRead
-            lesson = opening
-            var found: [AssignmentDetail] = []
-            for id in loaded.assignmentIds {
-                if let assignment = await model.assignmentDetail(id) { found.append(assignment) }
-            }
-            guard !Task.isCancelled else { return }
-            assignments = found
+        .reading(page, of: courseId) { model in
+            let page = try await model.coursePage(courseId)
+            // The opening page has its height before it shows.
+            if let content = page?.content { warm(content.lessons, around: shownLesson(content)) }
+            return page
         }
         // After a turn, the pages either side of the new one.
         .task(id: lesson) { warm(lessons, around: lesson) }
@@ -153,7 +153,9 @@ struct CourseDetailScreen: View {
     /// lesson last. Nothing found says so.
     @ViewBuilder
     private var results: some View {
-        if let found {
+        ReadFailure(search)
+        if let answer = search.value {
+            let found = answer.found
             let items = Set(found.materialIds)
             let work = Set(found.assignmentIds)
             let shown = lessons.filter { found.sections.contains($0.section) }
@@ -162,7 +164,7 @@ struct CourseDetailScreen: View {
             }
             if shown.isEmpty && loose.isEmpty {
                 ContentUnavailableView(
-                    t("lms.nothingInThisCourseMatches", ["query": searched]), systemImage: "magnifyingglass")
+                    t("lms.nothingInThisCourseMatches", ["query": answer.query]), systemImage: "magnifyingglass")
             } else {
                 VStack(alignment: .leading, spacing: Theme.space10) {
                     ForEach(shown, id: \.section) { lesson in
@@ -181,7 +183,7 @@ struct CourseDetailScreen: View {
                     }
                 }
             }
-        } else {
+        } else if search.loading {
             SkeletonRows(rows: 3)
         }
     }
@@ -241,20 +243,14 @@ struct CourseDetailScreen: View {
         // update, and WebKit's HTML import spins the run loop (`HTMLText`).
         DispatchQueue.main.async {
             HTMLCache.warm(html)
-            withAnimation(PageRelease.turn) { lesson = target }
+            withAnimation(PageRelease.turn) { chosen = target }
         }
     }
 
-    /// Sends a lesson change (confirmed with Undo), then re-reads which
-    /// lesson each class is and where the course is.
-    private func edit(_ change: @escaping (LessonEdits) async -> Bool) {
+    /// Records which lesson a class was; the phone confirms once it is stored.
+    private func record(_ occurrence: String, _ lesson: LessonContent) {
         guard let content else { return }
-        let edits = LessonEdits(model: model, courseId: courseId, content: content)
-        Task {
-            guard await change(edits) else { return }
-            marks += 1
-            if let reread = await model.courseContent(courseId) { self.content = reread }
-        }
+        Task { if await model.recordLesson(content, at: occurrence, as: lesson) { marks += 1 } }
     }
 
     /// Renders the text of a lesson and its neighbours ahead of display, so a

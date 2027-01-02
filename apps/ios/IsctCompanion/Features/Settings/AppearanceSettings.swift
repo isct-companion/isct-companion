@@ -25,7 +25,7 @@ struct ThemeSection: View {
     private func swatch(_ id: String, selected: Bool) -> some View {
         let set = IsctThemes.all[id].map { scheme == .dark ? $0.dark : $0.light }
         return Button {
-            Task { await model.setPreference(.theme(value: id)) }
+            model.setPreference(.theme(value: id))
         } label: {
             Circle()
                 .fill(set?.bg ?? Theme.bg)
@@ -54,7 +54,7 @@ struct LanguageSection: View {
             }
             Toggle(t("settings.appearance.showOneLanguageInBilingual"), isOn: Binding(
                 get: { model.preferences?.lmsBilingualFilter == true },
-                set: { on in Task { await model.setPreference(.lmsBilingualFilter(on: on)) } }
+                set: { on in model.setPreference(.lmsBilingualFilter(on: on)) }
             ))
         } footer: {
             Text(t("settings.main.courseNamesRoomsAndSyllabus"))

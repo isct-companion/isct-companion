@@ -1,5 +1,6 @@
 package app.isctcompanion.features.today
 
+import app.isctcompanion.design.FailureBanner
 import app.isctcompanion.shared.rememberMinute
 import app.isctcompanion.design.AnnouncementBanners
 import app.isctcompanion.design.InlineDisclosure
@@ -153,13 +154,11 @@ fun TodayScreen() {
             item(key = "today") {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
                     PageSubtitle(subtitle(model.today))
-                    AnnouncementBanners(model.announcements?.items.orEmpty()) { id -> scope.launch { model.dismissAnnouncement(id) } }
+                    AnnouncementBanners(model.announcements?.items.orEmpty()) { model.dismissAnnouncement(it) }
                     val problem = model.syncSnapshot?.problem
-                    val failure = model.problem
+                    val failure = model.readFailure
                     if (failure != null) {
-                        NoticeBanner(failure, Theme.colors.dangerSoft) {
-                            TextButton(onClick = model::dismissProblem) { Text(t("common.close")) }
-                        }
+                        FailureBanner(failure, retry = model::retryRead)
                     } else if (problem != null) {
                         SyncProblemBanner(problem)
                     }
@@ -174,7 +173,7 @@ fun TodayScreen() {
                     val today = model.today
                     if (today != null) {
                         TodayContent(today, now)
-                    } else if (!model.needsAccount) {
+                    } else if (!model.needsAccount && failure == null) {
                         // Before Core's first answer: the shape of a class card and a list.
                         Skeleton(Modifier.fillMaxWidth().height(140.dp), RoundedCornerShape(Theme.radiusPanel))
                         SkeletonRows(3)
@@ -260,7 +259,7 @@ private fun RecentLabel() {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.weight(1f)) { SectionLabel(t("today.new")) }
         TextButton(
-            onClick = { scope.launch { model.markAllRecentSeen() } },
+            onClick = { model.markAllRecentSeen() },
             modifier = Modifier.padding(end = Theme.space2, top = Theme.space4),
         ) {
             Text(t("today.markAllAsRead"), fontWeight = FontWeight.SemiBold)
@@ -710,7 +709,7 @@ private fun RecentRow(
             .then(
                 if (courseId != null) {
                     Modifier.clickable {
-                        scope.launch { model.markRecentSeen(seen.first, seen.second) }
+                        model.markRecentSeen(seen.first, seen.second)
                         navigator.openCourse(courseId)
                     }
                 } else {

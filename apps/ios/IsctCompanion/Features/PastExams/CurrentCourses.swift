@@ -2,16 +2,15 @@ import IsctCore
 import SwiftUI
 
 /// This quarter's enrolled courses, read from the device; each pushes its
-/// subject, which Core resolves only when opened. The screen loads `list`; a
+/// subject, which Core resolves only when opened. The screen reads `courses`; a
 /// `Section` inside a `List` would run a `.task` for each of its rows.
 struct CurrentCoursesSection: View {
-    let list: ExamCourseList?
-    let failed: Bool
-    let retry: () -> Void
+    let courses: CoreRead<ExamCourseList>
 
     var body: some View {
         Section(t("examShare.currentCourses")) {
-            if let list {
+            ReadFailure(courses)
+            if let list = courses.value {
                 if list.courses.isEmpty {
                     Text(t("examShare.noCurrentCourses")).foregroundStyle(Theme.muted)
                 }
@@ -27,9 +26,7 @@ struct CurrentCoursesSection: View {
                         }
                     }
                 }
-            } else if failed {
-                Button(t("common.retry"), action: retry)
-            } else {
+            } else if courses.loading {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }

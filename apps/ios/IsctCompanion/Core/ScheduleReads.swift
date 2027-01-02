@@ -69,7 +69,7 @@ final class TimetableWeeks {
         if discard { shown.removeAll() }
     }
 
-    func week(starting monday: Date, session: Session) async -> TimetablePage? {
+    func week(starting monday: Date, session: Session) async throws -> TimetablePage? {
         let key = AppModel.civil(monday)
         if fresh.contains(key), (try? reads.current(session)) == true { return shown[key] }
 
@@ -79,11 +79,11 @@ final class TimetableWeeks {
         let query = WorkspaceQuery.timetableWeeks(monday: key, reach: reach)
 
         while !Task.isCancelled, generation == reads.generation {
-            guard let snapshot = try? await session.answer({ try await $0.scheduleQuery(queries: [query]) }),
-                  case let .timetableWeeks(weeks)? = snapshot.values.first,
-                  !Task.isCancelled, generation == reads.generation else { return nil }
+            let snapshot = try await session.answer { try await $0.scheduleQuery(queries: [query]) }
+            guard !Task.isCancelled, generation == reads.generation else { return nil }
+            guard case let .timetableWeeks(weeks)? = snapshot.values.first else { throw SdkError.unexpected }
             let previousVersion = reads.publishedVersion
-            guard let accepted = try? reads.accept(snapshot, started: generation, session: session) else { return nil }
+            let accepted = try reads.accept(snapshot, started: generation, session: session)
             if !accepted { continue }
 
             // A commit may already be visible to Core before its event arrives.

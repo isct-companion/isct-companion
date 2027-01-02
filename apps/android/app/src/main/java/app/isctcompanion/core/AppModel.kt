@@ -30,6 +30,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -96,8 +98,9 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     /** Undo for the last change that offers one (a hide, a lesson change). */
     var undo: UndoAction? by mutableStateOf(null)
         private set
-    /** One "needs you" banner (sync feedback level 3). */
-    var problem: String? by mutableStateOf(null)
+    /** Why the records most pages show (`today`, `board`, …) could not be read
+     * again; they keep what they had. */
+    var readFailure: String? by mutableStateOf(null)
         private set
     /** Cells read so far by a running Matrix scan, from Core's `ocr-progress`. */
     var ocrProgress: Int by mutableStateOf(0)
@@ -431,7 +434,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         } else {
             timetableWeeks.invalidateIfChanged(session)
         }
-        return dashboardReads.refresh(scope, session, { readDashboard(session, it) }, { problem = describe(it) })
+        return dashboardReads.refresh(scope, session, { readDashboard(session, it) }, { readFailure = describe(it) })
     }
 
     suspend fun refresh() { scheduleRefresh(force = true)?.join() }
@@ -468,6 +471,7 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             }
         }
         dashboardHashes = result.hashes.take(result.values.size)
+        readFailure = null
         (overview?.values?.firstOrNull() as? WorkspaceQueryResult.WorkspaceOverview)?.v1?.let { view ->
             colors = view.colors
             currentTerm = view.currentTerm
@@ -544,51 +548,58 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         get() = today?.timetableMonday?.let(LocalDate::parse)
             ?: Format.today().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
 
-    suspend fun week(monday: LocalDate): TimetablePage? {
-        val session = session ?: return null
-        return timetableWeeks.week(monday, session) { scheduleSnapshot(session, it) }
-    }
+    /** The week of [monday]; null when a newer read took this one's place. */
+    suspend fun week(monday: LocalDate): TimetablePage? =
+        withSession { session -> timetableWeeks.week(monday, session) { session.scheduleQuery(listOf(it)) } }
 
     /** The academic year (April–March) a date belongs to. */
-    suspend fun academicYear(date: LocalDate): Int? =
-        (query(WorkspaceQuery.AcademicYears(Format.civil(date), 0)) as? WorkspaceQueryResult.AcademicYears)?.v1?.currentYear
+    suspend fun academicYear(date: LocalDate): Int =
+        ask<WorkspaceQueryResult.AcademicYears>(WorkspaceQuery.AcademicYears(Format.civil(date), 0)).v1.currentYear
 
     /** Every week of an academic year with its quarter, for the week picker. */
-    suspend fun timetableYear(year: Int): TimetableYear? =
-        (query(WorkspaceQuery.TimetableYear(year)) as? WorkspaceQueryResult.TimetableYear)?.v1
+    suspend fun timetableYear(year: Int): TimetableYear =
+        held<WorkspaceQueryResult.TimetableYear>("timetableYear/$year", WorkspaceQuery.TimetableYear(year)).v1
 
     /** A course's page as of now: exams already over are left out. */
-    suspend fun courseDetail(id: String): CourseDetail? =
-        (answer(WorkspaceQuery.CourseDetail(id, Format.timestamp(screenNow())), "courseDetail/$id") as? WorkspaceQueryResult.CourseDetail)?.v1
+    suspend fun courseDetail(id: String): CourseDetail =
+        held<WorkspaceQueryResult.CourseDetail>("courseDetail/$id", WorkspaceQuery.CourseDetail(id, Format.timestamp(screenNow()))).v1
 
-    /** A course's LMS content lesson by lesson. */
+    /** A course's LMS content lesson by lesson; null once the course is gone. */
     suspend fun courseContent(id: String): CourseContent? =
-        (answer(WorkspaceQuery.CourseContent(id, Format.timestamp(screenNow())), "courseContent/$id") as? WorkspaceQueryResult.CourseContent)?.v1
+        held<WorkspaceQueryResult.CourseContent>("courseContent/$id", WorkspaceQuery.CourseContent(id, Format.timestamp(screenNow()))).v1
 
     /** The class-days editor's preview: the course's class days as `draft`
      * would leave them, numbered, without writing (Core's `ClassDays`). With
      * `edit`, Core makes that change first and the view carries the next draft. */
-    suspend fun classDays(courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = null): ClassDaysView? =
-        (query(WorkspaceQuery.ClassDays(courseId, Format.timestamp(screenNow()), draft, edit)) as? WorkspaceQueryResult.ClassDays)?.v1
+    suspend fun classDays(courseId: String, draft: ClassDayDraft, edit: ClassDayEdit? = null): ClassDaysView =
+        ask<WorkspaceQueryResult.ClassDays>(WorkspaceQuery.ClassDays(courseId, Format.timestamp(screenNow()), draft, edit)).v1 ?: throw courseGone()
 
-    /** One assignment with its LMS text and files, for the in-app page. */
+    /** One assignment with its LMS text and files, for the in-app page; null
+     * once it is gone. */
     suspend fun assignmentDetail(id: String): AssignmentDetail? =
-        (answer(WorkspaceQuery.AssignmentDetail(id), "assignmentDetail/$id") as? WorkspaceQueryResult.AssignmentDetail)?.v1
+        held<WorkspaceQueryResult.AssignmentDetail>("assignmentDetail/$id", WorkspaceQuery.AssignmentDetail(id)).v1
 
-    suspend fun deadlineDisplay(at: String): TaskDeadlineView? =
-        (query(WorkspaceQuery.DeadlineDisplay(at, screenNow().toString())) as? WorkspaceQueryResult.DeadlineDisplay)?.v1
+    /** A deadline's countdown as of now; null when it cannot be had, and the
+     * chip keeps what it shows until its list is read again. */
+    suspend fun deadlineDisplay(at: String): TaskDeadlineView? = try {
+        ask<WorkspaceQueryResult.DeadlineDisplay>(WorkspaceQuery.DeadlineDisplay(at, screenNow().toString())).v1
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        Log.w("isct", "deadline display", error)
+        null
+    }
 
-    suspend fun board(term: String): AssignmentBoard? =
-        (answer(WorkspaceQuery.AssignmentBoard(screenNow().toString(), term), "board/$term") as? WorkspaceQueryResult.AssignmentBoard)?.v1
+    suspend fun board(term: String): AssignmentBoard =
+        held<WorkspaceQueryResult.AssignmentBoard>("board/$term", WorkspaceQuery.AssignmentBoard(screenNow().toString(), term)).v1
 
     /** The quarter's courses as Core lists them for the course list. */
-    suspend fun lectureList(term: String): LectureList? =
-        (answer(WorkspaceQuery.LectureList(term, Format.timestamp(screenNow())), "lectureList/$term") as? WorkspaceQueryResult.LectureList)?.v1
+    suspend fun lectureList(term: String): LectureList =
+        held<WorkspaceQueryResult.LectureList>("lectureList/$term", WorkspaceQuery.LectureList(term, Format.timestamp(screenNow()))).v1
 
     suspend fun examShare(action: ExamAction): ExamAnswer {
-        val session = session ?: throw sessionClosed()
         val answer = try {
-            session.examShare(action)
+            withSession { it.examShare(action) }
         } finally {
             // A connect's browser sign-in is over, whichever way it ended.
             if (action is ExamAction.Connect) SignInService.stop(context)
@@ -597,34 +608,25 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         return answer
     }
 
-    suspend fun examCourses(): ExamCourseList? =
-        (answer(WorkspaceQuery.ExamCourses, "examCourses") as? WorkspaceQueryResult.ExamCourses)?.v1
+    suspend fun examCourses(): ExamCourseList =
+        held<WorkspaceQueryResult.ExamCourses>("examCourses", WorkspaceQuery.ExamCourses).v1
 
     /** The last axis Core gave, so a timetable draws its rows at once. */
     var lastTimetableAxis: TimetableAxis? = null
 
     /** A quarter as an iCalendar file, written by Core as the desktop's export. */
-    suspend fun quarterIcs(term: String, scope: CalendarExportScope): String {
-        val session = session ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
-        val query = WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(screenNow()))
-        val value = session.scheduleQuery(listOf(query)).values.firstOrNull()
-        return (value as? WorkspaceQueryResult.QuarterIcs)?.v1 ?: throw sdkFailure(ErrorCode.UNAVAILABLE, "quarter calendar")
-    }
+    suspend fun quarterIcs(term: String, scope: CalendarExportScope): String =
+        ask<WorkspaceQueryResult.QuarterIcs>(WorkspaceQuery.QuarterIcs(term, scope, Format.timestamp(screenNow()))).v1
 
-    /** Downloads (or reuses) a course file through the signed-in LMS session. */
     /** What an item or link of the course `courseId` opens as; a file is
      * downloaded (or reused) through the signed-in LMS session. */
-    suspend fun openMaterial(courseId: String, source: String): Material? {
-        val session = session ?: return null
-        return runCatching { session.openMaterial(courseId, source, true, false, null) }.getOrNull()
-    }
+    suspend fun openMaterial(courseId: String, source: String): Material =
+        withSession { it.openMaterial(courseId, source, true, false, null) }
 
     /** A picture in the course's text, from the course folder or downloaded
      * within Core's automatic download limit. */
-    suspend fun loadPicture(courseId: String, source: String): Material? {
-        val session = session ?: return null
-        return runCatching { session.loadPicture(courseId, source) }.getOrNull()
-    }
+    suspend fun loadPicture(courseId: String, source: String): Material =
+        withSession { it.loadPicture(courseId, source) }
 
     suspend fun checkForUpdate() {
         val session = session ?: return
@@ -638,17 +640,23 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
     }
 
     suspend fun departments(): List<DepartmentView> =
-        (answer(WorkspaceQuery.Departments, "departments") as? WorkspaceQueryResult.Departments)?.v1.orEmpty()
+        held<WorkspaceQueryResult.Departments>("departments", WorkspaceQuery.Departments).v1
 
-    /** One schedule query's first value, or null when Core cannot answer.
-     * A cancelled caller stays cancelled rather than reading "no answer". */
-    private suspend fun query(query: WorkspaceQuery): WorkspaceQueryResult? {
-        val session = session ?: return null
-        return scheduleSnapshot(session, query)?.values?.firstOrNull()
-    }
+    private fun courseGone() = sdkFailure(ErrorCode.CONFLICT, "The course is no longer there.")
 
-    /** One of Core's answers a screen holds (`answers`). */
-    /** [validUntil]: when it changes with time alone (Core's `validUntil`). */
+    /** Calls Core; a session not opened or already closed is a failure like any other. */
+    private suspend fun <T> withSession(call: suspend (Session) -> T): T = call(session ?: throw sessionClosed())
+
+    /** Core's answer to one query, read each time. */
+    private suspend inline fun <reified A : WorkspaceQueryResult> ask(query: WorkspaceQuery): A =
+        withSession { it.scheduleQuery(listOf(query)) }.values.single() as A
+
+    /** [query]'s answer, kept under [key] until Core says it changed. */
+    private suspend inline fun <reified A : WorkspaceQueryResult> held(key: String, query: WorkspaceQuery): A =
+        heldAnswer(key, query) as A
+
+    /** One of Core's answers a screen holds (`answers`). [validUntil]: when it
+     * changes with time alone (Core's `validUntil`). */
     private class Answer(
         val value: WorkspaceQueryResult,
         val reads: List<WorkspaceChange>,
@@ -662,130 +670,94 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
      * an answer whose digest is unchanged keeps the held value. [key] leaves
      * out the moment a query carries; a forced refresh (a boundary, the app
      * coming back) empties the answers. */
-    private suspend fun answer(query: WorkspaceQuery, key: String): WorkspaceQueryResult? {
-        val session = session ?: return null
+    private suspend fun heldAnswer(key: String, query: WorkspaceQuery): WorkspaceQueryResult = withSession { session ->
         val held = answers[key]
         if (held != null &&
             held.validUntil?.isAfter(screenNow()) != false &&
-            runCatching { session.readVersion(held.reads) }.getOrNull()
-                ?.let { it <= held.seq } == true
+            session.readVersion(held.reads) <= held.seq
         ) {
-            return held.value
+            return@withSession held.value
         }
-        val snapshot = scheduleSnapshot(session, query) ?: return null
-        val value = snapshot.values.firstOrNull() ?: return null
-        val hash = snapshot.hashes.firstOrNull() ?: return null
-        val shown = if (held?.hash == hash) held.value else value
-        val validUntil = snapshot.validUntil?.let(Format::date)
-        answers[key] = Answer(shown, snapshot.reads, snapshot.seq, hash, validUntil)
-        return shown
-    }
 
-    private suspend fun scheduleSnapshot(session: Session, query: WorkspaceQuery): ScheduleSnapshot? {
-        return try {
-            session.scheduleQuery(listOf(query))
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            null
-        }
+        val snapshot = session.scheduleQuery(listOf(query))
+        val value = snapshot.values.single()
+        val hash = snapshot.hashes.single()
+        val shown = if (held?.hash == hash) held.value else value
+        answers[key] = Answer(shown, snapshot.reads, snapshot.seq, hash, snapshot.validUntil?.let(Format::date))
+        shown
     }
 
     /** Closes a closable alert on this device; Core keeps it closed. */
-    suspend fun dismissAnnouncement(id: String) {
-        editWorkspace(WorkspaceIntent.DismissAnnouncement(id))
-    }
+    fun dismissAnnouncement(id: String) = change(WorkspaceIntent.DismissAnnouncement(id))
 
     // Intents
 
     // Every status change offers Undo, which commits the opposite change.
-    // The model runs it, not the row that asked: a pin or hide moves the row
-    // out of its list, which would cancel the row's scope before Undo is set.
-    fun setHidden(item: DeadlineItem, hidden: Boolean) {
-        scope.launch {
-            if (mark(item.assignmentId, hidden = hidden, pinned = null)) {
-                undo = UndoAction(
-                    t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title),
-                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, !hidden, null, null),
-                )
-            }
-        }
-    }
+    fun setHidden(item: DeadlineItem, hidden: Boolean) = change(
+        mark(item, hidden = hidden),
+        UndoAction(t(if (hidden) "app.hidTitle" else "app.shownTitle", "title" to item.title), mark(item, hidden = !hidden)),
+    )
 
-    fun setPinned(item: DeadlineItem, pinned: Boolean) {
-        scope.launch {
-            if (mark(item.assignmentId, hidden = null, pinned = pinned)) {
-                undo = UndoAction(
-                    t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title),
-                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, !pinned, null),
-                )
-            }
-        }
-    }
+    fun setPinned(item: DeadlineItem, pinned: Boolean) = change(
+        mark(item, pinned = pinned),
+        UndoAction(t(if (pinned) "app.pinnedTitle" else "app.unpinnedTitle", "title" to item.title), mark(item, pinned = !pinned)),
+    )
 
     /** For work the LMS never hears of, such as a report handed in on paper. */
-    fun setDone(item: DeadlineItem, done: Boolean) {
-        scope.launch {
-            if (mark(item.assignmentId, hidden = null, pinned = null, done = done)) {
-                undo = UndoAction(
-                    t(if (done) "app.markedDoneTitle" else "app.markedNotDoneTitle", "title" to item.title),
-                    WorkspaceIntent.SetAssignmentMark(item.assignmentId, null, null, !done),
-                )
-            }
-        }
-    }
+    fun setDone(item: DeadlineItem, done: Boolean) = change(
+        mark(item, done = done),
+        UndoAction(t(if (done) "app.markedDoneTitle" else "app.markedNotDoneTitle", "title" to item.title), mark(item, done = !done)),
+    )
+
+    private fun mark(item: DeadlineItem, hidden: Boolean? = null, pinned: Boolean? = null, done: Boolean? = null) =
+        WorkspaceIntent.SetAssignmentMark(item.assignmentId, hidden, pinned, done)
 
     /** Undo: commits the intent that puts back what the change replaced. */
-    suspend fun applyUndo(operation: UndoAction) {
+    fun applyUndo(operation: UndoAction) {
         if (undo != operation) return
         undo = null
-        editWorkspace(operation.intent)
+        change(operation.intent)
     }
 
     fun dismissUndo(operation: UndoAction) {
         if (undo == operation) undo = null
     }
 
-    fun dismissProblem() {
-        problem = null
+    /** Retry on [readFailure]. */
+    fun retryRead() {
+        readFailure = null
+        scope.launch { refresh() }
     }
-
-    private suspend fun mark(id: String, hidden: Boolean?, pinned: Boolean?, done: Boolean? = null) =
-        editWorkspace(WorkspaceIntent.SetAssignmentMark(id, hidden, pinned, done))
 
     /** Opening an item of 今日's 新着: Core stops listing it until it changes. */
-    suspend fun markRecentSeen(list: RecentKind, id: String) {
-        editWorkspace(WorkspaceIntent.MarkRecentSeen(list, id))
-    }
+    fun markRecentSeen(list: RecentKind, id: String) = change(WorkspaceIntent.MarkRecentSeen(list, id))
 
     /** 新着's read all: Core stops listing everything new now, past the few it
      * shows too. */
-    suspend fun markAllRecentSeen() {
-        editWorkspace(WorkspaceIntent.MarkAllRecentSeen)
-    }
+    fun markAllRecentSeen() = change(WorkspaceIntent.MarkAllRecentSeen)
 
     /** Marks one session (`Occurrence.key`); `CLASS` is a plain class, and
      * Core clears the mark when that is the default.
      * The commit names `calendar`, which re-queries the week. */
-    fun markSession(key: String, mark: SessionMark): Job = scope.launch {
+    fun markSession(key: String, mark: SessionMark): Deferred<Boolean> = scope.async {
         // Marks commit one at a time, in the order they were tapped. Undo
         // puts back the record exactly as Core found it.
         sessionMarks.withLock {
-            if (editWorkspace(WorkspaceIntent.MarkSession(key, mark))) {
-                undo = UndoAction(t(sessionMarkedText(mark)), WorkspaceIntent.UndoMarkSession(key))
-            }
+            change(
+                WorkspaceIntent.MarkSession(key, mark),
+                UndoAction(t(sessionMarkedText(mark)), WorkspaceIntent.UndoMarkSession(key)),
+            ).await()
         }
     }
 
     /** The form for a class's room (Core's `ClassRoom`), where
      * `Occurrence.roomEditable` offers it. */
-    suspend fun classRoom(key: String): ClassRoom? =
-        (query(WorkspaceQuery.ClassRoom(key)) as? WorkspaceQueryResult.ClassRoom)?.v1
+    suspend fun classRoom(key: String): ClassRoom =
+        ask<WorkspaceQueryResult.ClassRoom>(WorkspaceQuery.ClassRoom(key)).v1
 
-    /** Sets it for the classes [scope] names. `false` when Core did not
-     * take it. */
-    suspend fun setClassRoom(key: String, room: String, scope: RoomScope): Boolean =
-        editWorkspace(WorkspaceIntent.SetClassRoom(key, room, scope, null))
+    /** Sets it for the classes [scope] names. */
+    suspend fun setClassRoom(key: String, room: String, scope: RoomScope) =
+        save(WorkspaceIntent.SetClassRoom(key, room, scope, null))
 
     private fun sessionMarkedText(mark: SessionMark) = when (mark) {
         SessionMark.EXAM -> "app.markedExam"
@@ -794,65 +766,71 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         SessionMark.CLASS -> "app.markedClass"
     }
 
-    /** Commits a change to which lesson a course's classes are
-     * (`RecordLesson`, `RemoveLessonMark`, `SetLessonMarks`) and offers Undo
-     * with `text`, which commits `undoIntent`. `false` when Core did not
-     * take it. */
-    suspend fun editLessons(intent: WorkspaceIntent, text: String, undoIntent: WorkspaceIntent): Boolean {
-        if (!editWorkspace(intent)) return false
-        undo = UndoAction(text, undoIntent)
-        return true
-    }
-
     /** What a search inside the course finds (Core's `CourseSearch`). Asked
      * fresh each time: an answer held under the course alone would be
      * another query's. */
-    suspend fun courseSearch(id: String, query: String): CourseSearch? {
-        val session = session ?: return null
-        val value = scheduleSnapshot(session, WorkspaceQuery.CourseSearch(id, query))?.values?.firstOrNull()
-        return (value as? WorkspaceQueryResult.CourseSearch)?.v1
-    }
+    suspend fun courseSearch(id: String, query: String): CourseSearch =
+        ask<WorkspaceQueryResult.CourseSearch>(WorkspaceQuery.CourseSearch(id, query)).v1 ?: throw courseGone()
 
     /** Whether a weekly event's form can be saved, as saving judges it
      * (Core's `EventCheck`). */
-    suspend fun eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck? =
-        (query(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)) as? WorkspaceQueryResult.EventCheck)?.v1
+    suspend fun eventCheck(title: String, days: List<Int>, startTime: String, endTime: String): EventCheck =
+        ask<WorkspaceQueryResult.EventCheck>(WorkspaceQuery.EventCheck(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, null)).v1
 
     /** What a new weekly event starts as (Core's `NewEventDraft`): the
      * weekday and quarter of [day], at [periods]. */
-    suspend fun newEventDraft(day: LocalDate, periods: ByteArray): NewEventDraft? {
-        val session = session ?: return null
-        val query = WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)
-        return (scheduleSnapshot(session, query)?.values?.firstOrNull() as? WorkspaceQueryResult.NewEventDraft)?.v1
-    }
+    suspend fun newEventDraft(day: LocalDate, periods: ByteArray): NewEventDraft =
+        ask<WorkspaceQueryResult.NewEventDraft>(WorkspaceQuery.NewEventDraft(Format.civil(day), null, periods)).v1
 
-    /** A stored weekly event as its form opens on it (Core's `EventDraft`);
-     * none once it is gone. */
-    suspend fun eventDraft(id: String): EventDraft? {
-        val session = session ?: return null
-        return (scheduleSnapshot(session, WorkspaceQuery.EventDraft(id))?.values?.firstOrNull() as? WorkspaceQueryResult.EventDraft)?.v1
-    }
+    /** A stored weekly event as its form opens on it (Core's `EventDraft`). */
+    suspend fun eventDraft(id: String): EventDraft =
+        ask<WorkspaceQueryResult.EventDraft>(WorkspaceQuery.EventDraft(id)).v1
 
     /** Saves a weekly event to [termId] (`WorkspaceIntent.SaveEvent`), as the
      * desktop's event editor does: a new one, to which Core gives a colour,
-     * or with [editing] the stored one its form opened on, keeping [color].
-     * `false` when Core did not take it. */
+     * or with [editing] the stored one its form opened on, keeping [color]. */
     suspend fun saveEvent(
         termId: String, title: String, room: String, days: List<Int>, startTime: String, endTime: String,
         color: String?, editing: EditedRow?,
-    ): Boolean {
+    ) {
         val draft = EventFields(title, days.map { it.toByte() }.toByteArray(), startTime, endTime, room, color)
-        return editWorkspace(WorkspaceIntent.SaveEvent(draft, termId, editing))
+        save(WorkspaceIntent.SaveEvent(draft, termId, editing))
     }
 
     /** Deletes the stored weekly event its form opened on. */
-    suspend fun deleteEvent(editing: EditedRow): Boolean = editWorkspace(WorkspaceIntent.DeleteEvent(editing))
+    suspend fun deleteEvent(editing: EditedRow) = save(WorkspaceIntent.DeleteEvent(editing))
 
-    /** Commits one intent, then re-reads. */
-    private suspend fun commit(intent: WorkspaceIntent) {
-        val session = session ?: throw sessionClosed()
+    /** What a control without a form asks for: it goes on when the page that
+     * asked is left (a pin or hide takes its own row out of the list), and a
+     * failure shows over whichever page is open. Whether Core took it. */
+    internal fun change(intent: WorkspaceIntent, undoing: UndoAction? = null): Deferred<Boolean> = scope.async {
+        notices.attempt {
+            commit(intent)
+            if (undoing != null) undo = undoing
+        }
+    }
+
+    /** What a form saves: it goes on when the form is left, and a failure is
+     * the form's to show. */
+    internal suspend fun save(intent: WorkspaceIntent, undoing: UndoAction? = null) {
+        val saving = scope.async {
+            commit(intent)
+            if (undoing != null) undo = undoing
+        }
         try {
-            session.commit(intent)
+            saving.await()
+        } catch (left: CancellationException) {
+            // Nobody is there to show a failure any more.
+            scope.launch { notices.attempt { saving.await() } }
+            throw left
+        }
+    }
+
+    /** Commits one intent, then re-reads; after a failure too, since another
+     * device may have changed the row the screen showed. */
+    private suspend fun commit(intent: WorkspaceIntent) {
+        try {
+            withSession { it.commit(intent) }
         } catch (error: Exception) {
             refresh()
             throw error
@@ -860,48 +838,30 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
         scheduleRefresh()?.join()
     }
 
-    /** [commit] for a control with no error line of its own: a failure shows
-     * as the app's problem. A conflict (another device changed the row the
-     * form showed) only re-reads, so the person can retry. */
-    private suspend fun editWorkspace(intent: WorkspaceIntent): Boolean = try {
-        commit(intent)
-        true
-    } catch (error: CancellationException) {
-        throw error
-    } catch (error: Exception) {
-        if (error.sdkCode != ErrorCode.CONFLICT) problem = describe(error)
-        false
-    }
-
     /** The study profile as the workspace stores it (`academicProfile`). */
     data class StudyProfile(val admissionYear: Int?, val enrollments: List<StudyEnrollment>)
 
-    suspend fun studyProfile(): StudyProfile? {
-        val view = (answer(WorkspaceQuery.StudyProfile, "studyProfile") as? WorkspaceQueryResult.StudyProfile)?.v1
-            ?: return null
+    suspend fun studyProfile(): StudyProfile {
+        val view = held<WorkspaceQueryResult.StudyProfile>("studyProfile", WorkspaceQuery.StudyProfile).v1
         return StudyProfile(view.admissionYear, view.studyEnrollments)
     }
 
     /** Saves the cohort and degree history through the desktop's intent;
      * throws when Core did not take it. */
-    suspend fun setStudyProfile(profile: StudyProfile) {
-        commit(WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))
-    }
+    suspend fun setStudyProfile(profile: StudyProfile) =
+        save(WorkspaceIntent.SetStudyProfile(profile.admissionYear, profile.enrollments))
 
     /** Pull to refresh: Core's planner decides what to read, and the sync
      * snapshot shows it. */
     fun refreshFromSchool() {
-        problem = null
         refresh(SyncScope.Everything)
     }
 
     /** Changes settings the screens show (`WorkspaceIntent.SetPreferences`);
      * each names only its own field, so writes need no ordering. */
-    suspend fun setPreferences(changes: List<Preference>) {
-        editWorkspace(WorkspaceIntent.SetPreferences(changes))
-    }
+    fun setPreferences(changes: List<Preference>) = change(WorkspaceIntent.SetPreferences(changes))
 
-    suspend fun setPreference(change: Preference) = setPreferences(listOf(change))
+    fun setPreference(change: Preference) = setPreferences(listOf(change))
 
     /** Reports a change in the system's reminder settings. */
     fun resyncNotifications() {
@@ -910,12 +870,8 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
 
 
 
-    /** Settings → Reset: what `request` would remove now, or null when Core
-     * cannot tell. */
-    suspend fun resetPreview(request: ResetRequest): ResetSummary? {
-        val session = session ?: return null
-        return runCatching { session.resetPreview(request) }.getOrNull()
-    }
+    /** Settings → Reset: what `request` would remove now. */
+    suspend fun resetPreview(request: ResetRequest): ResetSummary = withSession { it.resetPreview(request) }
 
     /** Clears what `request` names. Core decides what each scope removes and
      * announces the change, which re-reads every screen. */
@@ -927,7 +883,6 @@ class AppModel(internal val context: Context, private val scope: CoroutineScope)
             timetableWeeks.invalidate(discard = true)
             lastTimetableAxis = null
         }
-        problem = null
         refreshAccounts()
         readSync()
         backup.refresh()
