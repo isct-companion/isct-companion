@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.errorText
 import app.isctcompanion.core.rememberCoreRead
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ResetRequest
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.NoticeBanner
@@ -106,7 +105,7 @@ internal fun ResetPage(kind: ResetKind, onBusy: (Boolean) -> Unit, done: () -> U
                 t("settings.reset.full.restoreFailed")
             }
         } catch (error: Exception) {
-            failure = AppModel.describe(error).ifEmpty { t("settings.reset.failed") }
+            failure = errorText(error).ifEmpty { t("settings.reset.failed") }
             resetting = false
             return@launch
         }

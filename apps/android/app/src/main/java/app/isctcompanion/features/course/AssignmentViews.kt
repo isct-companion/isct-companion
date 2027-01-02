@@ -35,10 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +61,6 @@ import app.isctcompanion.design.ActionButton
 import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.TabPage
-import app.isctcompanion.design.Tag
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 
@@ -74,7 +70,7 @@ import app.isctcompanion.design.t
 fun AssignmentScreen(assignmentId: String) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val reading = rememberCoreRead(assignmentId) { it.assignmentDetail(assignmentId) }
+    val reading = rememberCoreRead(assignmentId) { it.assignments.detail(assignmentId) }
     val assignment = reading.value
     LaunchedAt(assignment?.deadline?.takeIf { it.state == DeadlineState.REMAINING }?.at, reading::readAgain)
     TabPage(

@@ -1,7 +1,6 @@
 package app.isctcompanion.design
 
 import kotlinx.coroutines.CancellationException
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.openInAnotherApp
 import app.isctcompanion.core.showsInApp
 import androidx.compose.material3.TextButton
@@ -175,7 +174,7 @@ fun rememberMaterialOpening(): MaterialOpening {
                 fallback = page?.let { WebRouter.PushedPage(it.site, it.url, title) }
             }
             try {
-                when (val material = model.openMaterial(courseId, source)) {
+                when (val material = model.courses.openMaterial(courseId, source)) {
                     // How a file shows is Core's (`file_preview`): in the app's
                     // own viewer, or in the app that opens its type.
                     is Material.Ready -> {
@@ -211,7 +210,7 @@ fun rememberMaterialOpening(): MaterialOpening {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                notice = AppModel.describe(error)
+                notice = errorText(error)
             } finally {
                 busy = false
             }

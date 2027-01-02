@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.core.ExamSubjectAnswer
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.FoldToggle
 import androidx.compose.foundation.background
@@ -40,14 +41,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.ExamAccountStatus
-import app.isctcompanion.core.ExamAction
-import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamFreshness
 import app.isctcompanion.core.ExamSet
 import app.isctcompanion.core.ExamUploadForm
 import app.isctcompanion.core.ExamUploadStart
-import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
@@ -72,25 +70,28 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     val links = rememberExamLinks()
     val calls = rememberExamCalls()
     val site by rememberExamSite(calls)
-    val account = model.examAccount
+    val account = model.exams.account
     val connected = account?.status == ExamAccountStatus.CONNECTED
-    var answer by remember(entry) { mutableStateOf<ExamAnswer?>(null) }
+    var answer by remember(entry) { mutableStateOf<ExamSubjectAnswer?>(null) }
     var othersOpen by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var requesting by remember { mutableStateOf<ExamChoices?>(null) }
     var upload by remember { mutableStateOf<Pair<ExamUploadForm, ExamChoices>?>(null) }
 
     suspend fun load(freshness: ExamFreshness = ExamFreshness.RECENT) {
-        val page = (answer as? ExamAnswer.Subject)?.v1
-        val action = page?.let { ExamAction.Subject(it.subject.code, it.classId, freshness) } ?: when (entry) {
-            is ExamSubjectEntry.Course -> ExamAction.CourseSubject(entry.courseId, freshness)
-            is ExamSubjectEntry.Code -> ExamAction.Subject(entry.code, entry.classId, freshness)
+        val page = (answer as? ExamSubjectAnswer.Page)?.page
+        calls.run {
+            answer = when {
+                page != null -> subject(page.subject.code, page.classId, freshness)
+                entry is ExamSubjectEntry.Code -> subject(entry.code, entry.classId, freshness)
+                entry is ExamSubjectEntry.Course -> subjectOfCourse(entry.courseId, freshness)
+                else -> null
+            }
         }
-        calls.call(action)?.let { answer = it }
     }
 
-    suspend fun reload(action: ExamAction = ExamAction.Account) {
-        if ((calls.call(action) as? ExamAnswer.Account)?.v1?.status == ExamAccountStatus.CONNECTED) load()
+    suspend fun reload() {
+        if (calls.run { readAccount() }?.status == ExamAccountStatus.CONNECTED) load()
     }
 
     // Returning to the page (from a document, or to the app) reloads it.
@@ -99,8 +100,8 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
         onPauseOrDispose { refresh.cancel() }
     }
 
-    val current = (answer as? ExamAnswer.Subject)?.v1
-    val candidates = (answer as? ExamAnswer.Subjects)?.v1
+    val current = (answer as? ExamSubjectAnswer.Page)?.page
+    val candidates = (answer as? ExamSubjectAnswer.Candidates)?.subjects
     ExamPage(
         calls,
         current?.let { it.subject.name }.orEmpty(),
@@ -118,14 +119,14 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
                     DropdownMenuItem({ Text(t("examShare.upload.title")) }, enabled = !calls.busy, onClick = {
                         menu = false
                         scope.launch {
-                            val choices = calls.choices() ?: return@launch
-                            val form = (calls.call(ExamAction.UploadForm(ExamUploadStart.Subject(current.subject.code))) as? ExamAnswer.UploadForm)?.v1
+                            val choices = calls.run { choices() } ?: return@launch
+                            val form = calls.run { startUpload(ExamUploadStart.Subject(current.subject.code)) }
                             upload = form?.let { it to choices }
                         }
                     })
                     DropdownMenuItem({ Text(t("examShare.newRequest")) }, enabled = !calls.busy, onClick = {
                         menu = false
-                        scope.launch { requesting = calls.choices() }
+                        scope.launch { requesting = calls.run { choices() } }
                     })
                 }
             }
@@ -134,7 +135,7 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     ) {
         when {
             account == null -> Loading()
-            !connected -> AccountGate(calls, site) { reload(it) }
+            !connected -> AccountGate(calls, site) { load() }
             current != null -> {
                 // A class of one's own puts its teachers' sittings first.
                 val grouped = current.classId != null
@@ -176,7 +177,8 @@ fun ExamSubjectScreen(entry: ExamSubjectEntry) {
     if (requestChoices != null && current != null) {
         RequestDialog(current, requestChoices, calls.busy, calls.error, dismiss = { requesting = null }) { draft ->
             scope.launch {
-                if (calls.call(ExamAction.CreateRequest(draft)) != null) {
+                calls.run {
+                    createRequest(draft)
                     requesting = null
                     model.notices.show(t("examShare.requestCreated"))
                 }

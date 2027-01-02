@@ -95,7 +95,6 @@ import app.isctcompanion.design.PageSubtitle
 import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.MaterialRow
 import app.isctcompanion.design.ActionButton
-import app.isctcompanion.design.NoticeBanner
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.features.schoolstatus.FirstLoadCard
@@ -125,7 +124,7 @@ fun TodayScreen() {
     val scope = rememberCoroutineScope()
     val navigator = LocalNavigator.current
     val now = rememberMinute()
-    LaunchedEffect(Unit) { model.open(SyncView.Today) }
+    LaunchedEffect(Unit) { model.sync.open(SyncView.Today) }
     TabPage(
         t("common.today"),
         actions = {
@@ -148,39 +147,39 @@ fun TodayScreen() {
             }
             SyncRingButton()
         },
-        onRefresh = { model.refreshFromSchool() },
+        onRefresh = { model.sync.refresh() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
             item(key = "today") {
                 Column(verticalArrangement = Arrangement.spacedBy(Theme.space6)) {
-                    PageSubtitle(subtitle(model.today))
-                    AnnouncementBanners(model.announcements?.items.orEmpty()) { model.dismissAnnouncement(it) }
-                    val problem = model.syncSnapshot?.problem
-                    val failure = model.readFailure
+                    PageSubtitle(subtitle(model.records.today))
+                    AnnouncementBanners(model.records.announcements?.items.orEmpty()) { model.settings.dismissAnnouncement(it) }
+                    val problem = model.sync.snapshot?.problem
+                    val failure = model.records.failure
                     if (failure != null) {
-                        FailureBanner(failure, retry = model::retryRead)
+                        FailureBanner(failure, retry = model.records::retry)
                     } else if (problem != null) {
                         SyncProblemBanner(problem)
                     }
-                    if (model.needsAccount) ConnectCard { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
-                    model.syncSnapshot?.let { snapshot ->
+                    if (model.accounts.none) ConnectCard { navigator.openSettings(SchoolAuthProfile.SCIENCE) }
+                    model.sync.snapshot?.let { snapshot ->
                         if (snapshot.showsLoading &&
-                            model.today?.hasAcademicRecords != true
+                            model.records.today?.hasAcademicRecords != true
                         ) {
                             FirstLoadCard(snapshot)
                         }
                     }
-                    val today = model.today
+                    val today = model.records.today
                     if (today != null) {
                         TodayContent(today, now)
-                    } else if (!model.needsAccount && failure == null) {
+                    } else if (!model.accounts.none && failure == null) {
                         // Before Core's first answer: the shape of a class card and a list.
                         Skeleton(Modifier.fillMaxWidth().height(140.dp), RoundedCornerShape(Theme.radiusPanel))
                         SkeletonRows(3)
                     }
                 }
             }
-            if (model.today != null) todayAssignments(model.board, now) { navigator.openRecord() }
+            if (model.records.today != null) todayAssignments(model.records.board, now) { navigator.openRecord() }
         }
     }
 }
@@ -259,7 +258,7 @@ private fun RecentLabel() {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.weight(1f)) { SectionLabel(t("today.new")) }
         TextButton(
-            onClick = { model.markAllRecentSeen() },
+            onClick = { model.courses.markAllRecentSeen() },
             modifier = Modifier.padding(end = Theme.space2, top = Theme.space4),
         ) {
             Text(t("today.markAllAsRead"), fontWeight = FontWeight.SemiBold)
@@ -709,7 +708,7 @@ private fun RecentRow(
             .then(
                 if (courseId != null) {
                     Modifier.clickable {
-                        model.markRecentSeen(seen.first, seen.second)
+                        model.courses.markRecentSeen(seen.first, seen.second)
                         navigator.openCourse(courseId)
                     }
                 } else {

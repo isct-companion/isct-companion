@@ -1,5 +1,6 @@
 package app.isctcompanion.core
 
+import app.isctcompanion.design.errorText
 import app.isctcompanion.design.t
 import android.content.ContentValues
 import android.content.Context
@@ -39,7 +40,7 @@ class SchoolDownloads(private val context: Context, private val feedback: (Strin
         val file = try {
             session.saveSchoolFile(url, referer, contentDisposition, mimeType, staging.absolutePath)
         } catch (failure: SdkException) {
-            return feedback(AppModel.describe(failure))
+            return feedback(errorText(failure))
         }
         when (file) {
             is SchoolFile.Saved -> {

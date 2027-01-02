@@ -1,5 +1,6 @@
 package app.isctcompanion.features.timetable
 
+import app.isctcompanion.design.errorText
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Box
@@ -25,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CalendarExportScope
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -50,11 +50,11 @@ internal fun ExportButton(term: String?) {
         exporting = true
         scope.launch {
             try {
-                share(context, term, exportScope, model.quarterIcs(term, exportScope))
+                share(context, term, exportScope, model.timetable.quarterIcs(term, exportScope))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                model.notices.show(t("settings.main.exportFailedReason", "reason" to AppModel.describe(error)))
+                model.notices.show(t("settings.main.exportFailedReason", "reason" to errorText(error)))
             } finally {
                 exporting = false
             }

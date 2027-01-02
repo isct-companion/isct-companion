@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.errorText
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -49,8 +50,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
-import app.isctcompanion.core.Preference
 import app.isctcompanion.core.ProjectLink
 import app.isctcompanion.core.exportApplicationLogs
 import app.isctcompanion.core.feedbackFormUrl
@@ -60,7 +59,6 @@ import app.isctcompanion.design.Format
 import app.isctcompanion.design.Guide
 import app.isctcompanion.design.Localizer
 import app.isctcompanion.design.RowDivider
-import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import java.io.IOException
@@ -249,7 +247,7 @@ private fun LogsRow() {
                     val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
                     stream.use { it.write(logText(context).toByteArray()) }
                 }
-            }.onFailure { notices.show(t("settings.main.exportFailedReason", "reason" to AppModel.describe(it))) }
+            }.onFailure { notices.show(t("settings.main.exportFailedReason", "reason" to errorText(it))) }
         }
     }
     // One row for both log actions, as a menu (iOS's Application logs row).
@@ -296,10 +294,10 @@ private fun UpdateRows() {
         else -> t("settings.about.checkForUpdates")
     }
     ActionRow(title, Icons.Rounded.SystemUpdate, enabled = !updater.checking && !updater.downloading) {
-        if (release != null) updater.install() else scope.launch { model.checkForUpdate() }
+        if (release != null) updater.install() else scope.launch { model.updater.check() }
     }
     RowDivider(inset = ICON_ROW_INSET)
-    SwitchRow(t("appUpdate.checkAutomatically"), model.preferences?.appUpdateChecks ?: true) { on ->
-        scope.launch { model.setPreference(Preference.AppUpdateChecks(on)) }
+    SwitchRow(t("appUpdate.checkAutomatically"), model.records.preferences?.appUpdateChecks ?: true) { on ->
+        model.settings.setUpdateChecks(on)
     }
 }

@@ -1,8 +1,6 @@
 package app.isctcompanion.features.settings
 
-import app.isctcompanion.core.beginMatrixCamera
-import app.isctcompanion.core.canScanMatrix
-import app.isctcompanion.core.readSavedSecret
+import app.isctcompanion.design.errorText
 import app.isctcompanion.shared.StillCameraResult
 import app.isctcompanion.shared.rememberStillCamera
 import android.content.ActivityNotFoundException
@@ -78,7 +76,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.MatrixCameraSession
 import app.isctcompanion.core.MatrixConfidence
 import app.isctcompanion.core.MatrixOrder
@@ -211,7 +208,7 @@ fun OtpImportField(
             error = if (pasted && failure.sdkCode == ErrorCode.OTP_IMPORT_INVALID) {
                 t("settings.credentialImport.notASetupLinkOrSecret")
             } else {
-                AppModel.describe(failure)
+                errorText(failure)
             }
         }
     }
@@ -238,7 +235,7 @@ fun OtpImportField(
                 SourceChip(t("settings.credentialImport.addToAuthenticator"), Icons.Rounded.Key) {
                     scope.launch {
                         error = null
-                        runCatching { model.readSavedSecret(SavedSecret.OTP_LINK) }
+                        runCatching { model.accounts.readSecret(SavedSecret.OTP_LINK) }
                             .onSuccess { link ->
                                 try {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
@@ -247,7 +244,7 @@ fun OtpImportField(
                                 }
                             }
                             // Closing the system's prompt is the person's own answer.
-                            .onFailure { if (it.sdkCode != ErrorCode.CANCELLED) error = AppModel.describe(it) }
+                            .onFailure { if (it.sdkCode != ErrorCode.CANCELLED) error = errorText(it) }
                     }
                 }
                 SourceChip(
@@ -496,7 +493,7 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
     var reading by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val canScan = model.canScanMatrix
+    val canScan = model.matrix.available
 
     fun publish() = onMatrix(cells.joinToString(""))
 
@@ -522,7 +519,7 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
         note = null
         try {
             val jpeg = withContext(Dispatchers.IO) { jpeg(context, uri) }
-            val result = model.scanMatrix(jpeg)
+            val result = model.matrix.read(jpeg)
             if (result.size != 70) {
                 error = t("settings.credentialImport.couldNotFindTheGrid")
             } else {
@@ -535,7 +532,7 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
                 note = t("settings.credentialImport.checkTheColouredCellsAgainst")
             }
         } catch (failure: Exception) {
-            error = AppModel.describe(failure)
+            error = errorText(failure)
         }
         reading = false
     }
@@ -594,9 +591,9 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
                 SourceChip(t("settings.credentialImport.autoScan"), Icons.Rounded.DocumentScanner, enabled = !reading) {
                     error = null
                     note = null
-                    runCatching { model.beginMatrixCamera() }
+                    runCatching { model.matrix.beginCamera() }
                         .onSuccess { live = it }
-                        .onFailure { error = AppModel.describe(it) }
+                        .onFailure { error = errorText(it) }
                 }
             }
             Box {
@@ -633,8 +630,8 @@ fun MatrixImportSection(saved: SavedSecretAccess?, onMatrix: (String) -> Unit) {
         if (!editing) SourceChip(t("settings.credentialImport.enterManually"), Icons.Rounded.Keyboard) { editing = true }
     }
     if (reading) {
-        Text(t("settings.credentialImport.readingDone70", "done" to model.ocrProgress), style = MaterialTheme.typography.bodySmall)
-        LinearProgressIndicator(progress = { model.ocrProgress / 70f }, modifier = Modifier.fillMaxWidth())
+        Text(t("settings.credentialImport.readingDone70", "done" to model.matrix.progress), style = MaterialTheme.typography.bodySmall)
+        LinearProgressIndicator(progress = { model.matrix.progress / 70f }, modifier = Modifier.fillMaxWidth())
     }
     if (editing || shownCells.size == 70) {
         MatrixGrid(if (editing) cells else shownCells, confidence) {

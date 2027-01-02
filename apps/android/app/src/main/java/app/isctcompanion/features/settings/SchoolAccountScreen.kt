@@ -1,5 +1,11 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.signInText
+import app.isctcompanion.design.signInReasonText
+import app.isctcompanion.design.errorText
+import app.isctcompanion.design.retryWaitText
+import app.isctcompanion.design.signInStateText
+import app.isctcompanion.design.maintenanceText
 import app.isctcompanion.design.t
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +50,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CredentialAvailability
 import app.isctcompanion.core.CredentialBackupState
 import app.isctcompanion.core.CredentialSummary
@@ -67,9 +72,6 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.rememberSavedSecret
 import app.isctcompanion.design.rememberSecretReveal
 import kotlinx.coroutines.launch
-import app.isctcompanion.core.connect
-import app.isctcompanion.core.retrySchool
-import app.isctcompanion.core.deleteCredentials
 
 internal fun accountName(profile: SchoolAuthProfile) =
     if (profile == SchoolAuthProfile.SCIENCE) "Science Tokyo" else t("settings.main.tokyoTechFormer")
@@ -97,13 +99,13 @@ internal fun AccountRow(
     val connected = credential?.availability == CredentialAvailability.AVAILABLE ||
         credential?.availability == CredentialAvailability.SAVED_LOCKED
     val (label, color) = when {
-        session?.presentation?.recovery?.contains(SignInRecovery.FINISH_SIGN_OUT) == true -> AppModel.sessionText(session) to Theme.colors.danger
+        session?.presentation?.recovery?.contains(SignInRecovery.FINISH_SIGN_OUT) == true -> signInText(session.presentation) to Theme.colors.danger
         !connected -> t("common.notConnected") to Theme.colors.muted
         session == null -> t("settings.main.checking") to Theme.colors.muted
         session.state == SchoolSessionState.NORMAL -> (
-            lastRun?.let { t("settings.main.connectedUpdatedTime", "time" to Format.due(it)) } ?: AppModel.sessionText(session)
+            lastRun?.let { t("settings.main.connectedUpdatedTime", "time" to Format.due(it)) } ?: signInText(session.presentation)
             ) to Theme.colors.ok
-        else -> AppModel.sessionText(session) to stateColor(session.state)
+        else -> signInText(session.presentation) to stateColor(session.state)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +117,7 @@ internal fun AccountRow(
             Text(name, color = Theme.colors.ink)
             Text(label, style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
             session?.maintenance?.let {
-                Text(AppModel.maintenanceText(profile, it), style = MaterialTheme.typography.bodySmall, color = Theme.colors.warn)
+                Text(maintenanceText(profile, it), style = MaterialTheme.typography.bodySmall, color = Theme.colors.warn)
             }
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = Theme.colors.muted)
@@ -140,10 +142,10 @@ private fun SessionStatus(
     Card {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
             if (presentation.recovery.isNotEmpty()) {
-                Text(AppModel.sessionText(session), color = stateColor(state))
+                Text(signInText(session.presentation), color = stateColor(state))
                 SchoolPageRecovery(profile, presentation, Modifier.fillMaxWidth())
                 if (SignInRecovery.RETRY in presentation.recovery) {
-                    val wait = AppModel.retryWaitText(presentation)
+                    val wait = retryWaitText(presentation)
                     OutlinedButton(onClick = retry, enabled = enabled && wait == null, modifier = Modifier.fillMaxWidth()) {
                         if (retrying) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(wait ?: t("common.retry"))
                     }
@@ -153,7 +155,7 @@ private fun SessionStatus(
                 }
             }
             maintenance?.let {
-                Text(AppModel.maintenanceText(profile, it), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.warn)
+                Text(maintenanceText(profile, it), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.warn)
             }
         }
     }
@@ -167,7 +169,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
-    val summary = if (profile == SchoolAuthProfile.SCIENCE) model.credentials?.science else model.credentials?.tokyoTech
+    val summary = if (profile == SchoolAuthProfile.SCIENCE) model.accounts.saved(SchoolAuthProfile.SCIENCE) else model.accounts.saved(SchoolAuthProfile.TOKYO_TECH)
     var username by remember { mutableStateOf(summary?.username.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var otpSecret by remember { mutableStateOf("") }
@@ -189,23 +191,23 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
     // Signed in, Connect only has something to do once an entry changed.
     val changed = password.isNotEmpty() || otpSecret.isNotEmpty() || matrix.isNotEmpty() ||
         username != summary?.username.orEmpty()
-    val session = if (profile == SchoolAuthProfile.SCIENCE) model.sessions?.science else model.sessions?.tokyoTech
+    val session = if (profile == SchoolAuthProfile.SCIENCE) model.accounts.session(SchoolAuthProfile.SCIENCE) else model.accounts.session(SchoolAuthProfile.TOKYO_TECH)
     val finishingSignOut = session?.presentation?.recovery?.contains(SignInRecovery.FINISH_SIGN_OUT) == true
     // The update prompt and other automatic messages never cover the form
     // while the person signs in.
     NoticeFlow()
     Page {
         if (session != null && finishingSignOut) {
-            Footer(AppModel.sessionText(session), Theme.colors.danger)
+            Footer(signInText(session.presentation), Theme.colors.danger)
         } else if (session != null) {
             SessionStatus(profile, session, retrying, enabled = !busy) {
                 scope.launch {
                     retrying = true
                     error = null
                     try {
-                        model.retrySchool(profile)
+                        model.accounts.retry(profile)
                     } catch (failure: Exception) {
-                        error = AppModel.describe(failure)
+                        error = errorText(failure)
                     }
                     retrying = false
                 }
@@ -254,7 +256,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                     error = null
                     outcome = null
                     try {
-                        outcome = model.connect(profile, SchoolCredentials(username, password, otpSecret, matrix))
+                        outcome = model.accounts.connect(profile, SchoolCredentials(username, password, otpSecret, matrix))
                         // Only Connected saved the entries; after any other
                         // outcome they stay, so the person can fix them and
                         // press Connect again.
@@ -267,7 +269,7 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                             done()
                         }
                     } catch (failure: Exception) {
-                        error = AppModel.describe(failure)
+                        error = errorText(failure)
                     }
                     saving = false
                 }
@@ -287,10 +289,10 @@ internal fun AccountPage(profile: SchoolAuthProfile, done: () -> Unit) {
                     removing = true
                     error = null
                     try {
-                        model.deleteCredentials(profile)
+                        model.accounts.forget(profile)
                         done()
                     } catch (failure: Exception) {
-                        error = AppModel.describe(failure)
+                        error = errorText(failure)
                     }
                     removing = false
                 }
@@ -346,9 +348,9 @@ private fun ConnectOutcome(profile: SchoolAuthProfile, outcome: SchoolConnectOut
         is SchoolConnectOutcome.Stopped -> outcome.presentation to Theme.colors.muted
     }
     val text = if (outcome is SchoolConnectOutcome.Refused || outcome is SchoolConnectOutcome.NeedsWeb) {
-        val reason = AppModel.reasonText(presentation) ?: AppModel.stateText(presentation)
+        val reason = signInReasonText(presentation) ?: signInStateText(presentation)
         "$reason\n${t("schoolSession.connect.notSaved")}"
-    } else AppModel.signInText(presentation)
+    } else signInText(presentation)
     Footer(text, color)
     SchoolPageRecovery(profile, presentation, Modifier.fillMaxWidth())
 }

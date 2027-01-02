@@ -1,12 +1,12 @@
 package app.isctcompanion.features.course
 
+import app.isctcompanion.design.errorText
 import app.isctcompanion.design.classDay
 import app.isctcompanion.design.name
 import app.isctcompanion.design.lessonTitle
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlinx.coroutines.CancellationException
-import app.isctcompanion.core.saveClassDays
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -60,16 +60,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ClassDayDraft
 import app.isctcompanion.core.ClassDayEdit
 import app.isctcompanion.core.ClassDaysView
 import app.isctcompanion.core.ClassLesson
 import app.isctcompanion.core.ClassStatus
-import app.isctcompanion.core.CourseContent
 import app.isctcompanion.core.LessonContent
 import app.isctcompanion.core.SessionMark
-import app.isctcompanion.core.WorkspaceIntent
 import app.isctcompanion.design.EmptyState
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.RowDivider
@@ -153,12 +150,12 @@ internal fun LessonDatesSheet(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            failure = AppModel.describe(error)
+            failure = errorText(error)
         }
     }
     // Core previews the draft; the last answer stays on screen meanwhile.
     LaunchedEffect(courseId, draft) {
-        attempt { view = model.classDays(courseId, draft) }.join()
+        attempt { view = model.courses.classDays(courseId, draft) }.join()
     }
     val shown = view
     // Core makes each change to the draft (`ClassDayEdit`); the sheet keeps
@@ -166,7 +163,7 @@ internal fun LessonDatesSheet(
     val apply = { edit: ClassDayEdit ->
         val from = draft
         attempt {
-            val next = model.classDays(courseId, from, edit)
+            val next = model.courses.classDays(courseId, from, edit)
             if (draft != from) return@attempt
             undo = from
             redo = null
@@ -178,7 +175,7 @@ internal fun LessonDatesSheet(
     fun save() = attempt {
         saving = true
         try {
-            model.saveClassDays(courseId, draft)
+            model.courses.saveClassDays(courseId, draft)
         } finally {
             saving = false
         }

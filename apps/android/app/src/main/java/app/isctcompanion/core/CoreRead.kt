@@ -1,5 +1,6 @@
 package app.isctcompanion.core
 
+import app.isctcompanion.design.errorText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -48,7 +49,7 @@ class CoreRead<T> internal constructor() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            failure = AppModel.describe(error)
+            failure = errorText(error)
         }
     }
 }

@@ -7,26 +7,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.Preference
 import app.isctcompanion.core.SchoolSite
 import app.isctcompanion.core.WebRouter
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import kotlinx.coroutines.launch
 
 /** The school sites the app restyles, each off until the person turns it on.
  * One row a site, whose page holds the rest; the desktop edits the source. */
 @Composable
 internal fun SiteStylesPage(open: (SchoolSite) -> Unit) {
     val model = LocalModel.current
-    val styles = model.preferences?.siteStyles.orEmpty()
+    val styles = model.records.preferences?.siteStyles.orEmpty()
     val scope = rememberCoroutineScope()
     Page {
         Card {
             SwitchRow(t("settings.siteStyles.all"), styles.isNotEmpty() && styles.all { it.on }) { on ->
-                scope.launch { model.setPreference(Preference.AllSiteStylesOn(on)) }
+                model.settings.turnAllSiteStyles(on)
             }
         }
         Card(Modifier.padding(top = Theme.space8)) {
@@ -46,12 +44,12 @@ internal fun SiteStylesPage(open: (SchoolSite) -> Unit) {
 @Composable
 internal fun SiteStylePage(site: SchoolSite) {
     val model = LocalModel.current
-    val style = model.preferences?.siteStyles?.firstOrNull { it.site == site } ?: return
+    val style = model.records.preferences?.siteStyles?.firstOrNull { it.site == site } ?: return
     val scope = rememberCoroutineScope()
     Page {
         Card {
             SwitchRow(t("settings.siteStyles.title"), style.on) { on ->
-                scope.launch { model.setPreference(Preference.SiteStylesOn(site, on)) }
+                model.settings.turnSiteStyles(site, on)
             }
         }
         Card(Modifier.padding(top = Theme.space8)) {
@@ -62,7 +60,7 @@ internal fun SiteStylePage(site: SchoolSite) {
                         t("settings.siteStyles.resetAsk", "name" to WebRouter.name(site)),
                         t("settings.siteStyles.reset"),
                         destructive = true,
-                    ) { scope.launch { model.setPreference(Preference.SiteStyles(site, "", "")) } }
+                    ) { model.settings.resetSiteStyles(site) }
                 },
             ) { Text(t("settings.siteStyles.reset")) }
         }

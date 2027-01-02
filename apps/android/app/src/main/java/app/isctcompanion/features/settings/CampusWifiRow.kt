@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.errorText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,7 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ErrorCode
 import app.isctcompanion.core.campusWifiCopyKey
 import app.isctcompanion.core.sdkCode
@@ -38,17 +38,16 @@ internal fun CampusWifiRow() {
         answer = null
     }
     ActionRow(t(if (busy) stage ?: "common.signingIn" else "tools.campusWifi.signIn"), Icons.Rounded.Wifi,
-        enabled = !busy && model.session != null) {
-        val session = model.session ?: return@ActionRow
+        enabled = !busy) {
         busy = true
         scope.launch {
             try {
-                val outcome = session.signInOnCampusWifi(context, ask = { intent ->
+                val outcome = model.onCampusWifi { session -> session.signInOnCampusWifi(context, ask = { intent ->
                     CompletableDeferred<ActivityResult>().also {
                         answer = it
                         dialog.launch(intent)
                     }.await()
-                }, progress = { stage = it })
+                }, progress = { stage = it }) }
                 // The Wi-Fi panel may still cover the app.
                 answer?.await()
                 model.notices.show(t(campusWifiCopyKey(outcome)))
@@ -58,7 +57,7 @@ internal fun CampusWifiRow() {
                 // Declining the system's dialog is no failure to report.
                 if (error.sdkCode != ErrorCode.CANCELLED) {
                     answer?.await()
-                    model.notices.show(AppModel.describe(error))
+                    model.notices.show(errorText(error))
                 }
             } finally {
                 busy = false

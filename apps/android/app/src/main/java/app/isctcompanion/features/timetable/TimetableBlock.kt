@@ -233,7 +233,7 @@ internal fun Block(
                     trailingIcon = { if (mark == state) Icon(Icons.Rounded.Check, null, tint = Theme.colors.accent) },
                     onClick = {
                         menu = false
-                        val committed = model.markSession(block.key, if (mark == state) SessionMark.CLASS else mark)
+                        val committed = model.timetable.markSession(block.key, if (mark == state) SessionMark.CLASS else mark)
                         scope.launch {
                             if (committed.await()) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         }

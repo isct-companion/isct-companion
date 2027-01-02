@@ -18,8 +18,6 @@ import app.isctcompanion.design.Card
 import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
-import kotlinx.coroutines.launch
-import app.isctcompanion.core.Preference
 
 /** The desktop's multi-select of assignment reminder times: one to eight of
  * the offered leads, latest first. */
@@ -27,8 +25,8 @@ import app.isctcompanion.core.Preference
 internal fun AssignmentLeadsPage() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val options = model.preferences?.reminderLeadOptions?.assignments ?: return
-    val chosen = model.preferences?.notifications?.assignmentLeadMinutes.orEmpty().map(UInt::toInt)
+    val options = model.records.preferences?.reminderLeadOptions?.assignments ?: return
+    val chosen = model.records.preferences?.notifications?.assignmentLeadMinutes.orEmpty().map(UInt::toInt)
     Page {
         Card {
             options.presets.map { it.toInt() }.forEachIndexed { index, minutes ->
@@ -41,7 +39,7 @@ internal fun AssignmentLeadsPage() {
                         .fillMaxWidth()
                         .clickable(enabled = enabled) {
                             val next = if (on) chosen - minutes else chosen + minutes
-                            scope.launch { model.setPreference(Preference.AssignmentLeadMinutes(next.map(Int::toUInt))) }
+                            model.settings.setAssignmentLeads(next.map(Int::toUInt))
                         }
                         .padding(horizontal = Theme.rowX, vertical = Theme.rowY),
                 ) {

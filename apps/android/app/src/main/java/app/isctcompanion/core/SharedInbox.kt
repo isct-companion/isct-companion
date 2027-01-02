@@ -1,5 +1,6 @@
 package app.isctcompanion.core
 
+import app.isctcompanion.design.errorText
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -61,7 +62,7 @@ object SharedInbox {
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            if (generation == current) error = AppModel.describe(failure)
+            if (generation == current) error = errorText(failure)
         } finally {
             if (!adopted) folder.deleteRecursively()
         }
@@ -78,7 +79,7 @@ object SharedInbox {
         working = true
         try {
             // Finish reading Core's receipt even if the picker is dismissed.
-            val (id, url, receipt) = withContext(NonCancellable) { model.handIn(item, target.assignmentId) }
+            val (id, url, receipt) = withContext(NonCancellable) { model.assignments.handIn(item, target.assignmentId) }
             if (!currentCoroutineContext().isActive || selection != item) {
                 model.web.cancelHandIn(id)
                 return null
@@ -105,7 +106,7 @@ object SharedInbox {
             closeUpload(id)
         } else {
             web.cancelHandIn(id)
-            failedUpload = FailedUpload(id, AppModel.describe(failure))
+            failedUpload = FailedUpload(id, errorText(failure))
         }
     }
 

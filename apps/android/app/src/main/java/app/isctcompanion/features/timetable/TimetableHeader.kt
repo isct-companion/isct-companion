@@ -49,7 +49,7 @@ internal fun TimetableHeader(
     openPicker: () -> Unit,
     toToday: () -> Unit,
 ) {
-    val atThisWeek = monday == LocalModel.current.timetableMonday
+    val atThisWeek = monday == LocalModel.current.timetable.openingMonday
     Column(
         Modifier.fillMaxWidth().padding(top = Theme.space6, start = Theme.space2, end = Theme.space2),
         verticalArrangement = Arrangement.spacedBy(Theme.space3),

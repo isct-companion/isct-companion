@@ -1,5 +1,6 @@
 package app.isctcompanion.features.handin
 
+import app.isctcompanion.design.errorText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SharedInbox
 import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.features.assignments.upcomingGroups
@@ -75,8 +75,8 @@ internal fun InboxSheet() {
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                error = AppModel.describe(failure)
-                model.refresh()
+                error = errorText(failure)
+                model.sync.refresh()
             }
         }
     }
@@ -98,7 +98,7 @@ internal fun InboxSheet() {
             )
             TextButton(onClick = { SharedInbox.discard(selection) }) { Text(t("common.cancel")) }
         }
-        val groups = model.board?.handIn
+        val groups = model.records.board?.handIn
         val sections = groups?.let {
             (
                 listOf(t("common.pinned") to it.pinned) + it.upcomingGroups() + listOf(

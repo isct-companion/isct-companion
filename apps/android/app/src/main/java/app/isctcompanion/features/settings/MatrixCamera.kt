@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.errorText
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -70,7 +71,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.MatrixCameraFrame
 import app.isctcompanion.core.MatrixCameraPhase
 import app.isctcompanion.core.MatrixCameraSession
@@ -150,7 +150,7 @@ fun MatrixCameraDialog(session: MatrixCameraSession, done: (List<MatrixCell>?) -
         if (granted) {
             runCatching { session.completion() }
                 .onSuccess { if (isActive && !camera.stopped) { state = it; finish(it.cells) } }
-                .onFailure { if (isActive && !camera.stopped) fail(AppModel.describe(it)) }
+                .onFailure { if (isActive && !camera.stopped) fail(errorText(it)) }
         }
     }
     // The focus square fades as the system camera's does.
@@ -359,7 +359,7 @@ private class LiveCamera(private val scan: MatrixCameraSession) {
             capturedMs = (SystemClock.elapsedRealtime() - started).toDouble(),
         )
         val state = runCatching { scan.submit(frame) }.getOrElse {
-            return Update.Failed(AppModel.describe(it))
+            return Update.Failed(errorText(it))
         }
         // Only an outline fitted on this frame; a stale one would point
         // where the card was.

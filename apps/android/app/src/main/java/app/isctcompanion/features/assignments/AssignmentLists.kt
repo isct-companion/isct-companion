@@ -55,7 +55,6 @@ import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.DeadlineItem
-import app.isctcompanion.design.Card
 import app.isctcompanion.design.DeadlineLink
 import app.isctcompanion.design.DeadlineRow
 import app.isctcompanion.design.GuideTip
@@ -165,8 +164,8 @@ private fun SwipeRow(item: DeadlineItem, now: Instant) {
         enableDismissFromStartToEnd = item.pinOffered,
         onDismiss = rememberDismiss(state, item) { direction, latest ->
             when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> model.setPinned(latest, !latest.pinned)
-                SwipeToDismissBoxValue.EndToStart -> model.setHidden(latest, true)
+                SwipeToDismissBoxValue.StartToEnd -> model.assignments.setPinned(latest, !latest.pinned)
+                SwipeToDismissBoxValue.EndToStart -> model.assignments.setHidden(latest, true)
                 SwipeToDismissBoxValue.Settled -> return@rememberDismiss
             }
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -206,7 +205,7 @@ private fun RestoreRow(item: DeadlineItem, now: Instant) {
     SwipeToDismissBox(
         state = state,
         enableDismissFromStartToEnd = false,
-        onDismiss = rememberDismiss(state, item) { _, latest -> model.setHidden(latest, false) },
+        onDismiss = rememberDismiss(state, item) { _, latest -> model.assignments.setHidden(latest, false) },
         backgroundContent = { SwipeAction(Theme.colors.accent, t("common.restore"), Icons.Rounded.Visibility, Alignment.CenterEnd) },
     ) {
         Box(Modifier.background(Theme.colors.surface)) {
@@ -264,14 +263,14 @@ fun AssignmentListScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val now = rememberMinute()
-    LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
+    LaunchedEffect(Unit) { model.sync.open(SyncView.Assignments) }
     TabPage(
         t("widget.assignments"),
         navigationIcon = { BackButton { navigator.back() } },
-        onRefresh = { model.refreshFromSchool() },
+        onRefresh = { model.sync.refresh() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
-            todayAssignments(model.board, now, titled = false, openRecord = navigator::openRecord)
+            todayAssignments(model.records.board, now, titled = false, openRecord = navigator::openRecord)
         }
     }
 }

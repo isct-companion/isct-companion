@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.core.ReminderKind
 import androidx.compose.material3.TextButton
 import android.icu.text.ListFormatter
 import android.provider.Settings
@@ -31,7 +32,6 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
 import app.isctcompanion.core.NotificationChoices
-import app.isctcompanion.core.Preference
 
 internal object ReminderLeads {
     fun label(minutes: Int): String = when {
@@ -71,13 +71,10 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
         if (NotificationScheduler.allowed(context) && model.notificationsBlocked) model.resyncNotifications()
         onPauseOrDispose {}
     }
-    var pending by remember { mutableStateOf<((Boolean) -> Preference)?>(null) }
+    var pending by remember { mutableStateOf<ReminderKind?>(null) }
     var testPending by remember { mutableStateOf(false) }
-    val choices = model.preferences?.notifications
-    val leadOptions = model.preferences?.reminderLeadOptions
-    val turnOn = { change: (Boolean) -> Preference ->
-        scope.launch { model.setPreferences(listOf(change(true), Preference.NotificationPermission("granted"))) }
-    }
+    val choices = model.records.preferences?.notifications
+    val leadOptions = model.records.preferences?.reminderLeadOptions
     val sendTest = {
         tested = NotificationScheduler.sendTest(context)
         denied = !tested
@@ -85,45 +82,44 @@ internal fun NotificationsPage(openLeads: () -> Unit) {
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
-        val change = pending
+        val kind = pending
         val test = testPending
         pending = null
         testPending = false
         when {
             !granted -> Unit
             test -> sendTest()
-            change != null -> turnOn(change)
+            kind != null -> model.settings.allowReminder(kind)
         }
     }
-    val toggle = { change: (Boolean) -> Preference, on: Boolean ->
+    fun toggle(kind: ReminderKind, on: Boolean) {
         if (!on) {
-            scope.launch { model.setPreference(change(false)) }
+            model.settings.setReminder(kind, false)
         } else if (NotificationScheduler.allowed(context)) {
-            turnOn(change)
+            model.settings.allowReminder(kind)
         } else {
-            pending = change
+            pending = kind
             NotificationScheduler.asking(context)
             launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    fun lead(change: Preference) = scope.launch { model.setPreference(change) }
     Page {
         Card {
-            SwitchRow(t("settings.main.remindMeBeforeClasses"), choices?.classes == true) { toggle({ on -> Preference.Classes(on) }, it) }
+            SwitchRow(t("settings.main.remindMeBeforeClasses"), choices?.classes == true) { toggle(ReminderKind.CLASSES, it) }
             if (choices?.classes == true && leadOptions != null) {
                 RowDivider(inset = Theme.rowX)
-                PickerRow(t("settings.main.remindMe"), choices.classLeadMinutes.toInt(), leadOptions.classes.map(UInt::toInt)) { lead(Preference.ClassLeadMinutes(it.toUInt())) }
+                PickerRow(t("settings.main.remindMe"), choices.classLeadMinutes.toInt(), leadOptions.classes.map(UInt::toInt)) { model.settings.setClassLead(it.toUInt()) }
             }
         }
         Card(Modifier.padding(top = Theme.space4)) {
-            SwitchRow(t("settings.main.remindMeBeforeExams"), choices?.exams == true) { toggle({ on -> Preference.Exams(on) }, it) }
+            SwitchRow(t("settings.main.remindMeBeforeExams"), choices?.exams == true) { toggle(ReminderKind.EXAMS, it) }
             if (choices?.exams == true && leadOptions != null) {
                 RowDivider(inset = Theme.rowX)
-                PickerRow(t("settings.main.remindMe"), choices.examLeadMinutes.toInt(), leadOptions.exams.map(UInt::toInt)) { lead(Preference.ExamLeadMinutes(it.toUInt())) }
+                PickerRow(t("settings.main.remindMe"), choices.examLeadMinutes.toInt(), leadOptions.exams.map(UInt::toInt)) { model.settings.setExamLead(it.toUInt()) }
             }
         }
         Card(Modifier.padding(top = Theme.space4)) {
-            SwitchRow(t("settings.main.remindMeBeforeAssignmentDeadlines"), choices?.assignments == true) { toggle({ on -> Preference.Assignments(on) }, it) }
+            SwitchRow(t("settings.main.remindMeBeforeAssignmentDeadlines"), choices?.assignments == true) { toggle(ReminderKind.ASSIGNMENTS, it) }
             if (choices?.assignments == true) {
                 RowDivider(inset = Theme.rowX)
                 NavRow(

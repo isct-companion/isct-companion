@@ -1,10 +1,10 @@
 package app.isctcompanion.features.timetable
 
+import app.isctcompanion.design.errorText
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CancellationException
 import app.isctcompanion.design.UnreadDialog
 import app.isctcompanion.core.rememberCoreRead
-import app.isctcompanion.core.AppModel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
  * empty room follows the school, or the weekly room. */
 @Composable
 internal fun ClassRoomDialog(block: Occurrence, dismiss: () -> Unit) {
-    val reading = rememberCoreRead(block.key) { it.classRoom(block.key) }
+    val reading = rememberCoreRead(block.key) { it.timetable.classRoom(block.key) }
     val form = reading.value
     when {
         form != null -> ClassRoomForm(block.key, form, dismiss)
@@ -60,12 +60,12 @@ private fun ClassRoomForm(key: String, shown: ClassRoom, dismiss: () -> Unit) {
         failure = null
         launcher.launch {
             try {
-                model.setClassRoom(key, room, chosen)
+                model.timetable.setClassRoom(key, room, chosen)
                 dismiss()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                failure = AppModel.describe(error)
+                failure = errorText(error)
             } finally {
                 busy = false
             }

@@ -24,8 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalNavigator
-import app.isctcompanion.core.ExamAction
-import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamSubject
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
@@ -36,12 +34,12 @@ internal fun BrowseList(calls: ExamCalls) {
     val navigator = LocalNavigator.current
     var query by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<Pair<String, List<ExamSubject>>?>(null) }
-    val courses = rememberCoreRead { it.examCourses() }
+    val courses = rememberCoreRead { it.exams.courses() }
     LaunchedEffect(query) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@LaunchedEffect
         delay(300)
-        (calls.call(ExamAction.Search(trimmed)) as? ExamAnswer.Subjects)?.v1?.let { hits = query to it }
+        calls.run { search(trimmed) }?.let { hits = query to it }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Theme.gutter), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         item {

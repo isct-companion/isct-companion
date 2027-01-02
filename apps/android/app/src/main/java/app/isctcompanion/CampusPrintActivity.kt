@@ -33,7 +33,7 @@ open class CampusPrintActivity : ComponentActivity() {
                 checkUriPermission(it, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
         }
         setContent {
-            IsctTheme(model.preferences?.theme ?: "warm") {
+            IsctTheme(model.records.preferences?.theme ?: "warm") {
                 CampusPrintScreen(uri, readerFile, readerName, onClose = ::finish)
             }
         }

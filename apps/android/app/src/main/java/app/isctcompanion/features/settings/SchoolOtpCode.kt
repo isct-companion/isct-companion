@@ -1,6 +1,5 @@
 package app.isctcompanion.features.settings
 
-import app.isctcompanion.core.schoolOtpCode
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,7 +70,7 @@ internal fun SchoolOtpCodeRow() {
                 current = null
                 copied = false
                 val next = try {
-                    model.schoolOtpCode()
+                    model.accounts.otpCode()
                 } catch (_: Exception) {
                     null
                 }

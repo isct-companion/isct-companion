@@ -1,5 +1,6 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.errorText
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.CloudProvider
 import app.isctcompanion.core.Direction
 import app.isctcompanion.core.ProviderState
@@ -75,7 +75,7 @@ internal fun BackupPage(openBackups: () -> Unit) {
                     val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
                     stream.use { it.write(text.toByteArray()) }
                 }
-            }.onFailure { model.notices.show(t("settings.main.exportFailedReason", "reason" to AppModel.describe(it))) }
+            }.onFailure { model.notices.show(t("settings.main.exportFailedReason", "reason" to errorText(it))) }
         }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -89,7 +89,7 @@ internal fun BackupPage(openBackups: () -> Unit) {
                     }
                     model.backup.importBackup(text)
                 }.onSuccess { model.notices.show(t("settings.backup.backupRestored")) }
-                    .onFailure { model.notices.show(t("settings.backup.importFailedReason", "reason" to AppModel.describe(it))) }
+                    .onFailure { model.notices.show(t("settings.backup.importFailedReason", "reason" to errorText(it))) }
             }
         }
     }
@@ -179,7 +179,7 @@ internal fun providerName(provider: CloudProvider) = when (provider) {
  * it every failure looks the same. A declined sign-in leaves the switch off. */
 private fun providerDetail(provider: ProviderState, automatic: Boolean): String? {
     provider.failure?.let {
-        return t("settings.backup.couldNotUpdateThisCloud") + "\n" + AppModel.describe(it)
+        return t("settings.backup.couldNotUpdateThisCloud") + "\n" + errorText(it)
     }
     if (!provider.enabled) return null
     return provider.lastSyncedAt?.let { t("settings.backup.syncedDate", "date" to Format.due(it)) }

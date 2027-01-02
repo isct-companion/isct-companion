@@ -1,6 +1,5 @@
 package app.isctcompanion.features.settings
 
-import app.isctcompanion.core.Preference
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Translate
 import app.isctcompanion.design.t
@@ -35,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Theme
-import kotlinx.coroutines.launch
 
 /** The background theme: five round swatches, each its background with a
  * surface dot in the appearance on screen (as `Theme` applies it); choosing one saves `settings.theme` at once and syncs
@@ -44,7 +42,7 @@ import kotlinx.coroutines.launch
 internal fun ThemeCard() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val selected = model.preferences?.theme ?: "warm"
+    val selected = model.records.preferences?.theme ?: "warm"
     val dark = isSystemInDarkTheme()
     val themes = listOf("warm" to t("settings.main.warm"), "cool" to t("settings.main.cool"), "paper" to t("settings.main.paper"), "mist" to t("settings.main.mist"), "moss" to t("settings.main.moss"))
     Card(Modifier.padding(top = Theme.space8)) {
@@ -66,7 +64,7 @@ internal fun ThemeCard() {
                             .background(neutrals.bg)
                             .border(1.dp, neutrals.line, CircleShape)
                             .selectable(chosen, role = Role.RadioButton) {
-                                if (!chosen) scope.launch { model.setPreference(Preference.Theme(id)) }
+                                if (!chosen) model.settings.setTheme(id)
                             }
                             .semantics { contentDescription = label },
                         contentAlignment = Alignment.Center,
@@ -85,14 +83,13 @@ internal fun ThemeCard() {
 internal fun LanguageCard() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val preferences = model.preferences
-    fun set(change: Preference) = scope.launch { model.setPreference(change) }
+    val preferences = model.records.preferences
     Card(Modifier.padding(top = Theme.space8)) {
         Column(Modifier.padding(Theme.space8), verticalArrangement = Arrangement.spacedBy(Theme.space5)) {
             IconHeading(t("common.language"), Icons.Rounded.Translate, Theme.colors.accent)
-            AppLanguageChoices { set(it) }
+            AppLanguageChoices()
             IconHeading(t("common.courseAndSyllabusLanguage"), Icons.AutoMirrored.Rounded.MenuBook, Theme.colors.accent, Modifier.padding(top = Theme.space3))
-            CourseLanguageChoices { set(it) }
+            CourseLanguageChoices()
             Text(
                 t("settings.main.courseNamesRoomsAndSyllabus"),
                 style = MaterialTheme.typography.bodySmall, color = Theme.colors.muted,
@@ -100,7 +97,7 @@ internal fun LanguageCard() {
             SwitchRow(
                 t("settings.appearance.showOneLanguageInBilingual"),
                 preferences?.lmsBilingualFilter == true,
-            ) { enabled -> set(Preference.LmsBilingualFilter(enabled)) }
+            ) { model.settings.setLmsBilingualFilter(it) }
         }
     }
 }

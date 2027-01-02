@@ -16,7 +16,7 @@ import app.isctcompanion.design.t
 import java.io.File
 
 /** Downloads Core's selected APK and hands it to the system installer. */
-class AppUpdater(private val context: Context) {
+class AppUpdater internal constructor(private val context: Context, private val core: CoreClient) {
     private var update: AppUpdate? by mutableStateOf(null)
     val available: AppRelease? get() = update?.release
     var offer: AppRelease? by mutableStateOf(null)
@@ -28,20 +28,30 @@ class AppUpdater(private val context: Context) {
     var downloading: Boolean by mutableStateOf(false)
         private set
 
-    fun apply(update: AppUpdate) {
+    internal fun show(update: AppUpdate) {
         this.update = update
         offer = update.release.takeIf { update.prompt }
     }
 
-    suspend fun check(session: Session) {
+    suspend fun check() {
         checking = true
         try {
-            session.checkAppUpdate()
-        } catch (_: SdkException) {
             // Core reports a failed check in `checkFailed`.
+            core.peek { it.checkAppUpdate() }
         } finally {
             checking = false
         }
+    }
+
+    /** After a missed event. */
+    internal fun read() {
+        runCatching { core.session?.appUpdate() }.getOrNull()?.let(::show)
+    }
+
+    /** "Later": Core stops offering [version] until the next launch. */
+    fun setAside(version: String) {
+        answered(version)
+        runCatching { core.session?.setAppUpdateAside(version) }
     }
 
     /** The prompt was answered; Core's next event confirms it. */

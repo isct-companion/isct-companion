@@ -124,7 +124,7 @@ fun AssignmentDeadlineTag(
     var visible by remember { mutableStateOf(false) }
     var current by remember(deadline) { mutableStateOf(deadline) }
     LaunchedAt(current?.nextChangeAt?.takeIf { visible && !finished }) {
-        current?.let { model.deadlineDisplay(it.at) }?.let { current = it }
+        current?.let { model.assignments.countdown(it.at) }?.let { current = it }
     }
     val (ink, soft) = toneColors(current?.countdownTone, finished)
     Tag(
@@ -312,25 +312,25 @@ fun DeadlineLink(item: DeadlineItem, chevron: Boolean = false, hidden: Boolean =
             if (hidden) {
                 MenuItem(t("common.restore"), Icons.Rounded.Visibility) {
                     menu = false
-                    model.setHidden(item, false)
+                    model.assignments.setHidden(item, false)
                 }
             } else {
                 if (item.doneOffered) {
                     val done = item.state == AssignmentState.DONE
                     MenuItem(t(if (done) "common.markNotDone" else "common.markDone"), Icons.Rounded.CheckCircle) {
                         menu = false
-                        model.setDone(item, !done)
+                        model.assignments.setDone(item, !done)
                     }
                 }
                 if (item.pinOffered) {
                     MenuItem(if (item.pinned) t("common.unpin") else t("common.pin"), Icons.Rounded.PushPin) {
                         menu = false
-                        model.setPinned(item, !item.pinned)
+                        model.assignments.setPinned(item, !item.pinned)
                     }
                 }
                 MenuItem(t("common.hide"), Icons.Rounded.VisibilityOff, Theme.colors.danger) {
                     menu = false
-                    model.setHidden(item, true)
+                    model.assignments.setHidden(item, true)
                 }
             }
         }

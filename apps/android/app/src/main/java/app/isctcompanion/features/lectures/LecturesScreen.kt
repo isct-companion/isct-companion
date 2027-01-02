@@ -21,11 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -52,10 +49,10 @@ import app.isctcompanion.design.t
 fun LecturesScreen() {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val term = model.today?.term
-    val reading = rememberCoreRead(term, enabled = term != null) { it.lectureList(term!!) }
+    val term = model.records.today?.term
+    val reading = rememberCoreRead(term, enabled = term != null) { it.courses.list(term!!) }
     val lectures = reading.value
-    TabPage(t("common.courses"), onRefresh = { model.refreshFromSchool() }) {
+    TabPage(t("common.courses"), onRefresh = { model.sync.refresh() }) {
         val courses = lectures?.courses.orEmpty()
         if (lectures == null && reading.failure != null) {
             ReadFailure(reading, modifier = Modifier.padding(horizontal = Theme.gutter))

@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,7 +47,6 @@ import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import app.isctcompanion.design.tabular
 import java.time.LocalDate
-import kotlinx.coroutines.launch
 
 /** A week's quarter label from Core's week list; nothing while the academic
  * calendar is unknown: a week is only 休み when Core knows the quarters. */
@@ -68,7 +66,7 @@ fun WeekPicker(year: TimetableYear?, monday: LocalDate, dismiss: () -> Unit, pic
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
-    val stepped = rememberCoreRead(Unit, follows = chosen, enabled = chosen != null) { it.timetableYear(chosen!!) }
+    val stepped = rememberCoreRead(Unit, follows = chosen, enabled = chosen != null) { it.timetable.year(chosen!!) }
     val shown = stepped.value ?: year
     val selected = Format.civil(monday)
     fun step(by: Int) {
@@ -84,7 +82,7 @@ fun WeekPicker(year: TimetableYear?, monday: LocalDate, dismiss: () -> Unit, pic
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Theme.colors.ink,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = { pick(model.timetableMonday) }) { Text(t("timetable.backToToday")) }
+            TextButton(onClick = { pick(model.timetable.openingMonday) }) { Text(t("timetable.backToToday")) }
         }
         val quarterOfShown = shown?.weeks?.firstOrNull { it.monday == selected }?.term
         LazyRow(contentPadding = PaddingValues(horizontal = Theme.space8), horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {

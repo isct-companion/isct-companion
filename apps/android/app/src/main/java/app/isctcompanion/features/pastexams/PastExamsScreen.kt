@@ -1,8 +1,10 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.core.ExamAccount
+import app.isctcompanion.core.PastExams
+import app.isctcompanion.design.errorText
 import app.isctcompanion.design.BackButton
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,9 +54,6 @@ import app.isctcompanion.LocalNavigator
 import app.isctcompanion.R
 import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.ExamAccountStatus
-import app.isctcompanion.core.ExamAction
-import app.isctcompanion.core.ExamAnswer
-import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamDocument
 import app.isctcompanion.core.ExamLibrary
 import app.isctcompanion.core.ExamOccasion
@@ -87,11 +85,11 @@ private enum class Tab(val key: String) {
 
 /** A destructive step to confirm: [key] titles it, [body] explains it and
  * [confirmKey] names its button with the verb it performs, never a bare OK. */
-internal data class Confirmation(
+private class Confirmation(
     val key: String,
-    val action: ExamAction,
     val confirmKey: String,
     val body: String? = null,
+    val act: suspend PastExams.() -> Unit,
 )
 
 /** The API word an enum value stands for (`WRONG_ANSWER` → `wrongAnswer`),
@@ -113,28 +111,27 @@ internal object ExamViews {
     }
 }
 
-/** One page's calls into Core; a failure shows on the page. */
+/** One page's work with the service: whether some is running, and the last
+ * failure, which shows on the page. */
 @Stable
 internal class ExamCalls(private val model: AppModel) {
     private var running by mutableIntStateOf(0)
     val busy: Boolean get() = running > 0
-    var connecting by mutableStateOf(false)
-        private set
     var error by mutableStateOf<String?>(null)
 
-    suspend fun call(action: ExamAction): ExamAnswer? {
+    /** What [work] answers; null once its failure shows, or when the person
+     * cancelled it. */
+    suspend fun <T> run(work: suspend PastExams.() -> T): T? {
         running++
-        if (action == ExamAction.Connect) connecting = true
         error = null
         return try {
-            model.examShare(action)
+            model.exams.work()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e.sdkCode != ErrorCode.CANCELLED) error = AppModel.describe(e)
+            if (e.sdkCode != ErrorCode.CANCELLED) error = errorText(e)
             null
         } finally {
-            if (action == ExamAction.Connect) connecting = false
             running--
         }
     }
@@ -146,25 +143,10 @@ internal fun rememberExamCalls(): ExamCalls {
     return remember(model) { ExamCalls(model) }
 }
 
-/** Core's form choices and limits, asked for each time a form opens (Core
- * caches them for a few minutes); null when the service could not give
- * them, the failure shown on the page, so the next open asks again. */
-internal suspend fun ExamCalls.choices(): ExamChoices? = (call(ExamAction.Choices) as? ExamAnswer.Choices)?.v1
-
 /** The website's pages, read once per page without the network. */
 @Composable
-internal fun rememberExamSite(calls: ExamCalls): State<ExamSitePages?> {
-    val model = LocalModel.current
-    return produceState<ExamSitePages?>(null) {
-        value = try {
-            (model.examShare(ExamAction.Site) as? ExamAnswer.Site)?.v1
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            calls.error = AppModel.describe(failure)
-            null
-        }
-    }
+internal fun rememberExamSite(calls: ExamCalls): State<ExamSitePages?> = produceState<ExamSitePages?>(null) {
+    value = calls.run { site() }
 }
 
 /** An exam page: a [TabPage] whose failure banner leads its content, under
@@ -178,7 +160,7 @@ internal fun ExamPage(
     onRefresh: (suspend () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val account = LocalModel.current.examAccount
+    val account = LocalModel.current.exams.account
     val problem = calls.error?.takeIf { account?.status != ExamAccountStatus.UNSUPPORTED }
     TabPage(title, navigationIcon, actions, onRefresh) {
         Column(Modifier.fillMaxSize()) {
@@ -207,16 +189,13 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     val calls = rememberExamCalls()
     val site by rememberExamSite(calls)
-    val account = model.examAccount
+    val account = model.exams.account
     var tab by rememberSaveable { mutableStateOf(Tab.Browse) }
     var pulls by remember { mutableIntStateOf(0) }
 
-    /** Reads the account, or changes it with [action]; the lists reload themselves. */
-    suspend fun reload(action: ExamAction = ExamAction.Account): ExamAnswer? = calls.call(action)
-
     // Returning to the page (from a pushed one, or to the app) reads the account again.
     LifecycleResumeEffect(Unit) {
-        val refresh = scope.launch { reload() }
+        val refresh = scope.launch { calls.run { readAccount() } }
         onPauseOrDispose { refresh.cancel() }
     }
 
@@ -240,7 +219,7 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
             }
         },
         // The account, then the shown list, as returning to the page reads them.
-        onRefresh = { reload(); pulls++ },
+        onRefresh = { calls.run { readAccount() }; pulls++ },
     ) {
         when (account?.status) {
             ExamAccountStatus.CONNECTED -> Column(Modifier.fillMaxSize()) {
@@ -254,9 +233,10 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
                             Box(Modifier.weight(1f)) { ExamUploadProgress(upload, false) }
                             TextButton(enabled = !calls.busy, onClick = {
                                 scope.launch {
-                                    (calls.call(ExamAction.RecoverUpload) as? ExamAnswer.Uploaded)?.let { answer ->
+                                    calls.run {
+                                        val document = recoverUpload()
                                         model.notices.show(t("examShare.upload.uploaded"))
-                                        answer.v1?.let(navigator::openExamDocument)
+                                        document?.let(navigator::openExamDocument)
                                     }
                                 }
                             }) { Text(t("examShare.upload.recover")) }
@@ -276,33 +256,30 @@ fun PastExamsScreen(onBack: (() -> Unit)? = null) {
                 when (tab) {
                     Tab.Browse -> BrowseList(calls)
                     Tab.Requests -> RequestList(calls, pulls)
-                    Tab.Library -> LibraryList(calls, pulls) { reload(it) }
+                    Tab.Library -> LibraryList(calls, pulls)
                 }
             }
             null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            else -> AccountGate(calls, site) { reload(it) }
+            else -> AccountGate(calls, site)
         }
     }
 }
 
 /** Before a usable session: sign in, the terms, or why not. */
 @Composable
-internal fun AccountGate(calls: ExamCalls, site: ExamSitePages?, reload: suspend (ExamAction) -> Unit) {
+internal fun AccountGate(calls: ExamCalls, site: ExamSitePages?, connected: suspend () -> Unit = {}) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val links = rememberExamLinks()
-    val status = model.examAccount?.status
+    val status = model.exams.account?.status
     // The consent button running: it alone spins, and neither takes a tap.
-    var consenting by remember { mutableStateOf<ExamAction?>(null) }
-    fun consent(action: ExamAction) {
-        consenting = action
-        scope.launch {
-            try {
-                reload(action)
-            } finally {
-                consenting = null
-            }
-        }
+    var consenting by remember { mutableStateOf<Consent?>(null) }
+    fun change(work: suspend PastExams.() -> ExamAccount) = scope.launch {
+        if (calls.run(work)?.status == ExamAccountStatus.CONNECTED) connected()
+    }
+    fun consent(choice: Consent) {
+        consenting = choice
+        change { if (choice == Consent.Accept) acceptTerms() else declineTerms() }.invokeOnCompletion { consenting = null }
     }
     val idle = consenting == null && !calls.busy
     Column(
@@ -314,11 +291,11 @@ internal fun AccountGate(calls: ExamCalls, site: ExamSitePages?, reload: suspend
         when (status) {
             ExamAccountStatus.NEEDS_CONSENT -> {
                 Text(t("error.exam-share-consent"), color = Theme.colors.muted)
-                Button(enabled = idle, onClick = { consent(ExamAction.AcceptTerms) }) {
-                    ConsentLabel(consenting == ExamAction.AcceptTerms, t("examShare.accept"))
+                Button(enabled = idle, onClick = { consent(Consent.Accept) }) {
+                    ConsentLabel(consenting == Consent.Accept, t("examShare.accept"))
                 }
-                TextButton(enabled = idle, onClick = { consent(ExamAction.Decline) }) {
-                    ConsentLabel(consenting == ExamAction.Decline, t("examShare.decline"))
+                TextButton(enabled = idle, onClick = { consent(Consent.Decline) }) {
+                    ConsentLabel(consenting == Consent.Decline, t("examShare.decline"))
                 }
                 if (site != null) Row {
                     TextButton(onClick = { links.open(site.terms) }) { Text(t("examShare.terms")) }
@@ -327,19 +304,19 @@ internal fun AccountGate(calls: ExamCalls, site: ExamSitePages?, reload: suspend
             }
             ExamAccountStatus.UNSUPPORTED -> Text(t("error.exam-share-unsupported"), color = Theme.colors.muted)
             else -> {
-                Text(t(if (calls.connecting) "common.signingIn" else "examShare.connectHint"), color = Theme.colors.muted)
-                Button(enabled = !calls.busy, onClick = { scope.launch { reload(ExamAction.Connect) } }) {
+                Text(t(if (model.exams.connecting) "common.signingIn" else "examShare.connectHint"), color = Theme.colors.muted)
+                Button(enabled = !calls.busy, onClick = { change { connect() } }) {
                     Text(t("examShare.connect"))
                 }
                 // A sign-in waits on the browser; this gives up on it.
-                if (calls.connecting) TextButton(onClick = {
+                if (model.exams.connecting) TextButton(onClick = {
                     scope.launch {
                         try {
-                            model.examShare(ExamAction.CancelConnect)
+                            model.exams.cancelConnect()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            calls.error = AppModel.describe(failure)
+                            calls.error = errorText(failure)
                         }
                     }
                 }) { Text(t("common.cancel")) }
@@ -348,6 +325,8 @@ internal fun AccountGate(calls: ExamCalls, site: ExamSitePages?, reload: suspend
         ExamCredit()
     }
 }
+
+private enum class Consent { Accept, Decline }
 
 @Composable
 private fun ConsentLabel(running: Boolean, label: String) {
@@ -471,7 +450,7 @@ private fun RequestList(calls: ExamCalls, pulls: Int) {
     var pages by remember { mutableStateOf(mapOf<Boolean, ExamRequestPage>()) }
     suspend fun load(cursor: ExamRequestCursor? = null) {
         val forMine = mine
-        val page = (calls.call(ExamAction.Requests(forMine, cursor)) as? ExamAnswer.Requests)?.v1 ?: return
+        val page = calls.run { requests(forMine, cursor) } ?: return
         ExamViews.board(page)
         val previous = if (cursor == null) emptyList() else pages[forMine]?.items.orEmpty()
         pages = pages + (forMine to page.copy(items = previous + page.items))
@@ -521,27 +500,15 @@ private val uploadRunning = setOf(
 
 /** Saved, downloaded and shared documents; the account at the foot. */
 @Composable
-private fun LibraryList(calls: ExamCalls, pulls: Int, reload: suspend (ExamAction) -> ExamAnswer?) {
+private fun LibraryList(calls: ExamCalls, pulls: Int) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<ExamLibrary?>(null) }
-    suspend fun load() { (calls.call(ExamAction.Library) as? ExamAnswer.Library)?.v1?.let { library = it } }
+    suspend fun load() { calls.run { library = library() } }
     fun confirm(request: Confirmation) {
         model.notices.confirm(t(request.key), t(request.confirmKey), request.body?.let { t(it) }, destructive = true) {
-            scope.launch {
-                when (val action = request.action) {
-                    ExamAction.Disconnect -> reload(action)
-                    ExamAction.DeleteAccount -> {
-                        if (reload(action) != null) model.notices.show(t("examShare.accountDeleted"))
-                    }
-                    else -> when (val answer = calls.call(action)) {
-                        is ExamAnswer.Library -> { library = answer.v1 }
-                        null -> Unit
-                        else -> load()
-                    }
-                }
-            }
+            scope.launch { calls.run(request.act) }
         }
     }
     LifecycleResumeEffect(pulls) {
@@ -577,12 +544,9 @@ private fun LibraryList(calls: ExamCalls, pulls: Int, reload: suspend (ExamActio
                                 val download = key == "examShare.removeDownload"
                                 val verb = if (download) "common.remove" else "common.delete"
                                 TextButton(enabled = !calls.busy, onClick = {
-                                    confirm(Confirmation(
-                                        key,
-                                        if (download) ExamAction.RemoveDownload(document.id)
-                                        else ExamAction.DeleteSubmission(document.id),
-                                        confirmKey = verb,
-                                    ))
+                                    confirm(Confirmation(key, confirmKey = verb) {
+                                        library = if (download) removeDownload(document.id) else deleteSubmission(document.id)
+                                    })
                                 }) { Text(t(verb), color = Theme.colors.danger) }
                             }
                         },
@@ -593,20 +557,23 @@ private fun LibraryList(calls: ExamCalls, pulls: Int, reload: suspend (ExamActio
         item { SectionLabel(t("examShare.account")) }
         item {
             Card {
-                model.examAccount?.email?.let { ExamRow(it, null, onClick = null) }
+                model.exams.account?.email?.let { ExamRow(it, null, onClick = null) }
                 TextButton(
                     enabled = !calls.busy,
-                    onClick = { confirm(Confirmation("examShare.disconnectHint", ExamAction.Disconnect, confirmKey = "examShare.disconnect")) },
+                    onClick = { confirm(Confirmation("examShare.disconnectHint", confirmKey = "examShare.disconnect") { disconnect() }) },
                     modifier = Modifier.padding(horizontal = Theme.space2),
                 ) { Text(t("examShare.disconnect"), color = Theme.colors.danger) }
                 // Not while an upload runs: it would lose the account mid-transfer.
                 TextButton(
-                    enabled = !calls.busy && model.examAccount?.upload?.phase?.let { it in uploadRunning } != true,
+                    enabled = !calls.busy && model.exams.account?.upload?.phase?.let { it in uploadRunning } != true,
                     onClick = {
                         confirm(Confirmation(
-                            "examShare.deleteAccountTitle", ExamAction.DeleteAccount,
+                            "examShare.deleteAccountTitle",
                             confirmKey = "examShare.deleteAccount", body = "examShare.deleteAccountBody",
-                        ))
+                        ) {
+                            deleteAccount()
+                            model.notices.show(t("examShare.accountDeleted"))
+                        })
                     },
                     modifier = Modifier.padding(horizontal = Theme.space2),
                 ) { Text(t("examShare.deleteAccount"), color = Theme.colors.danger) }

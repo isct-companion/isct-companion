@@ -30,8 +30,6 @@ import app.isctcompanion.CampusPrintActivity
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.Viewer
-import app.isctcompanion.core.ExamAction
-import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamLocalDocument
 import app.isctcompanion.design.FileViewer
@@ -57,10 +55,8 @@ fun ExamDocumentScreen(id: String) {
     var reporting by remember { mutableStateOf<ExamChoices?>(null) }
 
     suspend fun open(download: Boolean = false) {
-        (calls.call(ExamAction.Open(id, download)) as? ExamAnswer.Document)?.v1?.let {
-            file = it
-            if (download) model.notices.show(t("examShare.downloaded"))
-        }
+        file = calls.run { open(id, download) } ?: return
+        if (download) model.notices.show(t("examShare.downloaded"))
     }
     LaunchedEffect(id) { open() }
 
@@ -89,9 +85,7 @@ fun ExamDocumentScreen(id: String) {
                             {
                                 menu = false
                                 scope.launch {
-                                    (calls.call(ExamAction.Save(id, !saved)) as? ExamAnswer.Saved)?.v1?.let {
-                                        file = current.copy(saved = it)
-                                    }
+                                    calls.run { setSaved(id, !saved) }?.let { file = current.copy(saved = it) }
                                 }
                             },
                             enabled = !calls.busy && !current.offline,
@@ -107,7 +101,7 @@ fun ExamDocumentScreen(id: String) {
                     DropdownMenuItem({ Text(t("examShare.openOnWeb")) }, { menu = false; links.open(current.webUrl) })
                     DropdownMenuItem(
                         { Text(t("examShare.report"), color = Theme.colors.danger) },
-                        { menu = false; scope.launch { reporting = calls.choices() } },
+                        { menu = false; scope.launch { reporting = calls.run { choices() } } },
                         enabled = !calls.busy && !current.offline,
                     )
                 }
@@ -135,7 +129,8 @@ fun ExamDocumentScreen(id: String) {
     if (choices != null && current != null) {
         ReportDialog(choices.reportReasons, choices.limits.reportDetail, calls.busy, calls.error, dismiss = { reporting = null }) { reason, detail ->
             scope.launch {
-                if (calls.call(ExamAction.Report(id, reason, detail)) != null) {
+                calls.run {
+                    report(id, reason, detail)
                     reporting = null
                     model.notices.show(t("examShare.reported"))
                 }

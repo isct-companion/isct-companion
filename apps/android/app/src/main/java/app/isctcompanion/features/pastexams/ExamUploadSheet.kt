@@ -1,5 +1,7 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.core.PastExams
+import app.isctcompanion.design.errorText
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
@@ -65,9 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.isctcompanion.IsctApplication
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
-import app.isctcompanion.core.ExamAction
-import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamNewTeacher
 import app.isctcompanion.core.ExamOccasion
@@ -173,7 +172,7 @@ internal fun UploadSheet(
     var disposed by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Core's `exam-account` events carry the upload's progress.
-    val progress = model.examAccount?.upload
+    val progress = model.exams.account?.upload
     val busy = loading || picking || sending
     val pending = progress?.phase == ExamUploadPhase.PENDING
     val canEdit = !busy && !pending
@@ -248,7 +247,7 @@ internal fun UploadSheet(
             .build()
         GmsDocumentScanning.getClient(options).getStartScanIntent(host)
             .addOnSuccessListener { scanner.launch(IntentSenderRequest.Builder(it).build()) }
-            .addOnFailureListener { error = AppModel.describe(it) }
+            .addOnFailureListener { error = errorText(it) }
     }
 
     fun move(index: Int, offset: Int) {
@@ -261,12 +260,12 @@ internal fun UploadSheet(
             loading = true
             error = null
             try {
-                current = (model.examShare(ExamAction.EditUpload(current, step)) as ExamAnswer.UploadForm).v1
+                current = model.exams.editUpload(current, step)
                 then()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = AppModel.describe(failure)
+                error = errorText(failure)
             } finally {
                 loading = false
             }
@@ -280,31 +279,28 @@ internal fun UploadSheet(
         if (trimmed.isEmpty()) return@LaunchedEffect
         delay(300)
         hits = try {
-            (model.examShare(ExamAction.Search(trimmed)) as ExamAnswer.Subjects).v1
-                .filterNot { it.code in current.draft.subjectCodes }
+            model.exams.search(trimmed).filterNot { it.code in current.draft.subjectCodes }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            error = AppModel.describe(failure)
+            error = errorText(failure)
             null
         }
     }
 
-    fun send(action: ExamAction) {
+    fun send(work: suspend PastExams.() -> String?) {
         sending = true
         error = null
         app.scope.launch {
             try {
-                val answer = model.examShare(action) as? ExamAnswer.Uploaded
-                if (answer != null) {
-                    withContext(Dispatchers.IO) { staging.deleteRecursively() }
-                    if (!disposed) uploaded(answer.v1)
-                }
+                val document = model.exams.work()
+                withContext(Dispatchers.IO) { staging.deleteRecursively() }
+                if (!disposed) uploaded(document)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 // A deliberate transfer cancellation leaves the form available.
-                if (!disposed && failure.sdkCode != ErrorCode.CANCELLED) error = AppModel.describe(failure)
+                if (!disposed && failure.sdkCode != ErrorCode.CANCELLED) error = errorText(failure)
             } finally {
                 sending = false
                 if (disposed) withContext(Dispatchers.IO) { staging.deleteRecursively() }
@@ -320,12 +316,11 @@ internal fun UploadSheet(
         checked = null
         try {
             val selection = files
-            val answer = model.examShare(ExamAction.UploadReadiness(selection))
-            if (answer is ExamAnswer.UploadReadiness) checked = selection to answer.v1
+            checked = selection to model.exams.checkFiles(selection)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            error = AppModel.describe(failure)
+            error = errorText(failure)
         }
     }
     val ready = canEdit && readiness != null && readiness.reasonKey == null && familyName.isBlank() && givenName.isBlank()
@@ -556,19 +551,19 @@ internal fun UploadSheet(
                 if (sending && progress?.cancellable == true) TextButton(onClick = {
                     scope.launch {
                         try {
-                            model.examShare(ExamAction.CancelUpload)
+                            model.exams.cancelUpload()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            error = AppModel.describe(failure)
+                            error = errorText(failure)
                         }
                     }
                 }) { Text(t("common.cancel")) }
                 else TextButton(onClick = dismiss, enabled = !busy) { Text(t("common.cancel")) }
                 if (pending && !sending) {
-                    Button(enabled = !busy, onClick = { send(ExamAction.RecoverUpload) }) { Text(t("examShare.upload.recover")) }
+                    Button(enabled = !busy, onClick = { send { recoverUpload() } }) { Text(t("examShare.upload.recover")) }
                 } else {
-                    Button(enabled = ready, onClick = { send(ExamAction.Upload(files, draft)) }) {
+                    Button(enabled = ready, onClick = { send { upload(files, draft) } }) {
                         if (sending) CircularProgressIndicator(Modifier.padding(end = Theme.space4).size(16.dp), strokeWidth = 2.dp, color = Theme.colors.accentInk)
                         Text(t("examShare.upload.title"))
                     }

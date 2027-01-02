@@ -1,5 +1,8 @@
 package app.isctcompanion.features.schoolstatus
 
+import app.isctcompanion.design.signInStateText
+import app.isctcompanion.design.signInReasonText
+import app.isctcompanion.design.retryWaitText
 import app.isctcompanion.design.Card
 import app.isctcompanion.design.Format
 import app.isctcompanion.design.LocalReducedMotion
@@ -57,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
 import app.isctcompanion.core.AccountWait
-import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.DataState
 import app.isctcompanion.core.DataStatus
 import app.isctcompanion.core.Held
@@ -80,7 +82,6 @@ import kotlinx.coroutines.launch
 import app.isctcompanion.core.SignInRecovery
 import app.isctcompanion.features.settings.SchoolPageRecovery
 import app.isctcompanion.core.SignInPresentation
-import app.isctcompanion.core.retrySchool
 
 /* Words for Core's sync snapshot (`plan`). Core decides what runs, what
  * waits, what failed and when it retries; these only name it, with the iOS
@@ -208,7 +209,7 @@ val SyncSnapshot.indicator: SyncIndicator?
 val SyncSnapshot.problem: SyncProblem?
     get() = when (val problem = attention.problem) {
         is SyncAttentionProblem.Account -> SyncProblem(
-            problem.presentation?.let { AppModel.stateText(it) } ?: t("syncStatus.held.person"),
+            problem.presentation?.let { signInStateText(it) } ?: t("syncStatus.held.person"),
             null, problem.profile, presentation = problem.presentation,
         )
         is SyncAttentionProblem.RunFailed ->
@@ -258,7 +259,7 @@ fun SyncRingButton() {
     var sheet by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val snapshot = model.syncSnapshot
+    val snapshot = model.sync.snapshot
     val nowBusy = snapshot?.attention?.busy == true
     LaunchedEffect(nowBusy) {
         val finished = busy && !nowBusy && snapshot?.indicator == null
@@ -305,7 +306,7 @@ fun SyncRingButton() {
  * データ更新. */
 @Composable
 fun ColumnScope.SyncSections() {
-    val snapshot = LocalModel.current.syncSnapshot ?: return
+    val snapshot = LocalModel.current.sync.snapshot ?: return
     if (snapshot.sources.isNotEmpty()) {
         SectionLabel(t("syncStatus.lastUpdated"))
         Card {
@@ -389,7 +390,7 @@ private fun FailureLine(text: String, retry: RetryPlan?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Small(text, Theme.colors.danger, Modifier.weight(1f))
         if (retry != null) {
-            TextButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = { model.sync.retry(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
         }
     }
 }
@@ -422,7 +423,7 @@ fun SyncProblemBanner(problem: SyncProblem) {
             if (profile != null) {
                 TextButton(onClick = { navigator.openSettings(profile) }) { Text(t("syncStatus.signIn"), fontWeight = FontWeight.SemiBold) }
             } else if (retry != null) {
-                TextButton(onClick = { model.retrySync(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = { model.sync.retry(retry) }) { Text(t("common.retry"), fontWeight = FontWeight.SemiBold) }
             }
         }
         if (expanded) SyncExplanationPanel(problem)
@@ -439,14 +440,14 @@ private fun SyncExplanationPanel(problem: SyncProblem) {
     val profile = problem.signIn
     Column(Modifier.padding(end = Theme.space5, bottom = Theme.space5), verticalArrangement = Arrangement.spacedBy(Theme.space4)) {
         if (presentation != null && profile != null) {
-            AppModel.reasonText(presentation)?.let {
+            signInReasonText(presentation)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Theme.colors.ink)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Theme.space4)) {
                 SchoolPageRecovery(profile, presentation)
                 if (SignInRecovery.RETRY in presentation.recovery) {
-                    val wait = AppModel.retryWaitText(presentation)
-                    OutlinedButton(onClick = { scope.launch { runCatching { model.retrySchool(profile) } } }, enabled = wait == null) {
+                    val wait = retryWaitText(presentation)
+                    OutlinedButton(onClick = { scope.launch { runCatching { model.accounts.retry(profile) } } }, enabled = wait == null) {
                         Text(wait ?: t("common.retry"))
                     }
                 }

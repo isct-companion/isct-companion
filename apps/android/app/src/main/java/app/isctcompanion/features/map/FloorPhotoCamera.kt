@@ -1,6 +1,7 @@
 package app.isctcompanion.features.map
 
-import app.isctcompanion.core.campusMapUploadPhoto
+import app.isctcompanion.design.errorText
+import kotlinx.coroutines.CancellationException
 import app.isctcompanion.shared.StillCameraResult
 import app.isctcompanion.shared.rememberStillCamera
 import android.graphics.Bitmap
@@ -52,9 +53,17 @@ fun rememberFloorPhotoCamera(): FloorPhotoCamera {
                     return@rememberStillCamera
                 }
                 update(building) { it.copy(sending = it.sending + 1) }
-                val refused = model.campusMapUploadPhoto(building, jpeg)
-                update(building) { it.copy(sending = it.sending - 1, sent = if (refused == null) it.sent + 1 else it.sent) }
-                failure = refused
+                failure = null
+                try {
+                    model.map.uploadPhoto(building, jpeg)
+                    update(building) { it.copy(sent = it.sent + 1) }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    failure = errorText(error)
+                } finally {
+                    update(building) { it.copy(sending = it.sending - 1) }
+                }
             }
             StillCameraResult.Denied -> failure = t("settings.matrixCamera.cameraAccessWasDeniedAllow")
             StillCameraResult.Cancelled -> Unit

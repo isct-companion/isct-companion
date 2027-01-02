@@ -24,7 +24,6 @@ import app.isctcompanion.core.AppModel
 import app.isctcompanion.core.SavedSecret
 import app.isctcompanion.core.ErrorCode
 import app.isctcompanion.core.sdkCode
-import app.isctcompanion.core.readSavedSecret
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -83,12 +82,12 @@ class SavedSecretAccess internal constructor(
         busy = true
         scope.launch {
             try {
-                done(model.readSavedSecret(secret))
+                done(model.accounts.readSecret(secret))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 // Closing the system's prompt is the person's own answer.
-                if (failure.sdkCode != ErrorCode.CANCELLED) model.notices.show(AppModel.describe(failure))
+                if (failure.sdkCode != ErrorCode.CANCELLED) model.notices.show(errorText(failure))
             } finally {
                 busy = false
             }

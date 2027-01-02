@@ -1,6 +1,5 @@
 package app.isctcompanion.features.settings
 
-import app.isctcompanion.core.Preference
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,7 +35,6 @@ fun WelcomeSheet(onClosed: () -> Unit, openSync: () -> Unit, connect: () -> Unit
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    fun set(change: Preference) = scope.launch { model.setPreference(change) }
     fun close(then: () -> Unit = {}) {
         scope.launch { state.hide() }.invokeOnCompletion {
             Guide.closeWelcome()
@@ -54,14 +52,14 @@ fun WelcomeSheet(onClosed: () -> Unit, openSync: () -> Unit, connect: () -> Unit
                     t("common.welcomeToIsctCompanion"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     color = Theme.colors.ink, modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { close() }) { Text(t(if (model.needsAccount) "common.later" else "common.done")) }
+                TextButton(onClick = { close() }) { Text(t(if (model.accounts.none) "common.later" else "common.done")) }
             }
             Text(t("common.welcomeIntro"), style = MaterialTheme.typography.bodyMedium, color = Theme.colors.muted)
             SectionLabel(t("common.appLanguage"))
-            AppLanguageChoices { set(it) }
+            AppLanguageChoices()
             SectionLabel(t("common.courseAndSyllabusLanguage"))
-            CourseLanguageChoices { set(it) }
-            if (model.needsAccount) {
+            CourseLanguageChoices()
+            if (model.accounts.none) {
                 Card(Modifier.padding(top = Theme.space4)) {
                     NavRow(t("syncPrompt.used"), t("syncPrompt.bringOver")) { close(openSync) }
                 }

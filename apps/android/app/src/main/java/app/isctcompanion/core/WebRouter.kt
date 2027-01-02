@@ -1,5 +1,6 @@
 package app.isctcompanion.core
 
+import app.isctcompanion.design.errorText
 import app.isctcompanion.design.t
 import android.content.Context
 import android.content.Intent
@@ -134,7 +135,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
                 error = null
                 scope.launch { readPage(site) }
             }
-            .onFailure { error = AppModel.describe(it) }
+            .onFailure { error = errorText(it) }
     }
 
     fun leave(surface: String) { runCatching { session?.leaveSchool(surface) } }
@@ -153,7 +154,7 @@ class WebRouter(val browser: SchoolBrowserHost, private val scope: CoroutineScop
         val session = session ?: return
         scope.launch {
             runCatching { session.schoolOtpIntent(otp.id, intent) }
-                .onFailure { error = AppModel.describe(it) }
+                .onFailure { error = errorText(it) }
         }
     }
 

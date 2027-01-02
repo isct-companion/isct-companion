@@ -1,7 +1,7 @@
 package app.isctcompanion.features.timetable
 
+import app.isctcompanion.design.errorText
 import kotlinx.coroutines.CancellationException
-import app.isctcompanion.core.AppModel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +78,7 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            failure = AppModel.describe(error)
+            failure = errorText(error)
         }
     }
     /** Keeps what was entered when Core does not take it. */
@@ -96,14 +96,14 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
         attempt {
             when (request) {
                 is EventRequest.New -> {
-                    val draft = model.newEventDraft(request.day, request.periods)
+                    val draft = model.timetable.newEventDraft(request.day, request.periods)
                     term = draft.termId
                     days = draft.days.map { it.toInt() }.toSet()
                     start = LocalTime.parse(draft.startTime)
                     end = LocalTime.parse(draft.endTime)
                 }
                 is EventRequest.Stored -> {
-                    val draft = model.eventDraft(request.id)
+                    val draft = model.timetable.eventDraft(request.id)
                     editing = draft.editing
                     color = draft.color
                     term = draft.termId
@@ -121,7 +121,7 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
     var check by remember { mutableStateOf<EventCheck?>(null) }
     // A whole minute prints as Core stores it, `HH:mm`.
     LaunchedEffect(ready, title, days, start, end) {
-        if (ready) attempt { check = model.eventCheck(title, days.sorted(), start.toString(), end.toString()) }
+        if (ready) attempt { check = model.timetable.eventCheck(title, days.sorted(), start.toString(), end.toString()) }
     }
     val canSave = ready && !busy && term != null && check != null && check?.problem == null
     AlertDialog(
@@ -156,7 +156,7 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
                                 t("courses.deleteTitle", "title" to title), t("common.delete"),
                                 t("courses.removeThisEventFromYour"), destructive = true,
                             ) {
-                                write { model.deleteEvent(row) }
+                                write { model.timetable.deleteEvent(row) }
                             }
                         },
                     ) { Text(t("courses.deleteEvent"), color = Theme.colors.danger) }
@@ -167,7 +167,7 @@ internal fun EventDialog(request: EventRequest, dismiss: () -> Unit) {
             TextButton(enabled = canSave, onClick = {
                 val quarter = term ?: return@TextButton
                 write {
-                    model.saveEvent(quarter, title.trim(), room.trim(), days.sorted(), start.toString(), end.toString(), color, editing)
+                    model.timetable.saveEvent(quarter, title.trim(), room.trim(), days.sorted(), start.toString(), end.toString(), color, editing)
                 }
             }) { Text(t("common.save")) }
         },

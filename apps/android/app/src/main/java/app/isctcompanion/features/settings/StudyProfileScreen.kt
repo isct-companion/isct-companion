@@ -1,12 +1,12 @@
 package app.isctcompanion.features.settings
 
+import app.isctcompanion.design.errorText
+import app.isctcompanion.core.AppSettings
 import kotlinx.coroutines.CancellationException
 import app.isctcompanion.design.ReadFailure
 import app.isctcompanion.core.rememberCoreRead
-import app.isctcompanion.core.Preference
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,8 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
-import app.isctcompanion.core.AppModel
-import app.isctcompanion.core.DepartmentView
 import app.isctcompanion.core.StudyEnrollment
 import app.isctcompanion.core.StudyEntryKind
 import app.isctcompanion.core.StudyStage
@@ -34,9 +32,9 @@ import kotlinx.coroutines.launch
 internal fun StudyProfilePage() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val departments = rememberCoreRead { it.departments() }
-    val currentYear = rememberCoreRead { it.academicYear(Format.today()) }
-    val reading = rememberCoreRead { it.studyProfile() }
+    val departments = rememberCoreRead { it.settings.departments() }
+    val currentYear = rememberCoreRead { it.settings.academicYear(Format.today()) }
+    val reading = rememberCoreRead { it.settings.studyProfile() }
     val stored = reading.value
     // A choice stays until it is stored: what is read meanwhile does not take
     // its place. A programme picked before the year waits for it.
@@ -47,7 +45,7 @@ internal fun StudyProfilePage() {
 
     // Core stores only ids of its department table, so the stored id is a
     // picker value as it is.
-    val departmentId = model.preferences?.departmentId.orEmpty()
+    val departmentId = model.records.preferences?.departmentId.orEmpty()
     val departmentOptions = listOf("" to t("settings.studyProfile.notSet")) +
         departments.value.orEmpty().map { it.id to it.name }
     // The desktop's choices: the ten years up to next year, plus a stored one.
@@ -78,14 +76,14 @@ internal fun StudyProfilePage() {
             enrollments.replaceAll { if (it.admittedTerm.isEmpty()) it.copy(admittedTerm = "$chosenYear-1Q") else it }
         }
         enrollments.sortBy { it.admittedTerm }
-        val profile = AppModel.StudyProfile(chosenYear, enrollments)
+        val profile = AppSettings.StudyProfile(chosenYear, enrollments)
         scope.launch {
             try {
-                model.setStudyProfile(profile)
+                model.settings.setStudyProfile(profile)
             } catch (left: CancellationException) {
                 throw left
             } catch (failure: Exception) {
-                error = AppModel.describe(failure)
+                error = errorText(failure)
             }
             choice = null
         }
@@ -95,7 +93,7 @@ internal fun StudyProfilePage() {
         ReadFailure(reading, departments, currentYear)
         Card {
             PickerRow(t("settings.main.department"), departmentId, departmentOptions) { id ->
-                scope.launch { model.setPreference(Preference.DepartmentId(id.ifEmpty { null })) }
+                model.settings.setDepartment(id.ifEmpty { null })
             }
             RowDivider(inset = Theme.rowX)
             PickerRow(
@@ -111,9 +109,9 @@ internal fun StudyProfilePage() {
         // decides Today's upcoming exams too (as on desktop and iOS).
         Card(Modifier.padding(top = Theme.space4)) {
             SwitchRow(
-                t("settings.main.countQuizzesAsExams"), model.preferences?.notifications?.quizzes == true,
+                t("settings.main.countQuizzesAsExams"), model.records.preferences?.notifications?.quizzes == true,
                 detail = t("settings.main.quizzesAppearInUpcomingExams"),
-            ) { on -> scope.launch { model.setPreference(Preference.Quizzes(on)) } }
+            ) { on -> model.settings.countQuizzesAsExams(on) }
         }
     }
 }

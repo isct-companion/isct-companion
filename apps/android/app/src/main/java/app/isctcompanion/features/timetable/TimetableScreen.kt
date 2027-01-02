@@ -152,9 +152,9 @@ fun TimetableScreen() {
     fun mondayOf(page: Int): LocalDate = anchor.plusWeeks((page - weekCenter).toLong())
     fun pageOf(date: LocalDate): Int = weekCenter + ChronoUnit.WEEKS.between(anchor, monday(date)).toInt()
     val monday by remember { derivedStateOf { mondayOf(pager.settledPage) } }
-    val weekRevision = model.timetableWeeks.revision
-    val week = model.timetableWeeks[monday]
-    val axis = week?.axis ?: model.lastTimetableAxis
+    val weekRevision = model.timetable.weeks.revision
+    val week = model.timetable.weeks[monday]
+    val axis = week?.axis ?: model.timetable.lastAxis
     var picker by remember { mutableStateOf(false) }
     var eventForm by remember { mutableStateOf<EventRequest?>(null) }
     // A day to bring into view once its week is read: today, or a date a
@@ -166,11 +166,11 @@ fun TimetableScreen() {
     var jumps by remember { mutableIntStateOf(0) }
     val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { model.open(SyncView.Timetable) }
+    LaunchedEffect(Unit) { model.sync.open(SyncView.Timetable) }
     // The page opens on Core's week for today, and follows it when that
     // changes (midnight, a weekend day the week now shows) unless the person
     // moved to another week.
-    val opening = model.timetableMonday
+    val opening = model.timetable.openingMonday
     var followed by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(opening) {
         val last = followed?.let(LocalDate::parse)
@@ -186,10 +186,8 @@ fun TimetableScreen() {
         focus = date
         navigator.timetableDate = null
     }
-    val weekRead = rememberCoreRead(Unit, follows = monday to weekRevision) { reader ->
-        reader.week(monday)?.let { reader.lastTimetableAxis = it.axis }
-    }
-    val yearRead = rememberCoreRead(Unit, follows = monday) { it.timetableYear(it.academicYear(monday)) }
+    val weekRead = rememberCoreRead(Unit, follows = monday to weekRevision) { it.timetable.readWeek(monday) }
+    val yearRead = rememberCoreRead(Unit, follows = monday) { it.timetable.yearOf(monday) }
     PageRelease.Ticks(pager)
     val haptics = LocalHapticFeedback.current
     // The neighbouring week glides in as a swipe would; a jump further (the
@@ -266,7 +264,7 @@ fun TimetableScreen() {
                 openPicker = { picker = true },
                 toToday = {
                     focus = Format.today()
-                    go(model.timetableMonday)
+                    go(model.timetable.openingMonday)
                 },
             )
             ReadFailure(weekRead, yearRead)
@@ -304,7 +302,7 @@ fun TimetableScreen() {
                 // one (a skeleton otherwise), so a swipe shows the next week
                 // coming in.
                 val start = mondayOf(page)
-                val data = model.timetableWeeks[start]
+                val data = model.timetable.weeks[start]
                 val pageAxis = data?.axis ?: axis
                 val length = pageAxis?.length ?: 12.5
                 val rowHeight = maxOf(minimumRow, floor(((gridHeight - dayHeaderHeight).value / length)).dp)
@@ -357,7 +355,7 @@ private fun Grid(
     val days = (0L until length).map { monday.plusDays(it) }
     val height = rowHeight * (axis?.length ?: 12.5).toFloat()
     val today = Format.today()
-    val current = model.today?.takeIf { it.phase == TodayPhase.IN_CLASS }?.hero?.occurrence?.key
+    val current = model.records.today?.takeIf { it.phase == TodayPhase.IN_CLASS }?.hero?.occurrence?.key
     val dayArea = width - periodWidth - columnSpacing
     val shown = minOf(length, maxOf(5, ((dayArea + columnSpacing) / (minimumColumn + columnSpacing)).toInt()))
     val columnWidth = (dayArea - columnSpacing * (shown - 1)) / shown

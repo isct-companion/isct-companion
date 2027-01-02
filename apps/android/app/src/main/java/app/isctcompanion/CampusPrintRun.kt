@@ -45,11 +45,11 @@ internal object CampusPrintRun {
     var visibleScreens by mutableIntStateOf(0)
 
     fun refresh(model: AppModel) {
-        current.value = model.session?.campusPrintProgress() ?: CampusPrintProgress.Idle
+        current.value = model.printer.progress()
     }
 
     fun acknowledge(model: AppModel, id: ULong) {
-        model.session?.acknowledgeCampusPrint(id)
+        model.printer.acknowledge(id)
         refresh(model)
     }
 
@@ -66,7 +66,7 @@ internal object CampusPrintRun {
                 release()
             }
         }
-        val op = runCatching { app.model.session?.campusPrint(source, job) }.getOrNull()
+        val op = app.model.printer.print(source, job)
         if (op == null) {
             release()
             refresh(app.model)

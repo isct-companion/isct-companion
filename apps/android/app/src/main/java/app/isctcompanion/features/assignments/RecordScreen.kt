@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
-import app.isctcompanion.core.DeadlineGroups
 import app.isctcompanion.core.SyncView
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Card
@@ -47,17 +46,17 @@ fun RecordScreen() {
     val navigator = LocalNavigator.current
     val now = rememberMinute()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    val term = selected ?: model.currentTerm
+    val term = selected ?: model.records.currentTerm
     var unfolded by rememberSaveable(term) { mutableStateOf(false) }
     var hiddenOpen by rememberSaveable(term) { mutableStateOf(false) }
-    LaunchedEffect(Unit) { model.open(SyncView.Assignments) }
-    val quarter = rememberCoreRead(term, enabled = term != null && term != ALL_QUARTERS) { it.board(term!!) }
-    val record = if (term == ALL_QUARTERS) model.board?.record else quarter.value?.record
+    LaunchedEffect(Unit) { model.sync.open(SyncView.Assignments) }
+    val quarter = rememberCoreRead(term, enabled = term != null && term != ALL_QUARTERS) { it.assignments.board(term!!) }
+    val record = if (term == ALL_QUARTERS) model.records.board?.record else quarter.value?.record
     TabPage(
         t("common.allAssignments"),
         navigationIcon = { BackButton { navigator.back() } },
-        actions = { QuarterMenu(term, model.allTerms) { selected = it } },
-        onRefresh = { model.refreshFromSchool() },
+        actions = { QuarterMenu(term, model.records.allTerms) { selected = it } },
+        onRefresh = { model.sync.refresh() },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Theme.gutter, end = Theme.gutter, bottom = Theme.space10)) {
             item { ReadFailure(quarter) }

@@ -1,7 +1,6 @@
 package app.isctcompanion.features.settings
 
 import app.isctcompanion.core.Preferences
-import app.isctcompanion.core.Preference
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +17,6 @@ import app.isctcompanion.features.schoolstatus.SyncSections
 import app.isctcompanion.design.Theme
 import app.isctcompanion.features.schoolstatus.indicator
 import app.isctcompanion.design.t
-import kotlinx.coroutines.launch
 
 /** データ更新: whether Core's automatic school reads may use cellular data
  * (`settings.subscriptionRefresh.allowCellular`), Core's sync sources and
@@ -27,11 +25,11 @@ import kotlinx.coroutines.launch
 internal fun DataUpdatesPage() {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
-    val cellular = model.preferences?.allowCellular == true
+    val cellular = model.records.preferences?.allowCellular == true
     Page {
         Card {
             SwitchRow(t("settings.main.updateOnCellularData"), cellular) { on ->
-                scope.launch { model.setPreference(Preference.AllowCellular(on)) }
+                model.settings.setAllowCellular(on)
             }
         }
         Footer(t("settings.main.whenOffAutomaticUpdatesWait"))
@@ -39,10 +37,10 @@ internal fun DataUpdatesPage() {
         Card(Modifier.padding(top = Theme.space4)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { model.refreshFromSchool() }.padding(horizontal = Theme.rowX, vertical = Theme.rowY),
+                modifier = Modifier.fillMaxWidth().clickable { model.sync.refresh() }.padding(horizontal = Theme.rowX, vertical = Theme.rowY),
             ) {
                 Text(t("common.refreshNow"), color = Theme.colors.accent, modifier = Modifier.weight(1f))
-                model.syncSnapshot?.indicator?.let { SyncIndicatorView(it) }
+                model.sync.snapshot?.indicator?.let { SyncIndicatorView(it) }
             }
         }
     }

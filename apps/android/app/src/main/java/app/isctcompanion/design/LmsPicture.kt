@@ -1,5 +1,6 @@
 package app.isctcompanion.design
 
+import app.isctcompanion.core.SchoolAuthProfile
 import kotlinx.coroutines.CancellationException
 import app.isctcompanion.core.LocalFile
 import app.isctcompanion.core.AppModel
@@ -43,7 +44,7 @@ import kotlinx.coroutines.ensureActive
 @Composable
 fun LmsPicture(picture: LmsBlock.Picture, courseId: String) {
     val model = LocalModel.current
-    val signedIn = model.sessions?.science?.state == SchoolSessionState.NORMAL
+    val signedIn = model.accounts.session(SchoolAuthProfile.SCIENCE)?.state == SchoolSessionState.NORMAL
     var bitmap by remember(picture.source) { mutableStateOf<Bitmap?>(null) }
     var lost by remember(picture.source) { mutableStateOf(false) }
     LaunchedEffect(picture.source, signedIn) {
@@ -95,7 +96,7 @@ fun LmsPicture(picture: LmsBlock.Picture, courseId: String) {
 /** The picture's file, or null for one that cannot be had now: its place in
  * the text then offers the file itself, which says why. */
 private suspend fun loadPicture(model: AppModel, courseId: String, source: String): LocalFile? = try {
-    (model.loadPicture(courseId, source) as? Material.Ready)?.file
+    (model.courses.loadPicture(courseId, source) as? Material.Ready)?.file
 } catch (error: CancellationException) {
     throw error
 } catch (error: Exception) {

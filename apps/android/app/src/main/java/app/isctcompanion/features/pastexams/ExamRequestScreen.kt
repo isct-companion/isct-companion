@@ -1,5 +1,6 @@
 package app.isctcompanion.features.pastexams
 
+import app.isctcompanion.core.ExamRequestPage
 import app.isctcompanion.design.BackButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,14 +27,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.isctcompanion.LocalModel
 import app.isctcompanion.LocalNavigator
-import app.isctcompanion.core.ExamAction
-import app.isctcompanion.core.ExamAnswer
 import app.isctcompanion.core.ExamChoices
 import app.isctcompanion.core.ExamRequest
 import app.isctcompanion.core.ExamUploadForm
 import app.isctcompanion.core.ExamUploadStart
 import app.isctcompanion.design.Card
-import app.isctcompanion.design.TabPage
 import app.isctcompanion.design.Theme
 import app.isctcompanion.design.t
 import kotlinx.coroutines.launch
@@ -54,16 +52,15 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
     // The open upload form with the choices read as it opened.
     var upload by remember { mutableStateOf<Pair<ExamUploadForm, ExamChoices>?>(null) }
 
-    /** Takes this request from a board Core answered, when it is listed. */
-    fun take(answer: ExamAnswer?): Boolean {
-        val board = (answer as? ExamAnswer.Requests)?.v1 ?: return false
+    /** Takes this request from the board it is listed on. */
+    fun take(board: ExamRequestPage) {
         ExamViews.board(board)
         board.items.firstOrNull { it.id == id }?.let { request = it }
-        return true
     }
 
     suspend fun refresh() {
-        if (take(calls.call(ExamAction.Requests(mine, null)))) missing = request == null
+        take(calls.run { requests(mine) } ?: return)
+        missing = request == null
     }
 
     // Returning to the page (from the answer's document, or to the app) reads the board again.
@@ -88,8 +85,8 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
                 if (!item.mine && item.status == "open") {
                     Button(enabled = !calls.busy, onClick = {
                         scope.launch {
-                            val choices = calls.choices() ?: return@launch
-                            val form = (calls.call(ExamAction.UploadForm(ExamUploadStart.Request(item))) as? ExamAnswer.UploadForm)?.v1
+                            val choices = calls.run { choices() } ?: return@launch
+                            val form = calls.run { startUpload(ExamUploadStart.Request(item)) }
                             upload = form?.let { it to choices }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text(t("examShare.upload.answerRequest")) }
@@ -100,9 +97,9 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
                         onClick = {
                             scope.launch {
                                 val open = item.status != "open"
-                                val answer = calls.call(ExamAction.SetRequestOpen(item.id, open, mine))
+                                take(calls.run { setRequestOpen(item.id, open, mine) } ?: return@launch)
                                 // A closed request may leave the open board; its status is then the one asked for.
-                                if (take(answer) && request?.status == item.status) request = item.copy(status = if (open) "open" else "closed")
+                                if (request?.status == item.status) request = item.copy(status = if (open) "open" else "closed")
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -110,7 +107,8 @@ fun ExamRequestScreen(id: String, mine: Boolean) {
                     TextButton(enabled = !calls.busy, onClick = {
                         model.notices.confirm(t("examShare.deleteRequest"), t("common.delete"), destructive = true) {
                             scope.launch {
-                                if (take(calls.call(ExamAction.DeleteRequest(id, mine)))) {
+                                calls.run {
+                                    take(deleteRequest(id, mine))
                                     ExamViews.requests.remove(id)
                                     navigator.back()
                                 }

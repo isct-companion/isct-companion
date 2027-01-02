@@ -1,5 +1,7 @@
 package app.isctcompanion.features.map
 
+import app.isctcompanion.design.errorText
+import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -97,10 +99,6 @@ import app.isctcompanion.features.schoolstatus.heldText
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import app.isctcompanion.core.campusMapOpen
-import app.isctcompanion.core.campusMapSend
-import app.isctcompanion.core.campusMapSearch
-import app.isctcompanion.core.campusMapClose
 
 /** The page's control size, the gap between controls and its side inset. */
 internal val Control = 44.dp
@@ -155,10 +153,10 @@ fun CampusMapScreen(room: String?) {
     var downloading by remember { mutableStateOf(false) }
     var sawSyncChange by remember { mutableStateOf(false) }
     var snapshotAtStart by remember { mutableStateOf<Any?>(null) }
-    val syncBusy = model.syncSnapshot?.attention?.busy == true
-    LaunchedEffect(model.contentRevision, model.syncSnapshot) {
+    val syncBusy = model.sync.snapshot?.attention?.busy == true
+    LaunchedEffect(model.contentRevision, model.sync.snapshot) {
         if (!downloading) return@LaunchedEffect
-        if (syncBusy || model.syncSnapshot !== snapshotAtStart) sawSyncChange = true
+        if (syncBusy || model.sync.snapshot !== snapshotAtStart) sawSyncChange = true
         if (load == MapLoad.Missing) load = MapLoad.Loading
         if (sawSyncChange && !syncBusy) {
             downloading = false
@@ -195,7 +193,7 @@ fun CampusMapScreen(room: String?) {
     // Opens the page; a retry sets `Loading` and opens it again.
     if (load == MapLoad.Loading) {
         LaunchedEffect(Unit) {
-            load = when (val opened = model.campusMapOpen(room)) {
+            load = when (val opened = model.map.open(room)) {
                 is CampusMapOpening.Ready -> MapLoad.Ready(opened.scene)
                 CampusMapOpening.Missing -> MapLoad.Missing
                 is CampusMapOpening.Failed -> MapLoad.Failed(opened.message)
@@ -207,7 +205,7 @@ fun CampusMapScreen(room: String?) {
         if (page == null) return@LaunchedEffect
         for ((hash, intent) in intents) {
             val drawnBefore = (load as? MapLoad.Ready)?.scene
-            val next = model.campusMapSend(page, hash, intent) ?: continue
+            val next = model.map.send(page, hash, intent) ?: continue
             // Unless a newer scene is already drawn.
             val drawn = (load as? MapLoad.Ready)?.scene
             if (drawn != null && next.revision > drawn.revision) {
@@ -222,13 +220,13 @@ fun CampusMapScreen(room: String?) {
         }
     }
     // Also when left before the open finished: Core drops it.
-    DisposableEffect(Unit) { onDispose { model.campusMapClose() } }
+    DisposableEffect(Unit) { onDispose { model.map.close() } }
 
     fun send(intent: CampusMapIntent) {
         if (scene != null) intents.trySend(scene.dataHash to intent)
     }
 
-    LaunchedEffect(page, model.contentRevision, model.syncSource(SyncSource.REFERENCES)?.lastUpdated) {
+    LaunchedEffect(page, model.contentRevision, model.sync.source(SyncSource.REFERENCES)?.lastUpdated) {
         if (load == MapLoad.Missing) load = MapLoad.Loading else send(CampusMapIntent.Refresh)
     }
 
@@ -239,7 +237,13 @@ fun CampusMapScreen(room: String?) {
     val answer by produceState<Result<CampusMapSearch>?>(null, page, scene?.dataHash, query) {
         value = null
         if (page != null && query.isNotBlank()) {
-            val answer = model.campusMapSearch(page, query)
+            val answer = try {
+                Result.success(model.map.search(page, query))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(IllegalStateException(errorText(error)))
+            }
             if (answer.getOrNull()?.let { it.dataHash != scene?.dataHash } == true) send(CampusMapIntent.Refresh)
             else value = answer
         }
@@ -443,13 +447,13 @@ fun CampusMapScreen(room: String?) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                     MapLoad.Missing -> Notice(
-                        t("campusMap.unavailable"), missingText(model.syncSource(SyncSource.REFERENCES), downloading),
+                        t("campusMap.unavailable"), missingText(model.sync.source(SyncSource.REFERENCES), downloading),
                         t("campusMap.download"),
                     ) {
                         downloading = true
                         sawSyncChange = false
-                        snapshotAtStart = model.syncSnapshot
-                        model.refresh(SyncScope.References)
+                        snapshotAtStart = model.sync.snapshot
+                        model.sync.refresh(SyncScope.References)
                     }
                     is MapLoad.Failed -> Notice(t("campusMap.failed"), state.message, t("common.retry")) { load = MapLoad.Loading }
                     is MapLoad.Ready -> Unit

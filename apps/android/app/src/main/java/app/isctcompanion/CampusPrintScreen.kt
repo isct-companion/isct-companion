@@ -176,7 +176,7 @@ private fun ColumnScope.SettingsView(
     var check by remember { mutableStateOf<CampusPrinterState?>(null) }
     LaunchedEffect(checkRound) {
         check = null
-        check = app.model.campusPrinterState() ?: CampusPrinterState.Problem(
+        check = app.model.printer.state() ?: CampusPrinterState.Problem(
             CampusPrintMessage("campusPrint.screen.checkFailed", emptyMap()),
         )
     }

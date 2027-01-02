@@ -1,7 +1,5 @@
 package app.isctcompanion.design
 
-import app.isctcompanion.core.AppModel
-import app.isctcompanion.core.Preference
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,7 +71,7 @@ class AppNotices {
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
-        show(AppModel.describe(error))
+        show(errorText(error))
         false
     }
     fun expire(id: UUID) { if (feedback?.id == id) feedback = null }
@@ -134,7 +132,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, openSync: () 
             return@LaunchedEffect
         }
         if (release != null) {
-            val close = { model.setUpdateAside(release.version) }
+            val close = { model.updater.setAside(release.version) }
             message = AppNotices.Message(
                 id = "update:${release.version}",
                 title = t("appUpdate.prompt.available", "version" to release.version),
@@ -144,7 +142,7 @@ fun AppNoticeLayer(snackbar: SnackbarHostState, userFlow: Boolean, openSync: () 
                     AppNotices.Action(t("common.later"), close),
                     AppNotices.Action(t("appUpdate.prompt.skip")) {
                         model.updater.answered(release.version)
-                        scope.launch { model.setPreference(Preference.SkippedAppVersion(release.version)) }
+                        model.settings.skipUpdate(release.version)
                     },
                 ),
                 cancelled = close,

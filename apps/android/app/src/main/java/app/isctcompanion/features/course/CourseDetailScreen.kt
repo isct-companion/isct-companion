@@ -1,9 +1,7 @@
 package app.isctcompanion.features.course
 
 import app.isctcompanion.design.name
-import app.isctcompanion.core.coursePage
 import app.isctcompanion.design.ReadFailure
-import app.isctcompanion.core.recordLesson
 import app.isctcompanion.core.rememberCoreRead
 import app.isctcompanion.core.CoreRead
 import app.isctcompanion.design.BackButton
@@ -118,7 +116,7 @@ import kotlinx.coroutines.launch
 fun CourseDetailScreen(courseId: String) {
     val model = LocalModel.current
     val navigator = LocalNavigator.current
-    val page = rememberCoreRead(courseId) { it.coursePage(courseId) }
+    val page = rememberCoreRead(courseId) { it.courses.page(courseId) }
     val detail = page.value?.detail
     val content = page.value?.content
     val assignments = page.value?.assignments.orEmpty()
@@ -127,12 +125,12 @@ fun CourseDetailScreen(courseId: String) {
     val search = rememberCoreRead(courseId, searching.isEmpty(), follows = searching, enabled = searching.isNotEmpty()) {
         // Asked once typing pauses.
         delay(200)
-        FoundInCourse(searching, it.courseSearch(courseId, searching))
+        FoundInCourse(searching, it.courses.search(courseId, searching))
     }
     // Runs once the LMS id is known: Core's planner moves this course's
     // reads ahead while it is on screen.
     val lmsCourseId = detail?.lmsCourseId
-    LaunchedEffect(lmsCourseId) { lmsCourseId?.let { model.open(SyncView.Course(it)) } }
+    LaunchedEffect(lmsCourseId) { lmsCourseId?.let { model.sync.open(SyncView.Course(it)) } }
     val title = detail?.title.orEmpty()
     var aligning by remember { mutableStateOf(false) }
     TabPage(
@@ -148,7 +146,7 @@ fun CourseDetailScreen(courseId: String) {
                 }
             }
         },
-        onRefresh = { lmsCourseId?.let { model.refresh(SyncScope.Course(it)) } },
+        onRefresh = { lmsCourseId?.let { model.sync.refresh(SyncScope.Course(it)) } },
     ) {
         Column(
             Modifier
@@ -198,7 +196,7 @@ private fun rememberLessonRecording(content: CourseContent): (occurrence: String
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     return { occurrence, lesson ->
-        val recording = model.recordLesson(content, occurrence, lesson)
+        val recording = model.courses.recordLesson(content, occurrence, lesson)
         scope.launch { if (recording.await()) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
     }
 }

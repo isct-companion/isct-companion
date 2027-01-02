@@ -1,6 +1,5 @@
 package app.isctcompanion.features.settings
 
-import app.isctcompanion.core.Preference
 import app.isctcompanion.design.BackButton
 import app.isctcompanion.design.Choices
 import app.isctcompanion.design.TabPage
@@ -83,7 +82,6 @@ import app.isctcompanion.design.RowDivider
 import app.isctcompanion.design.SectionLabel
 import app.isctcompanion.design.Theme
 import java.time.Instant
-import kotlinx.coroutines.launch
 
 /** 設定's pages below its root. Each is a destination of the tab's graph
  * ([SETTINGS_PAGE_ROUTE], App.kt), so system back and predictive back leave
@@ -225,27 +223,27 @@ private fun RootPage(open: (SettingsPage) -> Unit) {
         Card {
             val science = accountName(SchoolAuthProfile.SCIENCE)
             AccountRow(
-                SchoolAuthProfile.SCIENCE, science, model.credentials?.science, model.sessions?.science,
-                model.syncSource(SyncSource.LMS)?.lastUpdated,
+                SchoolAuthProfile.SCIENCE, science, model.accounts.saved(SchoolAuthProfile.SCIENCE), model.accounts.session(SchoolAuthProfile.SCIENCE),
+                model.sync.source(SyncSource.LMS)?.lastUpdated,
             ) { open(SettingsPage.Account(SchoolAuthProfile.SCIENCE)) }
             RowDivider(inset = 36.dp)
             val tokyoTech = accountName(SchoolAuthProfile.TOKYO_TECH)
             AccountRow(
-                SchoolAuthProfile.TOKYO_TECH, tokyoTech, model.credentials?.tokyoTech, model.sessions?.tokyoTech,
-                model.syncSource(SyncSource.KYOMU)?.lastUpdated,
+                SchoolAuthProfile.TOKYO_TECH, tokyoTech, model.accounts.saved(SchoolAuthProfile.TOKYO_TECH), model.accounts.session(SchoolAuthProfile.TOKYO_TECH),
+                model.sync.source(SyncSource.KYOMU)?.lastUpdated,
             ) { open(SettingsPage.Account(SchoolAuthProfile.TOKYO_TECH)) }
         }
         Card(Modifier.padding(top = Theme.space8)) {
             CampusWifiRow()
             RowDivider(inset = ICON_ROW_INSET)
             NavRow(
-                t("common.notifications"), ReminderLeads.summary(model.preferences?.notifications),
+                t("common.notifications"), ReminderLeads.summary(model.records.preferences?.notifications),
                 Icons.Rounded.Notifications, Theme.colors.danger,
             ) { open(SettingsPage.Notifications) }
             RowDivider(inset = ICON_ROW_INSET)
             NavRow(t("settings.main.studyProfile"), null, Icons.Rounded.School) { open(SettingsPage.StudyProfile) }
             RowDivider(inset = ICON_ROW_INSET)
-            NavRow(t("settings.main.dataUpdates"), dataSummary(model.preferences), Icons.Rounded.Sync, Theme.colors.ok) {
+            NavRow(t("settings.main.dataUpdates"), dataSummary(model.records.preferences), Icons.Rounded.Sync, Theme.colors.ok) {
                 open(SettingsPage.DataUpdates)
             }
             RowDivider(inset = ICON_ROW_INSET)
@@ -411,8 +409,8 @@ private fun MapCard() {
             IconHeading(t("settings.main.roomsOpenIn"), Icons.Rounded.Layers, Theme.colors.accent)
             Choices(
                 listOf("flat" to t("settings.main.roomFlatMap"), "overview" to t("settings.main.roomBuildingOverview")),
-                model.preferences?.campusMapRoomView ?: "flat",
-            ) { view -> scope.launch { model.setPreference(Preference.CampusMapRoomView(view)) } }
+                model.records.preferences?.campusMapRoomView ?: "flat",
+            ) { view -> model.settings.setMapRoomView(view) }
         }
     }
 }
